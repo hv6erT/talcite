@@ -40,12 +40,14 @@ endif()
 # What weakens security is built in only on the programmer's word: our own digests as the spare
 # where the system gives none (TAL_OWN_SUMS), MD5 and SHA-1, broken for collisions
 # (TAL_WEAK_SUMS), and our own arithmetic of curve 25519, which CPace needs and no system gives
-# (TAL_OWN_CURVE), and the logins of shares kept by Windows's Credential Manager
-# (TAL_REMEMBER_LOGINS). Without them that code is not in the program.
+# (TAL_OWN_CURVE), the logins of shares kept by Windows's Credential Manager
+# (TAL_REMEMBER_LOGINS), and a file readable by its owner alone as the spare store of secrets where
+# the system has none (TAL_SECRETS_FILE). Without them that code is not in the program.
 option(TAL_OWN_SUMS "Our own digests where the system gives none" OFF)
 option(TAL_WEAK_SUMS "The digests MD5 and SHA-1" OFF)
 option(TAL_OWN_CURVE "Our own arithmetic of curve 25519, for CPace" OFF)
 option(TAL_REMEMBER_LOGINS "Logins of shares remembered by the system (Windows)" OFF)
+option(TAL_SECRETS_FILE "A file of the owner alone as the spare store of secrets" OFF)
 
 if(TAL_OWN_SUMS)
   target_compile_definitions(tal-core PUBLIC TAL_OWN_SUMS)
@@ -57,6 +59,10 @@ endif()
 
 if(TAL_REMEMBER_LOGINS)
   target_compile_definitions(tal-core PUBLIC TAL_REMEMBER_LOGINS)
+endif()
+
+if(TAL_SECRETS_FILE)
+  target_compile_definitions(tal-core PUBLIC TAL_SECRETS_FILE)
 endif()
 
 # tal-texts, the generator of a program's texts, run while the program is built: out of the

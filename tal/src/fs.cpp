@@ -3,6 +3,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "tal/crypto.hpp"
+
 namespace tal::fs {
 
 namespace {
@@ -258,6 +260,20 @@ Task<Path> Files::reach(Share one) {
 // unsupported, unless the adapter reaches a network.
 Task<Path> Files::connect(Share one, bool again) {
     (void)again;
+
+    return [](Share given) -> Task<Path> {
+        throw Trouble{Kind::unsupported, "There is no network here.", written(given)};
+
+        co_return Path{};
+    }(std::move(one));
+}
+
+// Connects to the share `one` with the login `user` and `password`, remembered when `remember`
+// asks so: refused as unsupported, unless the adapter reaches a network; the password is wiped.
+Task<Path> Files::connect(Share one, std::string user, std::string password, bool remember) {
+    (void)user;
+    (void)remember;
+    crypto::wiped(password);
 
     return [](Share given) -> Task<Path> {
         throw Trouble{Kind::unsupported, "There is no network here.", written(given)};

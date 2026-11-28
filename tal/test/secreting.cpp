@@ -145,3 +145,92 @@ TRIAL("Secrets: the Secret Service through secret-tool, the secret on its input"
 }
 
 #endif
+
+#ifdef TAL_SECRETS_FILE
+
+namespace {
+
+// A system with no store of secrets: everything unsupported.
+class Storeless : public tal::Secrets {
+public:
+    [[nodiscard]] std::string_view name() const override { return "storeless"; }
+
+    [[nodiscard]] std::string_view store() const override { return "none"; }
+
+    // Unsupported.
+    [[nodiscard]] tal::Task<std::optional<std::string>> read(std::string name) override {
+        throw tal::Trouble{Kind::unsupported, "No store.", name};
+
+        co_return std::nullopt;
+    }
+
+    // Unsupported.
+    [[nodiscard]] tal::Task<void> write(std::string name, std::string) override {
+        throw tal::Trouble{Kind::unsupported, "No store.", name};
+
+        co_return;
+    }
+
+    // Unsupported.
+    [[nodiscard]] tal::Task<void> remove(std::string name) override {
+        throw tal::Trouble{Kind::unsupported, "No store.", name};
+
+        co_return;
+    }
+};
+
+}
+
+// The file of secrets stands in only where the system has no store: with one, the secrets go there
+// and no file is made; without, they go to the file (the store said "file" from then on), read
+// back, forgotten, the file readable by its owner alone. A file that is no file of secrets is
+// refused, and not written over.
+TRIAL("Secrets: the file of the owner alone, the spare where the system has no store") {
+    tal::Loop loop;
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / ("tal-secrets-file-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const Path file{(root / "twa" / "secrets.json").string()};
+    const auto memory = std::make_shared<tal::MemorySecrets>();
+    tal::FileSecrets kept{file, memory};
+
+    tal::wait(loop, kept.write("twa: TMDB", "s3cret"));
+
+    SAME(memory->held.at("twa: TMDB"), std::string{"s3cret"});
+    OUGHT(!std::filesystem::exists(root));
+    OUGHT(!kept.spare());
+    SAME(std::string{kept.store()}, std::string{"memory"});
+
+    tal::FileSecrets spare{file, std::make_shared<Storeless>()};
+
+    SAME(tal::wait(loop, spare.read("twa: TMDB")), std::optional<std::string>{});
+    OUGHT(spare.spare());
+    SAME(std::string{spare.store()}, std::string{"file"});
+
+    tal::wait(loop, spare.write("twa: TMDB", "s3cret"));
+    tal::wait(loop, spare.write("other", "x"));
+
+    SAME(tal::wait(loop, spare.read("twa: TMDB")), std::optional<std::string>{"s3cret"});
+    OUGHT(std::filesystem::exists(file.text()));
+#ifndef _WIN32
+    SAME(std::filesystem::status(file.text()).permissions() & std::filesystem::perms::all, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+#endif
+
+    tal::wait(loop, spare.remove("twa: TMDB"));
+
+    SAME(tal::wait(loop, spare.read("twa: TMDB")), std::optional<std::string>{});
+    SAME(tal::wait(loop, spare.read("other")), std::optional<std::string>{"x"});
+
+    std::ofstream{file.text(), std::ios::binary | std::ios::trunc} << "not secrets";
+
+    SAME(kind_of(loop, spare.read("other")), std::string{tal::spoken(Kind::malformed)});
+    SAME(kind_of(loop, spare.write("other", "y")), std::string{tal::spoken(Kind::malformed)});
+
+    std::ifstream in{file.text(), std::ios::binary};
+
+    SAME((std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}}), std::string{"not secrets"});
+
+    std::error_code ignored;
+
+    std::filesystem::remove_all(root, ignored);
+}
+
+#endif

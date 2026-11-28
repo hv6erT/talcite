@@ -248,6 +248,8 @@ public:
 
     [[nodiscard]] virtual Task<Path> connect(Share one, bool again = false);
 
+    [[nodiscard]] virtual Task<Path> connect(Share one, std::string user, std::string password, bool remember);
+
     [[nodiscard]] virtual Task<std::vector<std::string>> shares(Share server);
 };
 

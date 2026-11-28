@@ -1,10 +1,13 @@
 #include "tal/secrets.hpp"
 
+#include <cstdint>
+#include <exception>
 #include <utility>
 #include <vector>
 
 #include "tal/bytes.hpp"
 #include "tal/crypto.hpp"
+#include "tal/json.hpp"
 #include "tal/process.hpp"
 #include "tal/text.hpp"
 #include "tal/trouble.hpp"
@@ -17,6 +20,11 @@
 
 #include <wincred.h>
 
+#ifdef TAL_SECRETS_FILE
+#include <aclapi.h>
+#include <sddl.h>
+#endif
+
 #include "platform/offload.hpp"
 #endif
 
@@ -28,6 +36,11 @@
 //   secret-tool it is unsupported.
 //
 // Every copy of a secret that tal holds on the way is wiped once it is handed on.
+//
+// Built with TAL_SECRETS_FILE (off unless the programmer turns it on, as it weakens what keeps the
+// secrets), a file is the spare where the system has no store (`FileSecrets`): a JSON object of the
+// names and the secrets, readable by its owner alone (POSIX 0600; on Windows an access list of the
+// owner alone, not inherited).
 namespace tal {
 
 namespace secreting {
@@ -197,6 +210,208 @@ std::shared_ptr<Secrets> Secrets::builtin() {
 
     return made;
 }
+
+#ifdef TAL_SECRETS_FILE
+
+namespace {
+
+// Lets the owner of `file` alone reach it: on Windows an access list of the owner's rights only,
+// protected from what its folder would give it; elsewhere the rights it was written with (0600)
+// do that already.
+void owned(const Path& file) {
+#ifdef _WIN32
+    PSECURITY_DESCRIPTOR described = nullptr;
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &described, nullptr))
+        throw Trouble{Kind::other, spoken(GetLastError()), file.text()};
+
+    BOOL present = FALSE;
+    BOOL defaulted = FALSE;
+    PACL list = nullptr;
+    const BOOL got = GetSecurityDescriptorDacl(described, &present, &list, &defaulted);
+    std::wstring wide = text::wide(file.text());
+    const DWORD done = got ? SetNamedSecurityInfoW(wide.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr, list, nullptr)
+                           : GetLastError();
+
+    LocalFree(described);
+
+    if (done != ERROR_SUCCESS) throw Trouble{Kind::denied, spoken(done), file.text()};
+#else
+    (void)file;
+#endif
+}
+
+}
+
+// The secrets of the system's store `system`, and where it has none (it answers unsupported), of
+// the file `file` of `files` instead (`spare` from then on).
+FileSecrets::FileSecrets(Path file, std::shared_ptr<Secrets> system, Port<fs::Files> files) : file_(std::move(file)), system_(std::move(system)), files_(std::move(files)) {}
+
+// The system's store, or "file" once the file stands in for it.
+std::string_view FileSecrets::store() const { return spare_ || system_ == nullptr ? std::string_view{"file"} : system_->store(); }
+
+// The secret of `name`: from the system's store, else from the file; none when neither has it.
+Task<std::optional<std::string>> FileSecrets::read(std::string name) {
+    if (!spare_ && system_ != nullptr) {
+        bool missing = false;
+        std::optional<std::string> made;
+
+        try {
+            made = co_await system_->read(name);
+        } catch (const Trouble& why) {
+            if (why.kind() != Kind::unsupported) throw;
+
+            missing = true;
+        }
+
+        if (!missing) co_return made;
+
+        spare_ = true;
+    }
+
+    std::map<std::string, std::string> all = co_await held();
+    std::optional<std::string> made;
+
+    if (const auto found = all.find(name); found != all.end()) made = found->second;
+
+    for (auto& [key, secret] : all) crypto::wiped(secret);
+
+    co_return made;
+}
+
+// Keeps `secret` as `name`: in the system's store, else in the file, written whole.
+Task<void> FileSecrets::write(std::string name, std::string secret) {
+    if (!spare_ && system_ != nullptr) {
+        bool missing = false;
+        std::string given = secret;
+
+        try {
+            co_await system_->write(name, std::move(given));
+        } catch (const Trouble& why) {
+            if (why.kind() != Kind::unsupported) {
+                crypto::wiped(secret);
+
+                throw;
+            }
+
+            missing = true;
+        }
+
+        if (!missing) {
+            crypto::wiped(secret);
+
+            co_return;
+        }
+
+        spare_ = true;
+    }
+
+    std::map<std::string, std::string> all = co_await held();
+
+    all[name] = std::move(secret);
+    crypto::wiped(secret);
+    co_await kept(std::move(all));
+}
+
+// Forgets `name`: in the system's store, else in the file.
+Task<void> FileSecrets::remove(std::string name) {
+    if (!spare_ && system_ != nullptr) {
+        bool missing = false;
+
+        try {
+            co_await system_->remove(name);
+        } catch (const Trouble& why) {
+            if (why.kind() != Kind::unsupported) throw;
+
+            missing = true;
+        }
+
+        if (!missing) co_return;
+
+        spare_ = true;
+    }
+
+    std::map<std::string, std::string> all = co_await held();
+
+    if (const auto found = all.find(name); found != all.end()) {
+        crypto::wiped(found->second);
+        all.erase(found);
+    }
+
+    co_await kept(std::move(all));
+}
+
+// The secrets of the file: none for a file there is not; a file that is not an object of strings
+// throws `Trouble` (malformed), so that writing does not lose the secrets in it. What was read is
+// wiped.
+Task<std::map<std::string, std::string>> FileSecrets::held() {
+    Bytes bytes;
+
+    try {
+        bytes = co_await files_->read(file_);
+    } catch (const Trouble& why) {
+        if (why.kind() != Kind::missing) throw;
+    }
+
+    std::map<std::string, std::string> made;
+
+    if (bytes.empty()) co_return made;
+
+    std::string text = text::of(bytes);
+
+    crypto::wiped(bytes);
+
+    json::Value record;
+
+    try {
+        record = json::parsed(text);
+    } catch (const Trouble&) {
+        crypto::wiped(text);
+
+        throw Trouble{Kind::malformed, "The file of secrets is not one.", file_.text()};
+    }
+
+    crypto::wiped(text);
+
+    if (record.kind() != json::Kind::object) throw Trouble{Kind::malformed, "The file of secrets is not one.", file_.text()};
+
+    for (const std::string& name : record.names())
+        if (const json::Value* one = record.find(name); one != nullptr && one->kind() == json::Kind::string) made[name] = one->string();
+
+    co_return made;
+}
+
+// Writes `secrets` as the file, whole, beside it first and then renamed onto it, readable by its
+// owner alone (`owned`); every copy is wiped.
+Task<void> FileSecrets::kept(std::map<std::string, std::string> secrets) {
+    json::Value record = json::Value::object();
+
+    for (auto& [name, secret] : secrets) {
+        record.put(name, secret);
+        crypto::wiped(secret);
+    }
+
+    std::string text = json::written(record, true);
+    Bytes bytes = tal::bytes(text);
+
+    crypto::wiped(text);
+
+    std::exception_ptr failed;
+
+    try {
+        co_await files_->make(file_.parent());
+        co_await files_->write(file_, bytes, fs::Writing{fs::Conflict::replace, true, std::uint16_t{0600}});
+        owned(file_);
+    } catch (...) {
+        failed = std::current_exception();
+    }
+
+    crypto::wiped(bytes);
+
+    if (failed) std::rethrow_exception(failed);
+}
+
+#endif
 
 // The secret kept as `name`, or none; refused while `refusing`.
 Task<std::optional<std::string>> MemorySecrets::read(std::string name) {

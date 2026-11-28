@@ -259,7 +259,7 @@ TRIAL("Share: a share without a server or a name is the caller's error; remember
 }
 
 // Files that reach no network, as the memory's, are connected to no share and reach, connect to
-// and list none.
+// (with the system's login or one given) and list none.
 TRIAL("Share: an adapter without a network has no connections and reaches no share") {
     tal::Loop loop;
     tal::fs::Memory memory;
@@ -269,6 +269,7 @@ TRIAL("Share: an adapter without a network has no connections and reaches no sha
     SAME(kind_of(loop, memory.reach(films)), named(Kind::unsupported));
     SAME(kind_of(loop, memory.connect(films)), named(Kind::unsupported));
     SAME(kind_of(loop, memory.connect(films, true)), named(Kind::unsupported));
+    SAME(kind_of(loop, memory.connect(films, "hubert", "secret", false)), named(Kind::unsupported));
     SAME(kind_of(loop, memory.shares(Share{"nas", "", "", ""})), named(Kind::unsupported));
 }
 

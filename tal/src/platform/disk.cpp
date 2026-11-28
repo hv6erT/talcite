@@ -522,6 +522,12 @@ public:
     // Connects to a share, the system asking for a login in its own window (`fs::connect`).
     Task<Path> connect(fs::Share one, bool again) override { return fs::connect(std::move(one), again); }
 
+    // Connects to a share with the login given, remembered by the system when asked
+    // (`fs::connect`); the password is wiped.
+    Task<Path> connect(fs::Share one, std::string user, std::string password, bool remember) override {
+        return fs::connect(std::move(one), std::move(user), std::move(password), remember);
+    }
+
     // The shares of a server (`fs::shares`).
     Task<std::vector<std::string>> shares(fs::Share server) override { return fs::shares(std::move(server)); }
 
