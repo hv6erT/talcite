@@ -432,7 +432,7 @@ endif()
 # of sealed messages they open.
 option(TAL_NET_KQUEUE "Wait for sockets through kqueue (libkqueue on Linux)" OFF)
 
-add_library(tal-net STATIC src/net.cpp src/tls.cpp src/http.cpp src/stun.cpp src/beacon.cpp src/router.cpp src/handshake.cpp src/cpace.cpp src/curving.cpp src/sealed.cpp src/platform/iocp_core.cpp src/platform/reactor_core.cpp src/platform/sockets_core.cpp src/platform/tls_core.cpp src/platform/proxy_core.cpp)
+add_library(tal-net STATIC src/net.cpp src/tls.cpp src/http.cpp src/stun.cpp src/beacon.cpp src/router.cpp src/handshake.cpp src/cpace.cpp src/curving.cpp src/sealed.cpp src/platform/iocp_core.cpp src/platform/reactor_core.cpp src/platform/sockets_core.cpp src/platform/tls_core.cpp src/platform/tls_openssl.cpp src/platform/proxy_core.cpp)
 target_link_libraries(tal-net PUBLIC tal-core)
 
 if(TAL_OWN_CURVE)
@@ -441,6 +441,17 @@ endif()
 
 if(WIN32)
   target_link_libraries(tal-net PUBLIC ws2_32 mswsock secur32 crypt32 ncrypt winhttp iphlpapi)
+endif()
+
+# Outside Windows the TLS of the system is OpenSSL 3, where the build finds it (TAL_OPENSSL);
+# without it there is no built-in TLS and secure connections are unsupported.
+if(NOT WIN32)
+  find_package(OpenSSL 3)
+
+  if(OPENSSL_FOUND)
+    target_compile_definitions(tal-net PRIVATE TAL_OPENSSL)
+    target_link_libraries(tal-net PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+  endif()
 endif()
 
 if(TAL_NET_KQUEUE)

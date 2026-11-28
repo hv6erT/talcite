@@ -356,9 +356,9 @@ Task<Stream> secured(Stream plain, std::string host, Port<Tls> tls) {
 // `plain` made secure as the server, with the adapter's identity.
 Task<Stream> serving(Stream plain, Port<Tls> tls) { co_return co_await opened(std::move(plain), tls->server(), {}); }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(TAL_OPENSSL)
 
-// No TLS of the system outside Windows; an adapter brings one (OpenSSL).
+// No TLS of the system outside Windows without OpenSSL (TAL_OPENSSL); an adapter may bring one.
 std::shared_ptr<Tls> Tls::builtin() { return nullptr; }
 
 // Nor with credentials.
