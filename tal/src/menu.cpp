@@ -195,9 +195,9 @@ void Menu::Item::paint(Canvas& onto) const {
 // The line across the whole row.
 void Menu::Separator::paint(Canvas& onto) const {
     const auto* menu = dynamic_cast<const Menu*>(parent());
-    const Border kind = menu != nullptr ? menu->style().border : Border::none;
+    const Border kind = menu != nullptr ? menu->bordered() : Border::none;
     const std::string_view across = glyph("line." + std::string{lined(kind)} + ".across");
-    const Look edge = menu != nullptr ? menu->look("frame") : look();
+    const Look edge = menu != nullptr ? menu->framed() : look();
 
     for (int x = 0; x < onto.size().wide; ++x) (void)onto.put({x, 0}, across, edge);
 }
@@ -360,6 +360,14 @@ void Menu::stepped(Item* from, int by, bool ends) {
 
     items[by > 0 ? (here + 1) % many : (here + many - 1) % many]->focus();
 }
+
+// The border of the menu's frame, which its separators take up. (Here, not in `Separator`: MSVC
+// does not let a nested class reach what the menu inherits as protected through a pointer to it,
+// as the standard does.)
+Border Menu::bordered() const { return style().border; }
+
+// The look of the menu's frame, which its separators take, for the same reason here.
+Look Menu::framed() const { return look("frame"); }
 
 // The title of a menu in the bar, in the class "menubar": the text between two spaces, its letter
 // in the look of the part "key". While its menu is open it is lit with the state `focus`, though
@@ -847,7 +855,7 @@ Tabs::Name::Name(std::string text, std::optional<char32_t> letter) : said(std::m
 
         Closing asked{which};
 
-        tabs->notified(asked);
+        tabs->told(asked);
 
         if (!asked.taken() && which < tabs->pages_.size()) tabs->remove(which);
     }));
@@ -1231,5 +1239,9 @@ void Tabs::turned(int by) {
 
     current = by > 0 ? (shown() + 1) % many : (shown() + many - 1) % many;
 }
+
+// Tells `one` as the tabs do, for a name of theirs (a nested class, which MSVC does not let reach
+// what the tabs inherit as protected).
+void Tabs::told(Event& one) { notified(one); }
 
 }

@@ -45,6 +45,10 @@ private:
 
     void stepped(Item* from, int by, bool ends);
 
+    [[nodiscard]] Border bordered() const;
+
+    [[nodiscard]] Look framed() const;
+
     MenuBar* bar_ = nullptr;
     Hooks hooks_;
 };
@@ -167,6 +171,8 @@ private:
     void switched();
 
     void turned(int by);
+
+    void told(Event& one);
 
     std::vector<Name*> names_;
     std::vector<Column*> pages_;
