@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <csignal>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,7 @@
 #include "tal/port.hpp"
 
 #include "decoder.hpp"
+#include "ending.hpp"
 #include "hexing.hpp"
 #include "palette.hpp"
 #include "telling.hpp"
@@ -27,6 +29,19 @@
 namespace tal {
 
 namespace {
+
+// The code `run` returns after the end `why` of the terminal: as the shell gives a program the
+// signal ended (128 and SIGHUP for a terminal closed, 128 and SIGTERM for an end told); on Windows
+// the code of a console program ended by its window, STATUS_CONTROL_C_EXIT.
+int ended_code(Ending why) {
+#ifdef _WIN32
+    (void)why;
+
+    return static_cast<int>(0xC000013Au);
+#else
+    return 128 + (why == Ending::closed ? SIGHUP : SIGTERM);
+#endif
+}
 
 // A picture seen whole at `at`, with what it shows.
 struct Placement {
@@ -1049,6 +1064,8 @@ App::~App() {
     }
 
     held.console->raw(false);
+
+    detail::ended_again();
 }
 
 // The loop the application turns.
@@ -1320,8 +1337,21 @@ bool App::turn() {
     // The terminal is handed over: input belongs to the other program, the screen to whatever it
     // writes there. Only the loop remains, so that timers and work can finish; it waits for them
     // by the real clock, which its condition measures, so `run` does not spin.
+    // The end of the terminal (`Console::ending`): the document hears `Ended`, and `run` returns
+    // with the code of that end, what comes after it in the program done as after `stop`.
+    const auto ended = [&held](Ending why) {
+        held.running = false;
+        held.code = ended_code(why);
+
+        Ended told{why};
+
+        held.onto->delivered(told, *held.onto);
+    };
+
     if (held.away > 0) {
         (void)held.loop.turn(std::chrono::steady_clock::now() + glancing);
+
+        if (const std::optional<Ending> why = console.ending()) ended(*why);
 
         return held.running;
     }
@@ -1364,6 +1394,12 @@ bool App::turn() {
     if (until) patience = std::max(std::chrono::ceil<std::chrono::milliseconds>(*until - clock.now()), std::chrono::milliseconds{0});
 
     const std::string given = console.hear(patience);
+
+    if (const std::optional<Ending> why = console.ending()) {
+        ended(*why);
+
+        return held.running;
+    }
 
     // Resumed after a stop: meanwhile the terminal belonged to the shell, which removed our
     // dressing and wrote on the screen. We dress it again and redraw everything, cursor included;

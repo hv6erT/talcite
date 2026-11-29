@@ -16,6 +16,8 @@
 
 namespace tal {
 
+enum class Ending { closed, told };
+
 class Console : public Adapter {
 public:
     static constexpr std::string_view kind = "console";
@@ -40,6 +42,8 @@ public:
 
     [[nodiscard]] virtual bool resumed() { return false; }
 
+    [[nodiscard]] virtual std::optional<Ending> ending() { return std::nullopt; }
+
     [[nodiscard]] static std::shared_ptr<Console> builtin();
 };
 
@@ -59,6 +63,7 @@ public:
     int interrupted = 0;
     int rounds = 0;
     bool comeback = false;
+    std::optional<Ending> ends;
     std::vector<std::optional<std::chrono::milliseconds>> patience;
 
     [[nodiscard]] std::string_view name() const override { return "scripted"; }
@@ -82,6 +87,8 @@ public:
     void interrupt() override { ++interrupted; }
 
     [[nodiscard]] bool resumed() override;
+
+    [[nodiscard]] std::optional<Ending> ending() override;
 };
 
 }

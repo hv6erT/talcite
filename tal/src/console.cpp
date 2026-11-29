@@ -63,4 +63,13 @@ bool ScriptedConsole::resumed() {
     return made;
 }
 
+// An end of the terminal (`ends`), told once, as the real console tells it.
+std::optional<Ending> ScriptedConsole::ending() {
+    const std::optional<Ending> made = ends;
+
+    ends.reset();
+
+    return made;
+}
+
 }

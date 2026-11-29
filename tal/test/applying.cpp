@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -49,6 +50,8 @@ using tal::Colors;
 using tal::Console;
 using tal::Document;
 using tal::Effect;
+using tal::Ended;
+using tal::Ending;
 using tal::Hook;
 using tal::Hooks;
 using tal::KeyEvent;
@@ -2119,5 +2122,49 @@ TRIAL("App: a document handed away or let go of during a turn is touched no more
         rig.line->replies.push_back("e");
         OUGHT(app.turn());
         SAME(app.shown(), static_cast<Document*>(nullptr));
+    }
+}
+
+// The end of the terminal, as the console tells it: the document hears `Ended` with why, `run`
+// returns with the code of that end (as the shell gives a program the signal ended: 128 and
+// SIGHUP for a terminal closed, 128 and SIGTERM for an end told; on Windows the code of a console
+// program its window ended), and the keys that came with it are not delivered. With the terminal
+// handed over (`App::Pause`) the end comes the same.
+TRIAL("App: the end of the terminal ends the run, the document hearing why") {
+    for (const Ending why : {Ending::closed, Ending::told}) {
+        for (const bool away : {false, true}) {
+            Rig rig;
+            std::vector<Ending> heard;
+
+            rig.listened();
+            rig.hooks.add(rig.document.on<Ended>([&heard](Ended& what) { heard.push_back(what.why); }));
+
+            App app{{}, rig.console(), rig.time()};
+
+            app.show(rig.document);
+
+            OUGHT(app.turn());
+
+            rig.line->ends = why;
+            rig.line->replies.emplace_back("q");
+
+            if (away) {
+                const App::Pause handed{app};
+
+                OUGHT(!app.turn());
+            } else {
+                OUGHT(!app.turn());
+            }
+
+            OUGHT(heard == std::vector<Ending>{why});
+            OUGHT(rig.keys.empty());
+            OUGHT(!rig.line->ends.has_value());
+
+#ifdef _WIN32
+            SAME(app.run(), static_cast<int>(0xC000013Au));
+#else
+            SAME(app.run(), 128 + (why == Ending::closed ? SIGHUP : SIGTERM));
+#endif
+        }
     }
 }

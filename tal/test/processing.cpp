@@ -1,10 +1,13 @@
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <thread>
 #include <vector>
@@ -18,6 +21,7 @@
 #include "tal/stream.hpp"
 #include "tal/surface.hpp"
 #include "tal/task.hpp"
+#include "tal/text.hpp"
 
 #include "tal/testing.hpp"
 
@@ -689,6 +693,90 @@ TRIAL("System: hang_up() ends a program in a terminal that ignores SIGTERM; one 
 #else
     (void)tal::wait(loop, piped.ended());
 #endif
+}
+
+// A program of tal whose terminal is hung up ends by itself: its document hears that the terminal
+// closed, `run` returns, and what the program does after `run` (a file written) is done; the end
+// it gives then is the hang-up's, as without tal. One that does not end after that is ended once
+// the grace of the console is over, five seconds; on Windows the system itself gives no longer.
+// Told to end once more meanwhile (SIGTERM), it ends at once, as told the second time. Told to
+// end alone, its terminal still there, it hears so (`told`) and ends as told, though the signal
+// reached another thread than the one that listens.
+TRIAL("System: a program of tal hung up does what comes after run, and ends as hung up") {
+#ifdef _WIN32
+    const std::vector<int> ways{0, 1};
+#else
+    const std::vector<int> ways{0, 1, 2, 3};
+#endif
+
+    for (const int way : ways) {
+        const bool stuck = way == 1 || way == 2;
+        tal::Loop loop;
+        const std::filesystem::path folder = std::filesystem::canonical(std::filesystem::temp_directory_path());
+        const std::filesystem::path told = folder / ("talcite-ending-" + std::to_string(way) + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+#ifdef _WIN32
+        std::vector<std::string> asked{"ending", tal::text::narrow(told.native())};
+#else
+        std::vector<std::string> asked{"ending", told.string()};
+#endif
+
+        if (stuck) asked.emplace_back("stuck");
+
+        if (way == 3) asked.emplace_back("aside");
+
+        const tal::Process child = started(loop, pretended(asked, tal::Mode::terminal));
+        tal::Emulator screen{tal::Size{80, 24}};
+
+        while (!shown(screen, "ready")) {
+            const tal::Bytes more = tal::wait(loop, tal::within(5000ms, child.output().read(4096)));
+
+            if (more.empty()) break;
+
+            const tal::Fed fed = screen.feed(more);
+
+            if (!fed.replies.empty()) tal::wait(loop, child.input().write(fed.replies));
+        }
+
+        OUGHT(shown(screen, "ready"));
+
+        const auto since = std::chrono::steady_clock::now();
+
+        if (way == 3) child.stop();
+        else child.hang_up();
+
+#ifndef _WIN32
+        if (way == 2) {
+            std::this_thread::sleep_for(500ms);
+            child.stop();
+        }
+#endif
+
+        const Exit ended = tal::wait(loop, tal::within(10000ms, child.ended()));
+        const auto took = std::chrono::steady_clock::now() - since;
+        std::string written;
+
+        {
+            std::ifstream from{told};
+
+            std::getline(from, written);
+        }
+
+        std::error_code ignored;
+
+        (void)std::filesystem::remove(told, ignored);
+
+#ifdef _WIN32
+        SAME(written, "closed " + std::to_string(static_cast<int>(0xC000013Au)));
+        OUGHT(ended.ended != Exit::Ended::lost);
+        (void)took;
+#else
+        SAME(written, way == 3 ? "told " + std::to_string(128 + SIGTERM) : "closed " + std::to_string(128 + SIGHUP));
+        OUGHT(ended == (Exit{Exit::Ended::killed, 0, way >= 2 ? SIGTERM : SIGHUP}));
+
+        if (way == 1) OUGHT(took >= 4500ms && took < 8000ms);
+        else OUGHT(took < 2500ms);
+#endif
+    }
 }
 
 // A program let loose is nobody's child: lost to us at once, with a number of its own.

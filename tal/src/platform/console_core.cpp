@@ -3,12 +3,14 @@
 #include "tal/text.hpp"
 
 #include "../conhost.hpp"
+#include "../ending.hpp"
 #include "../farewell.hpp"
 #include "offload.hpp"
 #include "sealed.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -550,6 +552,28 @@ private:
     char16_t pending_ = 0;
 };
 
+// What ended the console (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT or CTRL_SHUTDOWN_EVENT), 0 while
+// nothing did; and the bell of the console's listening, which the end wakes.
+std::atomic<DWORD> closing_what{0};
+std::atomic<platform::Bell*> closing_bell{nullptr};
+
+// The handler of the console's control events, on a thread of its own: the window closed, the
+// person logs off or the system shuts down. The end is kept for the console to tell
+// (`Real::ending`) and listening is woken; the handler does not return, because Windows ends the
+// process as soon as it does, so the process ends when `main` returns, or when Windows will not
+// wait any longer. Ctrl+C and Ctrl+Break go on as before.
+BOOL WINAPI closing(DWORD what) {
+    if (what != CTRL_CLOSE_EVENT && what != CTRL_LOGOFF_EVENT && what != CTRL_SHUTDOWN_EVENT) return FALSE;
+
+    closing_what.store(what);
+
+    if (platform::Bell* bell = closing_bell.load()) bell->woken();
+
+    Sleep(INFINITE);
+
+    return TRUE;
+}
+
 #else
 
 // The pipe for the size change signal. A signal handler may only write to a descriptor, and
@@ -612,8 +636,8 @@ void handled(int which, void (*how)(int), struct sigaction* was) {
     (void)::sigaction(which, &made, was);
 }
 
-// SIGTERM, SIGHUP, SIGQUIT: the terminal comes back, and the signal arrives once more, now with
-// the default action, so the exit code and the reason for the end are what the sender expects.
+// SIGQUIT, SIGINT: the terminal comes back, and the signal arrives once more, now with the default
+// action, so the exit code and the reason for the end are what the sender expects.
 void parted(int which) {
     restored();
 
@@ -621,6 +645,52 @@ void parted(int which) {
     unblocked(which);
 
     (void)::raise(which);
+}
+
+// The signal of the end that was kept as an `Ending` (SIGHUP, SIGTERM); 0 while none came.
+volatile std::sig_atomic_t ending_signal = 0;
+
+// How long, in seconds, a program has to end by itself after the end of its terminal: as long as
+// Windows gives a console program whose window closes.
+constexpr unsigned grace = 5;
+
+// The end as it was before an `Ending`: the terminal comes back while it is raw, and the signal
+// arrives once more with the default action. Safe in a signal handler.
+void finished(int which) {
+    if (rawly != 0) restored();
+
+    handled(which, SIG_DFL, nullptr);
+    unblocked(which);
+
+    (void)::raise(which);
+}
+
+// SIGALRM once the grace is over: the program did not end by itself, and ends as before.
+void expired(int) { finished(ending_signal); }
+
+// SIGHUP or SIGTERM: kept as the end for the console to tell (`Real::ending`), listening woken
+// through the signal pipe, and the grace begins, after which SIGALRM ends the program as before
+// (when the program left SIGALRM its default action). The same end coming again ends at once.
+void hung(int which) {
+    if (ending_signal != 0) {
+        finished(which);
+
+        return;
+    }
+
+    const int saved = errno;
+    struct sigaction was {};
+
+    ending_signal = which;
+
+    if (::sigaction(SIGALRM, nullptr, &was) == 0 && was.sa_handler == SIG_DFL) {
+        handled(SIGALRM, expired, nullptr);
+        (void)::alarm(grace);
+    }
+
+    widened(0);
+
+    errno = saved;
 }
 
 // SIGTSTP: the terminal goes back to the shell, and the program really stops, through the default
@@ -700,7 +770,17 @@ public:
             raw(false);
         }
 
-#ifndef _WIN32
+#ifdef _WIN32
+
+        if (closing_bell.load() == &bell_) {
+            SetConsoleCtrlHandler(closing, FALSE);
+            closing_bell.store(nullptr);
+        }
+
+#else
+
+        for (std::size_t at = 0; at < ends.size(); ++at)
+            if (ended_[at]) (void)::sigaction(ends[at], &ended_before_[at], nullptr);
 
         stirred = -1;
 
@@ -881,6 +961,33 @@ public:
 
     // Ends the hearing under way at once, from any thread; with nobody hearing, the next one.
     void interrupt() override { bell_.woken(); }
+
+    // The end of the terminal, told once: closed (SIGHUP; on Windows the window of the console
+    // closed) or told by the system or another program (SIGTERM; on Windows logging off or shutting
+    // down). Listening was woken by it.
+    [[nodiscard]] std::optional<Ending> ending() override {
+        if (ending_told_) return std::nullopt;
+
+#ifdef _WIN32
+
+        const DWORD what = closing_what.load();
+
+        if (what == 0) return std::nullopt;
+
+        ending_told_ = true;
+
+        return what == CTRL_CLOSE_EVENT ? Ending::closed : Ending::told;
+
+#else
+
+        if (ending_signal == 0) return std::nullopt;
+
+        ending_told_ = true;
+
+        return ending_signal == SIGHUP ? Ending::closed : Ending::told;
+
+#endif
+    }
 
     // Empty means "nothing to read, look around": the time passed, `interrupt` was called or the
     // size changed. The caller checks all three anyway, so the reason is not returned. An
@@ -1084,6 +1191,11 @@ private:
             SetConsoleMode(output_, vt);
         }
 
+        if (closing_bell.load() == nullptr) {
+            closing_bell.store(&bell_);
+            SetConsoleCtrlHandler(closing, TRUE);
+        }
+
         held_ = true;
 
 #else
@@ -1114,6 +1226,19 @@ private:
         // Only where the signal had its default action. A program that installed its own handler or
         // ignored the signal takes the responsibility itself, and that is not covered over.
         for (std::size_t at = 0; at < parting.size(); ++at) taken_[at] = defaulted(parting[at], before_[at]);
+
+        // The ends of the terminal stay heard for as long as the console lives, through a terminal
+        // handed over to another program too (`App::Pause`), and only where they had their default
+        // action.
+        if (!ending_held_) {
+            ending_held_ = true;
+
+            for (std::size_t at = 0; at < ends.size(); ++at) {
+                ended_[at] = ::sigaction(ends[at], nullptr, &ended_before_[at]) == 0 && ended_before_[at].sa_handler == SIG_DFL;
+
+                if (ended_[at]) handled(ends[at], hung, nullptr);
+            }
+        }
 
         held_ = true;
 
@@ -1197,7 +1322,9 @@ private:
     UINT was_read_ = 0;
     UINT was_said_ = 0;
 #else
-    static constexpr std::array<int, 6> parting{SIGTERM, SIGHUP, SIGQUIT, SIGINT, SIGTSTP, SIGCONT};
+    static constexpr std::array<int, 4> parting{SIGQUIT, SIGINT, SIGTSTP, SIGCONT};
+
+    static constexpr std::array<int, 2> ends{SIGHUP, SIGTERM};
 
     // Installs the handler for a signal from `parting`, but only over the default action: ending
     // signals get `parted`, the stop gets `paused`, the resume gets `continued`. False when the
@@ -1210,17 +1337,33 @@ private:
         return true;
     }
 
-    std::array<struct sigaction, 6> before_{};
-    std::array<bool, 6> taken_{};
+    std::array<struct sigaction, parting.size()> before_{};
+    std::array<bool, parting.size()> taken_{};
+    std::array<struct sigaction, ends.size()> ended_before_{};
+    std::array<bool, ends.size()> ended_{};
+    bool ending_held_ = false;
     termios was_{};
     void (*was_winch_)(int) = nullptr;
     int heard_ = -1;
     int rung_ = -1;
 #endif
 
+    bool ending_told_ = false;
     platform::Bell bell_;
 };
 
+}
+
+// After `App` gave the terminal back: an end of the terminal kept as an `Ending` (SIGHUP, SIGTERM)
+// arrives once more with its default action, so that the reason and the exit code of the end are
+// what the sender expects. Nothing without one, and nothing on Windows, where the process ends as
+// `main` returns.
+void detail::ended_again() {
+#ifndef _WIN32
+
+    if (ending_signal != 0) finished(ending_signal);
+
+#endif
 }
 
 // The process console, shared by everyone who asks.

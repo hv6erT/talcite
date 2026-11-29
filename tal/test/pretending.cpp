@@ -10,6 +10,9 @@
 #include <system_error>
 #include <thread>
 
+#include "tal/app.hpp"
+#include "tal/controls.hpp"
+#include "tal/document.hpp"
 #include "tal/testing.hpp"
 #include "tal/text.hpp"
 
@@ -416,13 +419,64 @@ int args(Given given) {
     return 0;
 }
 
+// A program of tal on the real console (`tal::App`): shows "ready", runs until its terminal ends,
+// then writes into the file `given[0]` what its document heard ("closed", "told" or "none") and
+// the code `run` gave; with "stuck" after it, it goes on sleeping after that, so that only the
+// grace of the console ends it. With "aside" after it, the signals that end it reach another thread
+// alone, which sleeps, so that only the console's waking (not the signal cutting its wait short)
+// lets the program hear the end.
+int ending(Given given) {
+#ifndef _WIN32
+    if (given.size() > 1 && given[1] == "aside") {
+        std::thread([] {
+            while (true) std::this_thread::sleep_for(std::chrono::seconds{1});
+        }).detach();
+
+        sigset_t ends;
+
+        sigemptyset(&ends);
+        sigaddset(&ends, SIGHUP);
+        sigaddset(&ends, SIGTERM);
+        sigaddset(&ends, SIGALRM);
+        (void)::pthread_sigmask(SIG_BLOCK, &ends, nullptr);
+    }
+#endif
+
+    tal::App app;
+    tal::Document document;
+    std::string heard = "none";
+
+    (void)document.children().add<tal::Label>("ready");
+
+    const tal::Hook hearing = document.on<tal::Ended>([&heard](tal::Ended& what) { heard = what.why == tal::Ending::closed ? "closed" : "told"; });
+
+    app.show(document);
+
+    const int code = app.run();
+
+    {
+#ifdef _WIN32
+        std::ofstream into{std::filesystem::path{tal::text::wide(first(given))}};
+#else
+        std::ofstream into{std::filesystem::path{first(given)}};
+#endif
+
+        into << heard << ' ' << code;
+    }
+
+    if (given.size() > 1 && given[1] == "stuck")
+        while (true) std::this_thread::sleep_for(std::chrono::seconds{1});
+
+    return code;
+}
+
 // Every program above, registered under the name a trial gives after `--pretending`.
 const tal::testing::Pretending pretended[] = {
     {"said", &spoken},       {"moaned", &moaned},     {"both", &both},         {"echo", &echoed},
     {"much", &much},         {"code", &coded},        {"sleeping", &sleeping}, {"stubborn", &stubborn},
     {"parent", &parent},     {"noted", &noted},       {"tty", &tty},           {"prompted", &prompted},
     {"farewell", &farewell}, {"forsaking", &forsaking}, {"where", &where},     {"around", &surrounded},
-    {"args", &args},
+    {"args", &args},         {"ending", &ending},
 };
 
 }

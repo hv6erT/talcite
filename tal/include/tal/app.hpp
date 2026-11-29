@@ -7,6 +7,7 @@
 #include "tal/clock.hpp"
 #include "tal/console.hpp"
 #include "tal/document.hpp"
+#include "tal/event.hpp"
 #include "tal/executor.hpp"
 #include "tal/geometry.hpp"
 #include "tal/port.hpp"
@@ -14,6 +15,12 @@
 #include "tal/text.hpp"
 
 namespace tal {
+
+struct Ended : Event {
+    explicit Ended(Ending why_ended) : why(why_ended) {}
+
+    Ending why;
+};
 
 struct Abilities {
     Size size;
