@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,7 @@
 
 #include "tal/testing.hpp"
 
+#include "failing.hpp"
 #include "tagging.hpp"
 
 // Trials of our metadata readers. The sample files were written by other people's tools (audio and
@@ -138,8 +140,8 @@ constexpr std::string_view too_large = "full: The picture is too large.";
 
 // The program's files in memory while it lives.
 struct Remembering {
-    // Puts files in memory in place.
-    Remembering() { tal::defaults().set<tal::fs::Files>(std::make_shared<tal::fs::Memory>()); }
+    // Puts files in memory in place: `files`, else plain ones.
+    explicit Remembering(std::shared_ptr<tal::fs::Files> files = std::make_shared<tal::fs::Memory>()) { tal::defaults().set<tal::fs::Files>(std::move(files)); }
 
     // Gives the disk back.
     ~Remembering() { tal::defaults().clear<tal::fs::Files>(); }
@@ -2167,4 +2169,285 @@ TRIAL("Meta: the whole way through a file on a disk in memory, the program's por
     }
 
     SAME(said, std::string{no_picture});
+}
+
+namespace {
+
+// `raw` written as `name` on a disk in memory, changed by `edit` (`meta::written`), read back.
+[[nodiscard]] Bytes rewritten(const Bytes& raw, const meta::Edit& edit, const std::string& name) {
+    const Remembering memory;
+    tal::Loop loop;
+    const tal::Path file{"/" + name};
+
+    tal::wait(loop, tal::fs::write(file, raw));
+    tal::wait(loop, meta::written(file, edit));
+
+    return tal::wait(loop, tal::fs::read(file));
+}
+
+// The number of `count` bytes of `text` at `at`, the highest (`big_end`) or the lowest first.
+[[nodiscard]] std::uint64_t number_at(const Bytes& text, std::size_t at, int count, bool big_end) {
+    std::uint64_t made = 0;
+
+    for (int one = 0; one < count; ++one) {
+        const std::size_t which = big_end ? at + static_cast<std::size_t>(one) : at + static_cast<std::size_t>(count - 1 - one);
+
+        made = (made << 8) | std::to_integer<std::uint64_t>(text[which]);
+    }
+
+    return made;
+}
+
+// Whether every page of the Ogg file `file` carries the CRC of its bytes and the pages of each
+// stream are numbered on from zero; how many pages there are.
+[[nodiscard]] std::pair<bool, std::size_t> pages_sound(const Bytes& file) {
+    std::size_t at = 0;
+    std::size_t count = 0;
+    std::uint32_t next = 0;
+
+    while (at + 27 <= file.size()) {
+        const std::size_t segments = std::to_integer<std::size_t>(file[at + 26]);
+        std::size_t much = 27 + segments;
+
+        for (std::size_t one = 0; one < segments; ++one) much += std::to_integer<std::size_t>(file[at + 27 + one]);
+
+        Bytes page{file.begin() + static_cast<std::ptrdiff_t>(at), file.begin() + static_cast<std::ptrdiff_t>(at + much)};
+        const auto said = static_cast<std::uint32_t>(number_at(page, 22, 4, false));
+
+        for (std::size_t one = 22; one < 26; ++one) page[one] = std::byte{0};
+
+        std::uint32_t crc = 0;
+
+        for (const std::byte one : page) {
+            crc ^= std::to_integer<std::uint32_t>(one) << 24;
+
+            for (int bit = 0; bit < 8; ++bit) crc = (crc & 0x80000000U) != 0 ? (crc << 1) ^ 0x04C11DB7U : crc << 1;
+        }
+
+        if (crc != said || number_at(page, 18, 4, false) != next) return {false, count};
+
+        ++next;
+        ++count;
+        at += much;
+    }
+
+    return {at == file.size(), count};
+}
+
+// The first chunk offset of the stco in `file`.
+[[nodiscard]] std::uint64_t first_chunk(const Bytes& file) {
+    const std::string text{reinterpret_cast<const char*>(file.data()), file.size()};
+    const std::size_t at = text.find("stco");
+
+    return at == std::string::npos ? 0 : number_at(file, at + 12, 4, true);
+}
+
+}
+
+// MP3 with ID3v2.4: the fields changed in their frames (the title, the track of its total, the
+// number of the release in its TXXX), the front cover taken away, the artists and the sound as they
+// were.
+TRIAL("Meta: tags written into MP3 with ID3v2.4") {
+    meta::Edit edit;
+
+    edit.title = "Heat";
+    edit.track = 3;
+    edit.release_id = "abc";
+    edit.cover = std::optional<meta::Cover>{};
+
+    const Bytes raw = lump(mp3_v24);
+    const meta::Description got = described(rewritten(raw, edit, "a.mp3"));
+
+    OUGHT(!got.damaged);
+    OUGHT(got.fields == std::vector<meta::Field>{
+                            text(Scheme::id3v2, "TPE1", "Pierwszy"),
+                            text(Scheme::id3v2, "TPE1", "Drugi"),
+                            text(Scheme::id3v2, "TIT2", "Heat"),
+                            text(Scheme::id3v2, "TXXX:MusicBrainz Album Id", "abc"),
+                            text(Scheme::id3v2, "TRCK", "3/12"),
+                        });
+    OUGHT(got.pictures.empty());
+    OUGHT(got.properties.duration == described(raw).properties.duration);
+}
+
+// MP3 with ID3v2.3 in UTF-16, APEv2 and ID3v1.1: the tag stays 2.3 (the year as TYER, the number
+// of the recording as UFID), the frames it does not know kept, APEv2 kept, ID3v1 changed too.
+TRIAL("Meta: tags written into MP3 with ID3v2.3, APEv2 and ID3v1") {
+    meta::Edit edit;
+
+    edit.title = "Nowy ł";
+    edit.date = "2001-05-01";
+    edit.recording_id = "rid";
+
+    const meta::Description got = described(rewritten(lump(mp3_v23), edit, "b.mp3"));
+
+    OUGHT(!got.damaged);
+    OUGHT(got.fields == std::vector<meta::Field>{
+                            text(Scheme::id3v2, "TCON", "(13)Pop"),
+                            text(Scheme::id3v2, "WOAR", "https://example.org/"),
+                            text(Scheme::id3v2, "COMM:opis", "Treść"),
+                            text(Scheme::id3v2, "TIT2", "Nowy ł"),
+                            text(Scheme::id3v2, "TYER", "2001"),
+                            text(Scheme::id3v2, "UFID:http://musicbrainz.org", "rid"),
+                            text(Scheme::ape, "ARTIST", "A1"),
+                            text(Scheme::ape, "ARTIST", "A2"),
+                            text(Scheme::ape, "ALBUM ARTIST", "AA"),
+                            text(Scheme::id3v1, "title", "Nowy ?"),
+                            text(Scheme::id3v1, "artist", "Wykonawca"),
+                            text(Scheme::id3v1, "album", "Album"),
+                            text(Scheme::id3v1, "year", "2001"),
+                            text(Scheme::id3v1, "comment", "Uwaga"),
+                            number(Scheme::id3v1, "track", 7),
+                            number(Scheme::id3v1, "genre", 13),
+                        });
+}
+
+// FLAC: the comments changed in place (the title, the number of the track), the artists kept, a
+// front cover added beside the back one; the stream as it was.
+TRIAL("Meta: tags written into FLAC") {
+    meta::Edit edit;
+
+    edit.title = "Nowa";
+    edit.track = 2;
+    edit.cover = meta::Cover{"image/png", lump(dot)};
+
+    const Bytes raw = lump(flac_file);
+    const meta::Description got = described(rewritten(raw, edit, "c.flac"));
+
+    OUGHT(!got.damaged);
+    OUGHT(got.fields == std::vector<meta::Field>{
+                            text(Scheme::vorbis, "ARTIST", "X"),
+                            text(Scheme::vorbis, "ARTIST", "Y"),
+                            text(Scheme::vorbis, "TITLE", "Nowa"),
+                            text(Scheme::vorbis, "TRACKNUMBER", "2"),
+                        });
+    SAME(got.pictures.size(), std::size_t{2});
+    OUGHT(std::find(got.pictures.begin(), got.pictures.end(), meta::Picture{meta::Role::back, "image/png", "tył", 69}) != got.pictures.end());
+    OUGHT(std::find(got.pictures.begin(), got.pictures.end(), meta::Picture{meta::Role::front, "image/png", "", 69}) != got.pictures.end());
+    OUGHT(got.properties.duration == described(raw).properties.duration);
+    OUGHT(got.properties.depth == std::uint16_t{16});
+}
+
+// Opus: the comment packet changed (the encoder kept), a front cover too large for one page in
+// place of the small one: the headers take more pages, the pages after them are numbered on with
+// their CRCs counted again, and the sound reads as before.
+TRIAL("Meta: tags written into Opus, the pages numbered anew") {
+    meta::Edit edit;
+    Bytes cover = lump(dot);
+
+    cover.resize(70000, std::byte{0x55});
+    edit.title = "Nowe";
+    edit.cover = meta::Cover{"image/png", cover};
+
+    const Bytes raw = lump(opus_file);
+    const Bytes made = rewritten(raw, edit, "d.opus");
+    const meta::Description got = described(made);
+    const auto [sound, pages] = pages_sound(made);
+
+    OUGHT(!got.damaged);
+    OUGHT(got.fields == std::vector<meta::Field>{text(Scheme::vorbis, "ENCODER", "Lavc libopus"), text(Scheme::vorbis, "TITLE", "Nowe")});
+    OUGHT(got.pictures == std::vector<meta::Picture>{{meta::Role::front, "image/png", "", 70000}});
+    OUGHT(sound);
+    OUGHT(pages > pages_sound(raw).second);
+    OUGHT(got.properties.duration == described(raw).properties.duration);
+
+    meta::Edit small;
+
+    small.title = "X";
+
+    const Bytes same_pages = rewritten(raw, small, "e.opus");
+
+    OUGHT(pages_sound(same_pages).first);
+    SAME(pages_sound(same_pages).second, pages_sound(raw).second);
+}
+
+// M4A: the items changed in the ilst (the title, the track of its total, the number of the release
+// as a freeform item), the others kept; the moov grew, and the chunks of the sound behind it are
+// found where they moved.
+TRIAL("Meta: tags written into M4A, the chunks moved") {
+    meta::Edit edit;
+
+    edit.title = "Nowy tytuł, dłuższy";
+    edit.track = 7;
+    edit.release_id = "0123456789abcdef-release";
+
+    const Bytes raw = lump(m4a_file);
+    const Bytes made = rewritten(raw, edit, "f.m4a");
+    const meta::Description got = described(made);
+
+    OUGHT(!got.damaged);
+    OUGHT(got.fields == std::vector<meta::Field>{
+                            number(Scheme::itunes, "cpil", 1),
+                            number(Scheme::itunes, "tmpo", 120),
+                            text(Scheme::itunes, "aART", "AA"),
+                            text(Scheme::itunes, "©nam", "Nowy tytuł, dłuższy"),
+                            text(Scheme::itunes, "----:com.apple.iTunes:MusicBrainz Album Id", "0123456789abcdef-release"),
+                            text(Scheme::itunes, "trkn", "7/12"),
+                        });
+    SAME(got.pictures.size(), std::size_t{1});
+    OUGHT(got.properties.duration == described(raw).properties.duration);
+
+    const std::uint64_t before = first_chunk(raw);
+    const std::uint64_t after = first_chunk(made);
+
+    OUGHT(after > before);
+    SAME(made[static_cast<std::size_t>(after)], raw[static_cast<std::size_t>(before)]);
+    OUGHT(std::equal(raw.begin() + static_cast<std::ptrdiff_t>(before), raw.end(), made.begin() + static_cast<std::ptrdiff_t>(after)));
+}
+
+// What is not written: an edit of sound into a photo or a text, ID3v2.2.
+TRIAL("Meta: tags of sound are not written where there is no sound") {
+    meta::Edit edit;
+
+    edit.title = "X";
+
+    const Remembering memory;
+    tal::Loop loop;
+
+    tal::wait(loop, tal::fs::write(tal::Path{"/t.txt"}, tal::bytes("plain text, no tags")));
+
+    THREW(tal::wait(loop, meta::written(tal::Path{"/t.txt"}, edit)));
+}
+
+// A write of the tags of sound cut off anywhere, as by a disk that fills up, leaves the file as it
+// was and nothing beside it: in MP3, FLAC, Opus and M4A, while the new file is written (before its
+// first byte, after one, halfway), at its flush, at the change of its rights and at its move into
+// place.
+TRIAL("Meta: tags of sound cut off while written leave the file as it was") {
+    meta::Edit edit;
+
+    edit.title = "Nowy tytuł, dłuższy niż był";
+    edit.album = "Album";
+
+    for (const auto& [sample, name] : {std::pair{mp3_v24, "a.mp3"}, std::pair{flac_file, "b.flac"}, std::pair{opus_file, "c.opus"}, std::pair{m4a_file, "d.m4a"}}) {
+        const Bytes raw = lump(sample);
+        std::vector<std::shared_ptr<tal::trial::Failing>> failings;
+
+        for (const std::uint64_t budget : {std::uint64_t{0}, std::uint64_t{1}, std::uint64_t{raw.size() / 2}})
+            failings.push_back(std::make_shared<tal::trial::Failing>(tal::trial::Failing::At::writing, budget));
+
+        for (const tal::trial::Failing::At at : {tal::trial::Failing::At::flushing, tal::trial::Failing::At::rights, tal::trial::Failing::At::moving})
+            failings.push_back(std::make_shared<tal::trial::Failing>(at));
+
+        for (const std::shared_ptr<tal::trial::Failing>& failing : failings) {
+            const Remembering memory{failing};
+            tal::Loop loop;
+            const tal::Path folder{"/sound"};
+            const tal::Path file = folder / name;
+            std::string said;
+
+            tal::wait(loop, tal::fs::make(folder));
+            tal::wait(loop, tal::fs::write(file, raw));
+
+            try {
+                tal::wait(loop, meta::written(file, edit));
+            } catch (const tal::Trouble& why) {
+                said = why.what();
+            }
+
+            SAME(said, std::string{"The disk is full."});
+            OUGHT(tal::wait(loop, tal::fs::read(file)) == raw);
+            SAME(tal::wait(loop, tal::fs::list(folder)).size(), std::size_t{1});
+        }
+    }
 }

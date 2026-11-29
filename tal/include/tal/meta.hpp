@@ -121,6 +121,13 @@ struct Change {
     friend bool operator==(const Change&, const Change&) = default;
 };
 
+struct Cover {
+    std::string type;
+    Bytes bytes;
+
+    friend bool operator==(const Cover&, const Cover&) = default;
+};
+
 struct Edit {
     std::optional<std::uint8_t> orientation;
     std::optional<std::string> taken;
@@ -129,6 +136,22 @@ struct Edit {
     std::optional<std::int64_t> rating;
     std::optional<std::string> creator;
     std::optional<std::string> copyright;
+
+    std::optional<std::string> title;
+    std::optional<std::string> artist;
+    std::optional<std::string> album_artist;
+    std::optional<std::string> album;
+    std::optional<std::string> date;
+    std::optional<std::string> genre;
+    std::optional<std::uint32_t> track;
+    std::optional<std::uint32_t> tracks;
+    std::optional<std::uint32_t> disc;
+    std::optional<std::uint32_t> discs;
+    std::optional<std::string> recording_id;
+    std::optional<std::string> release_id;
+    std::optional<std::string> release_group_id;
+    std::optional<std::string> album_artist_id;
+    std::optional<std::optional<Cover>> cover;
 
     friend bool operator==(const Edit&, const Edit&) = default;
 };

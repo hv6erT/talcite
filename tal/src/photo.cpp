@@ -1610,12 +1610,16 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
 }
 
 // The plan of writing the changes into the file: the pieces of the new file in order, each copied
-// from the file or written anew. JPEG, PNG and WebP are written; any other file is not. Throws
-// `Trouble`: unsupported for a format, a field or a size we do not write, malformed for a value not
-// of its form or a file whose structure cannot be rewritten safely.
+// from the file or written anew. The tags of sound go their own way (`sound_planned`: MP3, FLAC,
+// Ogg, MP4) when the edit changes any; JPEG, PNG and WebP are written; any other file is not.
+// Throws `Trouble`: unsupported for a format, a field or a size we do not write, malformed for a
+// value not of its form or a file whose structure cannot be rewritten safely.
 Task<std::vector<Piece>> planned(Reader& from, const Edit& edit, const std::vector<Change>& changes) {
     const std::uint64_t size = co_await from.size();
     const Bytes head = co_await from.read(0, 12);
+    std::optional<std::vector<Piece>> sound = co_await sound_planned(from, size, head, edit);
+
+    if (sound) co_return std::move(*sound);
 
     if (marked(head, std::string_view{"\xFF\xD8\xFF", 3})) co_return co_await jpeg_plan(from, size, edit, changes);
 
