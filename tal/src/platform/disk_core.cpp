@@ -1300,6 +1300,108 @@ std::vector<Entry> list_at(const path& where) {
     return made;
 }
 
+#ifdef _WIN32
+
+// What a reading of a directory holds on Windows: the search, and the entry it found and has not
+// given yet.
+struct Reader::Held {
+    HANDLE looking = INVALID_HANDLE_VALUE;
+    WIN32_FIND_DATAW told{};
+    bool pending = false;
+};
+
+// Opens the directory `where` to read it a part at a time; one that cannot be opened is a refusal
+// with the place, as for `found_in`.
+Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>()) {
+    held_->looking = FindFirstFileExW(patterned(where).c_str(), FindExInfoBasic, &held_->told, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+
+    if (held_->looking == INVALID_HANDLE_VALUE) amiss("Cannot open the directory.", where);
+
+    held_->pending = true;
+}
+
+// Closes the search.
+Reader::~Reader() {
+    if (held_->looking != INVALID_HANDLE_VALUE) FindClose(held_->looking);
+}
+
+// The next at most `most` entries, without "." and ".."; none at the end. As in `found_in`, only
+// ERROR_NO_MORE_FILES ends the reading: anything else breaking it off is a refusal, never a short
+// end. A cancelled reading gives what it got.
+std::vector<Entry> Reader::more(std::size_t most) {
+    std::vector<Entry> made;
+
+    while (!over_ && made.size() < most && !stopped()) {
+        if (!held_->pending) {
+            if (FindNextFileW(held_->looking, &held_->told) == 0) {
+                const DWORD why = GetLastError();
+
+                over_ = true;
+
+                if (why != ERROR_NO_MORE_FILES) amiss("Cannot read the directory.", where_, std::error_code{static_cast<int>(why), std::system_category()});
+
+                break;
+            }
+        }
+
+        held_->pending = false;
+
+        const std::wstring named{held_->told.cFileName};
+
+        if (named != L"." && named != L"..") made.push_back(noted(held_->told, where_));
+    }
+
+    return made;
+}
+
+#else
+
+// What a reading of a directory holds elsewhere: the iterator of the directory.
+struct Reader::Held {
+    stood::directory_iterator at;
+};
+
+// Opens the directory `where` to read it a part at a time; one that cannot be opened is a refusal
+// with the place, as for `found_in`.
+Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>()) {
+    std::error_code trouble;
+
+    held_->at = stood::directory_iterator{where, trouble};
+
+    if (trouble) amiss("Cannot open the directory.", where, trouble);
+}
+
+// Closes the directory.
+Reader::~Reader() = default;
+
+// The next at most `most` entries, without "." and ".."; none at the end. As in `found_in`, a
+// reading broken off in the middle is a refusal, never a short end. A cancelled reading gives what
+// it got.
+std::vector<Entry> Reader::more(std::size_t most) {
+    std::vector<Entry> made;
+    std::error_code trouble;
+
+    while (!over_ && made.size() < most && !stopped()) {
+        if (held_->at == stood::directory_iterator{}) {
+            over_ = true;
+
+            break;
+        }
+
+        made.push_back(noted(*held_->at));
+        held_->at.increment(trouble);
+
+        if (trouble) {
+            over_ = true;
+            amiss("Cannot read the directory.", where_, trouble);
+        }
+    }
+
+    return made;
+}
+
+#endif
+
 // The same reading as `list_at`, but only of a real directory: a link to one is "Not a directory."
 // even at the root, because copying and moving a tree must not follow a link out of it. A
 // cancelled reading gives what it got; the caller asks `stopped`.

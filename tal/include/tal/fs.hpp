@@ -159,6 +159,31 @@ private:
     std::shared_ptr<Watching> held_;
 };
 
+class Listed {
+public:
+    Listed() = default;
+    virtual ~Listed() = default;
+
+    Listed(const Listed&) = delete;
+    Listed& operator=(const Listed&) = delete;
+
+    [[nodiscard]] virtual Task<std::vector<Entry>> next() = 0;
+};
+
+class Listing {
+public:
+    Listing() = default;
+
+    explicit Listing(std::shared_ptr<Listed> held);
+
+    [[nodiscard]] bool held() const { return held_ != nullptr; }
+
+    [[nodiscard]] Task<std::vector<Entry>> next() const;
+
+private:
+    std::shared_ptr<Listed> held_;
+};
+
 class Opened {
 public:
     Opened() = default;
@@ -205,6 +230,8 @@ public:
     [[nodiscard]] static std::shared_ptr<Files> builtin();
 
     [[nodiscard]] virtual Task<std::vector<Entry>> list(const Path& folder) = 0;
+
+    [[nodiscard]] virtual Listing listing(const Path& folder, std::size_t most = 256);
 
     [[nodiscard]] virtual Task<std::vector<Entry>> walk(const Path& folder) = 0;
 
@@ -254,6 +281,8 @@ public:
 };
 
 [[nodiscard]] Task<std::vector<Entry>> list(const Path& folder);
+
+[[nodiscard]] Listing listing(const Path& folder, std::size_t most = 256);
 
 [[nodiscard]] Task<std::vector<Entry>> walk(const Path& folder);
 

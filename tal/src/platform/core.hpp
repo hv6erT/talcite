@@ -175,6 +175,24 @@ void make_folder_at(const path& where);
 
 [[nodiscard]] std::vector<Entry> list_whole_at(const path& where);
 
+class Reader {
+public:
+    explicit Reader(const path& where);
+    ~Reader();
+
+    Reader(const Reader&) = delete;
+    Reader& operator=(const Reader&) = delete;
+
+    [[nodiscard]] std::vector<Entry> more(std::size_t most);
+
+private:
+    struct Held;
+
+    path where_;
+    std::unique_ptr<Held> held_;
+    bool over_ = false;
+};
+
 [[nodiscard]] std::vector<Entry> walk_at(const path& where);
 
 [[nodiscard]] path canonical_at(const path& where);

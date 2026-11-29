@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -2234,6 +2235,67 @@ namespace {
     return {at == file.size(), count};
 }
 
+// `file`, an MP4 of top-level atoms of 32-bit sizes, with its moov moved to the end: the chunk
+// offsets of its stco lowered by the size of the moov, so that they still point at the sound,
+// which now lies before the moov.
+[[nodiscard]] Bytes moov_last(const Bytes& file) {
+    Bytes before;
+    Bytes moov;
+    Bytes after;
+
+    for (std::size_t at = 0; at + 8 <= file.size();) {
+        const auto much = static_cast<std::size_t>(number_at(file, at, 4, true));
+        const std::string type{reinterpret_cast<const char*>(file.data() + at + 4), 4};
+        Bytes& into = type == "moov" ? moov : moov.empty() ? before : after;
+
+        into.insert(into.end(), file.begin() + static_cast<std::ptrdiff_t>(at), file.begin() + static_cast<std::ptrdiff_t>(at + much));
+        at += much;
+    }
+
+    const std::string text{reinterpret_cast<const char*>(moov.data()), moov.size()};
+    const std::size_t table = text.find("stco");
+    const auto count = static_cast<std::size_t>(number_at(moov, table + 8, 4, true));
+
+    for (std::size_t entry = 0; entry < count; ++entry) {
+        const std::size_t at = table + 12 + entry * 4;
+        const std::uint64_t lowered = number_at(moov, at, 4, true) - moov.size();
+
+        for (std::size_t one = 0; one < 4; ++one) moov[at + one] = std::byte{static_cast<unsigned char>(lowered >> (8 * (3 - one)))};
+    }
+
+    before.insert(before.end(), after.begin(), after.end());
+    before.insert(before.end(), moov.begin(), moov.end());
+
+    return before;
+}
+
+// `file`, an MP4 of an ftyp, a moov and its sound after, with a copy of its mdat put before the
+// moov and its one chunk offset pointing into that copy: sound on both sides of the moov.
+[[nodiscard]] Bytes sound_split(const Bytes& file) {
+    const auto typed = static_cast<std::size_t>(number_at(file, 0, 4, true));
+    const std::string text{reinterpret_cast<const char*>(file.data()), file.size()};
+    const std::size_t sound = text.find("mdat") - 4;
+    const auto sound_size = static_cast<std::size_t>(number_at(file, sound, 4, true));
+    Bytes made{file.begin(), file.begin() + static_cast<std::ptrdiff_t>(typed)};
+
+    made.insert(made.end(), file.begin() + static_cast<std::ptrdiff_t>(sound), file.begin() + static_cast<std::ptrdiff_t>(sound + sound_size));
+
+    const std::size_t moov_at = made.size();
+
+    made.insert(made.end(), file.begin() + static_cast<std::ptrdiff_t>(typed), file.end());
+
+    const std::string moved{reinterpret_cast<const char*>(made.data()), made.size()};
+    const std::size_t table = moved.find("stco", moov_at);
+    const std::uint64_t inside = typed + 8;
+
+    for (std::size_t one = 0; one < 4; ++one) made[table + 12 + one] = std::byte{static_cast<unsigned char>(inside >> (8 * (3 - one)))};
+
+    return made;
+}
+
+// Whether `fields` hold `one`.
+[[nodiscard]] bool holding(const std::vector<meta::Field>& fields, const meta::Field& one) { return std::find(fields.begin(), fields.end(), one) != fields.end(); }
+
 // The first chunk offset of the stco in `file`.
 [[nodiscard]] std::uint64_t first_chunk(const Bytes& file) {
     const std::string text{reinterpret_cast<const char*>(file.data()), file.size()};
@@ -2393,6 +2455,82 @@ TRIAL("Meta: tags written into M4A, the chunks moved") {
     OUGHT(after > before);
     SAME(made[static_cast<std::size_t>(after)], raw[static_cast<std::size_t>(before)]);
     OUGHT(std::equal(raw.begin() + static_cast<std::ptrdiff_t>(before), raw.end(), made.begin() + static_cast<std::ptrdiff_t>(after)));
+}
+
+// M4A whose moov comes after the sound: the moov grows where it is, and the offsets of the chunks,
+// which lie before it, stay as they were.
+TRIAL("Meta: tags written into M4A with the moov last, the chunks before it kept") {
+    meta::Edit edit;
+
+    edit.title = "Nowy tytuł, dłuższy niż był";
+
+    const Bytes raw = moov_last(lump(m4a_file));
+
+    OUGHT(described(raw).properties.duration == described(lump(m4a_file)).properties.duration);
+
+    const Bytes made = rewritten(raw, edit, "g.m4a");
+    const meta::Description got = described(made);
+
+    OUGHT(!got.damaged);
+    OUGHT(holding(got.fields, text(Scheme::itunes, "©nam", "Nowy tytuł, dłuższy niż był")));
+    OUGHT(got.properties.duration == described(raw).properties.duration);
+    SAME(first_chunk(made), first_chunk(raw));
+    OUGHT(made.size() > raw.size());
+    OUGHT(std::equal(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(first_chunk(raw)) + 16, made.begin()));
+}
+
+// M4A with sound before its moov and after it: the moov grows, the offsets of the chunks after it
+// move, and one into the sound before it stays as it was.
+TRIAL("Meta: tags written into M4A with sound on both sides of the moov") {
+    meta::Edit edit;
+
+    edit.title = "Nowy tytuł, dłuższy niż był";
+
+    const Bytes raw = sound_split(lump(m4a_file));
+    const Bytes made = rewritten(raw, edit, "h.m4a");
+    const meta::Description got = described(made);
+
+    OUGHT(!got.damaged);
+    OUGHT(holding(got.fields, text(Scheme::itunes, "©nam", "Nowy tytuł, dłuższy niż był")));
+    SAME(first_chunk(raw), std::uint64_t{36});
+    SAME(first_chunk(made), std::uint64_t{36});
+    OUGHT(made.size() > raw.size());
+}
+
+// The total of the tracks alone, where the file has no number of the track: "0/9"; the number of
+// the release in a TXXX of another case found and changed, not doubled.
+TRIAL("Meta: a total of tracks without a number, a TXXX of another case changed in place") {
+    meta::Edit total;
+
+    total.tracks = 9;
+
+    const meta::Description counted = described(rewritten(lump(mp3_v23), total, "c.mp3"));
+
+    OUGHT(holding(counted.fields, text(Scheme::id3v2, "TRCK", "0/9")));
+
+    meta::Edit release;
+
+    release.release_id = "abc";
+
+    Bytes lowered = rewritten(lump(mp3_v24), release, "d.mp3");
+    const std::string spelled{"MusicBrainz Album Id"};
+    const std::string text_of{reinterpret_cast<const char*>(lowered.data()), lowered.size()};
+    const std::size_t at = text_of.find(spelled);
+
+    OUGHT(at != std::string::npos);
+
+    for (std::size_t one = 0; one < spelled.size(); ++one) lowered[at + one] = std::byte{static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(spelled[one])))};
+
+    release.release_id = "xyz";
+
+    const meta::Description got = described(rewritten(lowered, release, "e.mp3"));
+    std::size_t txxx = 0;
+
+    for (const meta::Field& one : got.fields)
+        if (one.key.find("TXXX:") == 0) ++txxx;
+
+    SAME(txxx, std::size_t{1});
+    OUGHT(holding(got.fields, text(Scheme::id3v2, "TXXX:MusicBrainz Album Id", "xyz")));
 }
 
 // What is not written: an edit of sound into a photo or a text, ID3v2.2.

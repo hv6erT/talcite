@@ -190,6 +190,50 @@ Task<std::vector<Change>> Watch::next() const {
     }(held_);
 }
 
+// The listing of a folder in portions that `held` gives, one portion a call.
+Listing::Listing(std::shared_ptr<Listed> held) : held_(std::move(held)) {}
+
+// The next portion of the entries of the folder, in the order the adapter gives them; none once
+// every entry was given. A listing broken off is a trouble, never a short end. One call at a time.
+Task<std::vector<Entry>> Listing::next() const {
+    return [](std::shared_ptr<Listed> held) -> Task<std::vector<Entry>> {
+        if (held == nullptr) throw Trouble{Kind::missing, "The listing is over."};
+
+        co_return co_await held->next();
+    }(held_);
+}
+
+namespace {
+
+// The listing of a folder for an adapter that lists it only whole: all of it in one portion.
+class Whole : public Listed {
+public:
+    explicit Whole(Task<std::vector<Entry>> listed) : listed_(std::move(listed)) {}
+
+    // The whole folder the first time, nothing after.
+    Task<std::vector<Entry>> next() override {
+        if (given_) co_return std::vector<Entry>{};
+
+        given_ = true;
+
+        co_return co_await std::move(listed_);
+    }
+
+private:
+    Task<std::vector<Entry>> listed_;
+    bool given_ = false;
+};
+
+}
+
+// The entries of `folder` in portions of at most `most`: here all of them at once, as `list` gives
+// them, unless the adapter reads a folder a part at a time.
+Listing Files::listing(const Path& folder, std::size_t most) {
+    (void)most;
+
+    return Listing{std::make_shared<Whole>(list(folder))};
+}
+
 // A file kept open by what the adapter gave; it closes once neither the file nor a task of it
 // holds it any longer.
 File::File(std::shared_ptr<Opened> held) : held_(std::move(held)) {}
@@ -308,6 +352,9 @@ Task<void> Files::restore(const Trashed& one, Conflict how) {
 Task<std::vector<Entry>> list(const Path& folder) {
     return through([folder](Files& files) { return files.list(folder); });
 }
+
+// Lists a folder in portions through the default adapter.
+Listing listing(const Path& folder, std::size_t most) { return Port<Files>{}->listing(folder, most); }
 
 // Lists the whole tree below a folder through the default adapter.
 Task<std::vector<Entry>> walk(const Path& folder) {

@@ -271,6 +271,59 @@ FILES_TRIAL("list() gives the entries in order of name; a missing folder, a file
     OUGHT(desk.refused(desk.files.list(Path{"f"})) == tal::Kind::malformed);
 }
 
+// The entries of `folder` of `desk` as `listing` gives them in portions of `most`: their names in
+// order of name, the portions' sizes in `sizes`.
+template <typename Desk>
+std::vector<std::string> portioned(Desk& desk, std::string_view folder, std::size_t most, std::vector<std::size_t>& sizes) {
+    const tal::fs::Listing listing = desk.files.listing(desk.at(folder), most);
+    std::vector<std::string> names;
+
+    while (true) {
+        const std::vector<tal::fs::Entry> portion = desk.run(listing.next());
+
+        if (portion.empty()) break;
+
+        sizes.push_back(portion.size());
+
+        for (const tal::fs::Entry& one : portion) names.emplace_back(one.where.name());
+    }
+
+    std::sort(names.begin(), names.end());
+
+    return names;
+}
+
+// A folder listed in portions gives what list() gives, each portion at most as asked (the memory,
+// which reads a folder only whole, in one); none after the last, nothing more then; a missing
+// folder, a file and a relative path refuse at the first portion.
+FILES_TRIAL("listing() gives the entries in portions, the same as list(); a missing folder refuses", files_trial_portions) {
+    Desk desk;
+
+    desk.run(desk.files.make(desk.at("/f/sub")));
+
+    for (int at = 0; at < 25; ++at) desk.put("/f/" + std::to_string(100 + at) + ".txt", "x");
+
+    std::vector<std::size_t> sizes;
+    std::vector<std::string> listed = desk.names("/f");
+
+    std::sort(listed.begin(), listed.end());
+
+    SAME(portioned(desk, "/f", 10, sizes), listed);
+    SAME(listed.size(), std::size_t{26});
+
+    if (Desk::manual) SAME(sizes, (std::vector<std::size_t>{26}));
+    else SAME(sizes, (std::vector<std::size_t>{10, 10, 6}));
+
+    const tal::fs::Listing listing = desk.files.listing(desk.at("/f/sub"));
+
+    OUGHT(desk.run(listing.next()).empty());
+    OUGHT(desk.run(listing.next()).empty());
+    OUGHT(desk.refused(desk.files.listing(desk.at("/none")).next()) == tal::Kind::missing);
+    OUGHT(desk.refused(desk.files.listing(desk.at("/f/100.txt")).next()) == tal::Kind::other);
+    OUGHT(desk.refused(desk.files.listing(Path{"f"}).next()) == tal::Kind::malformed);
+    OUGHT(desk.refused(tal::fs::Listing{}.next()) == tal::Kind::missing);
+}
+
 FILES_TRIAL("walk() gives the whole tree, each folder before what it holds", files_trial_3) {
     Desk desk;
 

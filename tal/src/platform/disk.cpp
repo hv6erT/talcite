@@ -200,6 +200,57 @@ private:
     std::shared_ptr<Handle> held_;
 };
 
+// The listing of a folder of the disk a part at a time: each portion read in the background from
+// where the one before ended (`core::Reader`), the folder opened with the first.
+class Portions : public fs::Listed, public std::enable_shared_from_this<Portions> {
+public:
+    Portions(Path folder, std::size_t most) : folder_(std::move(folder)), most_(std::max<std::size_t>(most, 1)) {}
+
+    // The next portion, in the order the system gives the entries; none at the end. One at a time.
+    Task<std::vector<fs::Entry>> next() override {
+        if (over_) co_return std::vector<fs::Entry>{};
+
+        if (busy_) throw Trouble{::tal::Kind::busy, "The folder is being listed already.", folder_.text()};
+
+        busy_ = true;
+
+        const std::shared_ptr<Portions> self = shared_from_this();
+        std::vector<fs::Entry> made;
+
+        try {
+            made = co_await offloaded([self] { return self->read(); });
+        } catch (...) {
+            busy_ = false;
+            over_ = true;
+            throw;
+        }
+
+        busy_ = false;
+
+        if (made.empty()) over_ = true;
+
+        co_return made;
+    }
+
+private:
+    // The next portion, read on the thread of the work: the folder opened the first time.
+    std::vector<fs::Entry> read() {
+        if (reader_ == nullptr) reader_ = std::make_unique<core::Reader>(folder_there(absolute(folder_)));
+
+        std::vector<fs::Entry> found;
+
+        for (const Entry& one : reader_->more(most_)) found.push_back(entered(one, folder_ / core::told(one.where.filename()).stored()));
+
+        return found;
+    }
+
+    Path folder_;
+    std::size_t most_;
+    std::unique_ptr<core::Reader> reader_;
+    bool busy_ = false;
+    bool over_ = false;
+};
+
 // The system's disk.
 class Disk : public fs::Files {
 public:
@@ -218,6 +269,9 @@ public:
             return found;
         });
     }
+
+    // The entries directly inside a folder in portions of at most `most`, as the system gives them.
+    fs::Listing listing(const Path& folder, std::size_t most) override { return fs::Listing{std::make_shared<Portions>(folder, most)}; }
 
     // Every entry below a folder, each folder before what it holds; links are not followed.
     Task<std::vector<fs::Entry>> walk(const Path& folder) override {
