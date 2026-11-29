@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -111,20 +112,23 @@ public:
 
     void post(Work what) override;
 
+    [[nodiscard]] bool idle() const;
+
 private:
     void worked();
 
-    std::mutex guard_;
+    mutable std::mutex guard_;
     std::condition_variable stirred_;
     std::deque<Work> ready_;
+    std::size_t working_ = 0;
     std::vector<std::thread> threads_;
     bool stopping_ = false;
 };
 
 [[nodiscard]] Loop& loop();
 
-[[nodiscard]] Executor& pool();
+[[nodiscard]] Pool& pool();
 
-[[nodiscard]] Executor& io();
+[[nodiscard]] Pool& io();
 
 }

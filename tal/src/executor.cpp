@@ -343,10 +343,24 @@ void Pool::worked() {
 
             next = std::move(ready_.front());
             ready_.pop_front();
+            ++working_;
         }
 
         next();
+        next = Work{};
+
+        const std::lock_guard<std::mutex> kept{guard_};
+
+        --working_;
     }
+}
+
+// Whether the pool has nothing to do: no work waits and no thread is at work. Work given to it
+// meanwhile makes it busy again; a test that waits for background work to end asks this.
+bool Pool::idle() const {
+    const std::lock_guard<std::mutex> kept{guard_};
+
+    return ready_.empty() && working_ == 0;
 }
 
 // The program's loop; there is none before the first `Loop` is made.
@@ -359,7 +373,7 @@ Loop& loop() {
 }
 
 // The pool for work, one thread per core and at least two.
-Executor& pool() {
+Pool& pool() {
     static Pool made{std::max(2U, std::thread::hardware_concurrency())};
 
     return made;
@@ -367,7 +381,7 @@ Executor& pool() {
 
 // The pool for calls that block on the system (a slow disk, a sleeping network share), so that
 // they do not hold up the work of the other pool.
-Executor& io() {
+Pool& io() {
     static Pool made{16};
 
     return made;
