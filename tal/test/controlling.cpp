@@ -117,6 +117,55 @@ TRIAL("Label: wrapping to the width") {
     SAME(stage.scene.row(1), std::string{"  three"});
 }
 
+// Past `most_lines` no line shows and the last one shown ends in the glyph, right after its text or
+// in place of its end when the glyph would not fit beside it; the label is as high as the lines
+// it shows. Fewer lines than that, or none asked, change nothing.
+TRIAL("Label: at most so many lines, the last ending in the glyph") {
+    Stage stage{Size{7, 4}};
+    Label& label = stage.document.children().add<Label>("one two three four");
+
+    label.wrap = true;
+    label.most_lines = 2;
+    stage.shown();
+
+    SAME(stage.scene.row(0), std::string{"one two"});
+    SAME(stage.scene.row(1), std::string{"three\xe2\x80\xa6 "});
+    SAME(stage.scene.row(2), std::string{"       "});
+    OUGHT(label.measured(Limits{{0, 0}, {7, 10}}) == (Size{7, 2}));
+
+    label.justify = Edge::end;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.row(1), std::string{" three\xe2\x80\xa6"});
+
+    label.justify = Edge::middle;
+    label.text = "abcdefg hij";
+    label.most_lines = 1;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.row(0), std::string{"abcdef\xe2\x80\xa6"});
+    SAME(stage.scene.row(1), std::string{"       "});
+
+    label.wrap = false;
+    label.justify = Edge::start;
+    label.text = "a\nb\nc";
+    label.most_lines = 2;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.text(), std::string{"a      \nb\xe2\x80\xa6     \n       \n       \n"});
+    OUGHT(label.measured(Limits{{0, 0}, {7, 10}}) == (Size{2, 2}));
+
+    label.most_lines = 3;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.text(), std::string{"a      \nb      \nc      \n       \n"});
+
+    label.most_lines = 0;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.row(2), std::string{"c      "});
+}
+
 TRIAL("Label: lines stand at the start, in the middle or at the end") {
     Stage stage{Size{8, 2}};
     Label& label = stage.document.children().add<Label>("ab\nabc");

@@ -25,6 +25,8 @@ enum class Colors { mono, ansi, palette, rgb };
 
 enum class Border { none, thin, twin, thick };
 
+enum class Caption { middle, bar };
+
 struct Look {
     std::optional<Color> ink;
     std::optional<Color> paper;
@@ -41,6 +43,7 @@ struct Look {
 struct Style {
     Look look;
     Border border = Border::none;
+    Caption caption = Caption::middle;
     Sides padding;
     Sides margin;
     bool shadow = false;

@@ -39,6 +39,7 @@ public:
     Property<Edge> justify{*this, Effect::paint, Edge::start};
     Property<Elide> elide{*this, Effect::paint, Elide::none};
     Property<std::vector<Mark>> marks{*this, Effect::paint, {}};
+    Property<int> most_lines{*this, Effect::layout, 0};
 
 protected:
     [[nodiscard]] Size measure(Limits room) const override;

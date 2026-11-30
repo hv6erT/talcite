@@ -456,6 +456,75 @@ TRIAL("Form: in the middle with its frame, its title and its shadow") {
     OUGHT(!program.scene.at({19, 3}).look.faint);
 }
 
+// With a caption bar the whole top edge of a form takes the look of its title, the title from its
+// second column; the window on top is current, so a form under another one has the look of a
+// window that is not, and has it back once the one above closes.
+TRIAL("Form: a caption bar across its top edge, lit while it is on top") {
+    Program program{Size{30, 12}};
+    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "dialog", "style": {"border": "thin", "caption": "bar"}},
+        {"select": "dialog::title", "style": {"ink": "#000000", "paper": "#808080"}}, {"select": "dialog:current::title", "style": {"paper": "#00ff00"}}], "glyphs": {}})"));
+
+    auto lower = std::make_shared<Form>("Lower");
+
+    (void)lower->body().children().add<Label>("Twelve wide.");
+
+    Form& below = static_cast<Form&>(program.layers->open(lower));
+
+    program.scene.wait(0ms);
+
+    const Area box = below.area();
+    const auto paper = [&](int x) { return program.scene.at({box.at.x + x, box.at.y}).look.paper; };
+    const tal::Color lit{0, 255, 0};
+    const tal::Color dim{128, 128, 128};
+
+    OUGHT(below.states().has(tal::State::current));
+    OUGHT(!program.screen->states().has(tal::State::current));
+    OUGHT(program.scene.where("Lower") == (Spot{box.at.x + 1, box.at.y}));
+    SAME(program.scene.at({box.at.x, box.at.y}).cluster, std::string{" "});
+    SAME(program.scene.at({box.at.x + box.size.wide - 1, box.at.y}).cluster, std::string{" "});
+
+    for (int x = 0; x < box.size.wide; ++x) SAME(paper(x), (std::optional<tal::Color>{lit}));
+
+    auto upper = std::make_shared<Form>("Up");
+
+    upper->seat(Area{{0, 8}, {8, 3}});
+
+    Form& above = static_cast<Form&>(program.layers->open(upper));
+
+    program.scene.wait(0ms);
+
+    OUGHT(above.states().has(tal::State::current));
+    OUGHT(!below.states().has(tal::State::current));
+    SAME(paper(0), (std::optional<tal::Color>{dim}));
+    SAME(paper(box.size.wide - 1), (std::optional<tal::Color>{dim}));
+
+    above.close();
+    program.scene.wait(0ms);
+
+    OUGHT(below.states().has(tal::State::current));
+    SAME(paper(0), (std::optional<tal::Color>{lit}));
+
+    below.close();
+    program.scene.wait(0ms);
+
+    auto one = std::make_shared<Window>("One");
+    auto two = std::make_shared<Window>("Two");
+
+    one->seat(Area{{0, 0}, {6, 3}});
+    two->seat(Area{{8, 0}, {6, 3}});
+
+    Window& first = program.layers->open(one);
+    Window& second = program.layers->open(two);
+
+    OUGHT(second.states().has(tal::State::current));
+    OUGHT(!first.states().has(tal::State::current));
+
+    program.layers->raise(first);
+
+    OUGHT(first.states().has(tal::State::current));
+    OUGHT(!second.states().has(tal::State::current));
+}
+
 // The shadow keeps the letters under it, and a repaint of what lies only under the shadow keeps it.
 TRIAL("Form: its shadow dims the letters under it and survives their repaint") {
     Program program{Size{30, 5}};

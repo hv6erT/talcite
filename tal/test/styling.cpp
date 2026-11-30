@@ -210,6 +210,18 @@ TRIAL("Sheet: the box of a style, with sides as one number or four") {
     OUGHT(!one.shadow);
 }
 
+// A caption stands in the middle of the edge unless a rule makes it a bar, and a later rule may
+// put it back; any other word is refused.
+TRIAL("Sheet: a window's caption in the middle or as a bar") {
+    const StyleSheet sheet = sheeted({{"pane", R"({"caption": "bar"})"}, {"pane.plain", R"({"caption": "middle"})"}});
+
+    SAME(styled(sheet, {{"pane"}}).caption, tal::Caption::bar);
+    SAME(styled(sheet, {{"pane", "plain"}}).caption, tal::Caption::middle);
+    SAME(styled(sheet, {{"knob"}}).caption, tal::Caption::middle);
+    OUGHT(refusal(R"({"rules": [{"select": "pane", "style": {"caption": "top"}}]})").ends_with("a caption is middle or bar"));
+    OUGHT(refusal(R"({"rules": [{"select": "pane", "style": {"caption": true}}]})").ends_with("a caption is middle or bar"));
+}
+
 // A shadow is said with a boolean, and a later rule may take it away.
 TRIAL("Sheet: a style casts a shadow when its rule says so") {
     const StyleSheet sheet = sheeted({{"pane", R"({"shadow": true})"}, {"pane.flat", R"({"shadow": false})"}});

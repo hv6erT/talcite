@@ -114,15 +114,30 @@ Size Window::measure(Limits room) const {
     return made;
 }
 
-// The title on the top edge of the frame, in the middle between two spaces, in the look of the part
-// "title"; a window without a frame shows none.
+// The title on the top edge of the frame, in the look of the part "title": in the middle between
+// two spaces, or, when the sheet's caption is a bar, from the second column of the whole edge laid
+// in that look; a window without a frame shows none.
 void Window::outline(Canvas& box) const {
     if (title->empty() || style().border == Border::none) return;
 
+    const Look titled = look("title");
+
+    if (style().caption == Caption::bar) {
+        for (int x = 0; x < box.size().wide; ++x) (void)box.put({x, 0}, " ", titled);
+
+        (void)box.put({1, 0}, *title, titled);
+
+        return;
+    }
+
     const std::string named = " " + *title + " ";
 
-    (void)box.put({std::max((box.size().wide - text::width(named, rendering())) / 2, 0), 0}, named, look("title"));
+    (void)box.put({std::max((box.size().wide - text::width(named, rendering())) / 2, 0), 0}, named, titled);
 }
+
+// Puts the window in the state `current` (`on`) or out of it: the window on top of its layers is
+// current, so that the sheet can tell the window that holds the focus from those under it.
+void Window::crowned(bool on) { state(State::current, on); }
 
 // Empty layers, in the class "layers". A press of the mouse in a window that is not on top raises
 // it, before the press goes on to what lies under it.
@@ -149,7 +164,8 @@ Layers::Layers() {
 // Opens `one` on top: a modeless window above the other modeless ones and under every modal one, a
 // modal window above everything, confining the focus and the mouse. The focus goes into the window
 // once it is laid out, when it is the top one; it comes back where it was when the window closes. A
-// window already open somewhere throws std::logic_error, and none std::invalid_argument.
+// window already open somewhere throws std::logic_error, and none std::invalid_argument. The
+// window on top is in the state `current`, and only it.
 Window& Layers::open(std::shared_ptr<Window> one) {
     if (one == nullptr) throw std::invalid_argument{"tal::Layers::open: no window"};
 
@@ -180,6 +196,8 @@ Window& Layers::open(std::shared_ptr<Window> one) {
 
     if (window.modal() != Modal::no && document() != nullptr) document()->confine(&window);
 
+    crowned();
+
     return window;
 }
 
@@ -208,8 +226,8 @@ Spot Layers::local(Spot screen) const {
 
 // Raises the modeless window `one` above the other modeless ones; under an open modal window it
 // stays under it, without the focus. Taken out of the tree and put back, it is laid out anew, and
-// the focus goes into it then, as on opening. A window that is not one of these layers' modeless
-// windows throws std::logic_error.
+// the focus goes into it then, as on opening, and the window on top is current. A window that is
+// not one of these layers' modeless windows throws std::logic_error.
 void Layers::raise(Window& one) {
     if (one.parent() != this || one.modal() != Modal::no) throw std::logic_error{"tal::Layers::raise: not a modeless window of these layers"};
 
@@ -222,6 +240,7 @@ void Layers::raise(Window& one) {
     if (Opened* made = record(one)) made->entered = false;
 
     (void)children().insert(modals(), held);
+    crowned();
 }
 
 // Raises the modeless window opened after the top one, round the end.
@@ -277,7 +296,7 @@ void Layers::arrange(Area inside) {
 // top, or freed; a node that asked for the focus meanwhile gets it now, and when none did and the
 // focus was in the closing window, it goes back where it was before the window opened (when that
 // lies outside the confinement left, it waits there like any request), or else into the window now
-// on top.
+// on top, which becomes current.
 void Layers::closed(Window& one) {
     const Opened* held = record(one);
     const std::shared_ptr<Node> returning = held != nullptr ? held->returning.lock() : nullptr;
@@ -302,6 +321,9 @@ void Layers::closed(Window& one) {
     std::erase_if(opened_, [&one](const Opened& made) { return made.window.lock().get() == &one; });
 
     const std::shared_ptr<Node> gone = children().remove(one);
+
+    one.crowned(false);
+    crowned();
 }
 
 // Puts the focus into `one`: where it was when the window last lost it, or on the first node inside
@@ -315,6 +337,14 @@ void Layers::entered(Window& one) {
         }
 
     if (Node* first = taking(one)) first->focus();
+}
+
+// Makes the window on top current and none of the others (`Window::crowned`).
+void Layers::crowned() {
+    const Window* above = top();
+
+    for (Node& one : children())
+        if (auto* window = dynamic_cast<Window*>(&one)) window->crowned(window == above);
 }
 
 // Remembers the focus in the window that holds it, for when it comes back on top.

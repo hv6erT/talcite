@@ -30,6 +30,8 @@ constexpr std::array<std::string_view, 7> state_names{"focus", "disabled", "sele
 
 constexpr std::array<std::string_view, 4> border_names{"none", "thin", "twin", "thick"};
 
+constexpr std::array<std::string_view, 2> caption_names{"middle", "bar"};
+
 // Throws `Trouble` of kind `malformed` for a mistake in the sheet at the place of `where`.
 [[noreturn]] void refused(const Value& where, std::string_view why) {
     throw Trouble{Kind::malformed, "line " + std::to_string(where.line()) + ", column " + std::to_string(where.column()) + ": " + std::string{why}};
@@ -48,6 +50,7 @@ struct Partial {
     std::optional<std::optional<Color>> paper;
     std::array<std::optional<bool>, 6> flags;
     std::optional<Border> border;
+    std::optional<Caption> caption;
     std::optional<Sides> padding;
     std::optional<Sides> margin;
     std::optional<bool> shadow;
@@ -295,6 +298,13 @@ Partial partial(const Value& one) {
             if (!kind) refused(given, "a border is none, thin, twin or thick");
 
             made.border = static_cast<Border>(*kind);
+        } else if (name == "caption") {
+            const std::optional<std::size_t> kind = given.kind() == json::Kind::string ? found(caption_names, given.string())
+                                                                                        : std::nullopt;
+
+            if (!kind) refused(given, "a caption is middle or bar");
+
+            made.caption = static_cast<Caption>(*kind);
         } else if (name == "padding") {
             made.padding = sided(given);
         } else if (name == "margin") {
@@ -464,6 +474,7 @@ void laid(Style& made, const Partial& over) {
         if (over.flags[at]) *flags[at] = *over.flags[at];
 
     if (over.border) made.border = *over.border;
+    if (over.caption) made.caption = *over.caption;
     if (over.padding) made.padding = *over.padding;
     if (over.margin) made.margin = *over.margin;
     if (over.shadow) made.shadow = *over.shadow;

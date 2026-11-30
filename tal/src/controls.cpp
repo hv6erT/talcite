@@ -211,6 +211,32 @@ using controlling::lined;
 using controlling::pressing;
 using controlling::spelled;
 
+namespace {
+
+// Writes the line `y` of a label as `controlling::line` does, from `from` to `upto` of `whole` in
+// `wide` columns; a line `cut` short (the last a label shows of more) ends in `dots` right after
+// its text, the text cut at its end to leave room for them, the two standing together as
+// `justify` says.
+void written(Canvas& onto, int y, int wide, std::string_view whole, std::size_t from, std::size_t upto, const std::vector<Mark>& marks,
+             const std::vector<Look>& marked, Elide elide, Edge justify, const Look& plain, std::string_view dots, text::Rendering how, bool cut) {
+    if (!cut) {
+        (void)controlling::line(onto, {0, y}, wide, whole, from, upto, marks, marked, elide, justify, plain, dots, how);
+
+        return;
+    }
+
+    const int dotted = text::width(dots, how);
+    const int taken = std::min(text::width(whole.substr(from, upto - from), how), std::max(wide - dotted, 0));
+    const int spare = wide - taken - dotted;
+    const int x = justify == Edge::end ? spare : justify == Edge::middle ? spare / 2 : 0;
+    Canvas part = onto.within(Area{{x, y}, {taken, 1}});
+    const int drawn = std::min(controlling::line(part, {0, 0}, taken, whole, from, upto, marks, marked, Elide::none, Edge::start, plain, dots, how), taken);
+
+    (void)onto.put({x + drawn, y}, dots, plain);
+}
+
+}
+
 // A label showing `said`, in the class "label". A click on a mark with an address tells `Followed`,
 // and the document opens it when nobody takes it.
 Label::Label(std::string said) : text(*this, Effect::layout, std::move(said)) {
@@ -243,20 +269,33 @@ std::string Label::linked(Spot at) const {
 
     const std::vector<Look> marked(marks->size(), look());
 
+    const bool cut = *most_lines > 0 && std::cmp_equal(y + 1, *most_lines) && std::cmp_greater(shown.size(), *most_lines);
+
     return controlling::addressed(wide, at.x - in.left, rendering(), [&](Canvas& onto) {
-        (void)controlling::line(onto, {0, 0}, wide, *text, shown[static_cast<std::size_t>(y)].from, shown[static_cast<std::size_t>(y)].upto, *marks, marked,
-                                *elide, *justify, look(), glyph("elide"), rendering());
+        written(onto, 0, wide, *text, shown[static_cast<std::size_t>(y)].from, shown[static_cast<std::size_t>(y)].upto, *marks, marked, *elide, *justify,
+                look(), glyph("elide"), rendering(), cut);
     });
 }
 
-// As wide as its widest line and as high as its lines, wrapped to the room when it wraps.
+// As wide as its widest line and as high as its lines, wrapped to the room when it wraps; at most
+// `most_lines` of them when that is more than 0, the last then with room for the `elide` glyph.
 Size Label::measure(Limits room) const {
     const std::string& said = *text;
     const text::Rendering how = rendering();
-    const std::vector<Stretch> shown = lines(*wrap ? room.most.wide : unbounded);
+    std::vector<Stretch> shown = lines(*wrap ? room.most.wide : unbounded);
+    const bool cut = *most_lines > 0 && std::cmp_greater(shown.size(), *most_lines);
+
+    if (cut) shown.resize(static_cast<std::size_t>(*most_lines));
+
     int wide = 0;
 
     for (const Stretch& one : shown) wide = std::max(wide, text::width(std::string_view{said}.substr(one.from, one.upto - one.from), how));
+
+    if (cut) {
+        const int last = text::width(std::string_view{said}.substr(shown.back().from, shown.back().upto - shown.back().from), how) + text::width(glyph("elide"), how);
+
+        wide = std::max(wide, *wrap ? std::min(last, room.most.wide) : last);
+    }
 
     return Size{wide, static_cast<int>(shown.size())};
 }
@@ -299,6 +338,7 @@ std::vector<Label::Stretch> Label::lines(int wide) const {
 
 // The lines one under another, each standing as `justify` says. A line wider than the label is cut
 // where `elide` says, with the sheet's `elide` glyph in the gap; without elision its end is cut.
+// Past `most_lines` (when more than 0) no line shows, and the last one shown ends in the glyph.
 void Label::paint(Canvas& onto) const {
     const std::string& said = *text;
     const std::vector<Mark>& all = *marks;
@@ -309,10 +349,11 @@ void Label::paint(Canvas& onto) const {
     for (const Mark& one : all) marked.push_back(look(one.part));
 
     const std::vector<Stretch> shown = lines(onto.size().wide);
+    const std::size_t most = *most_lines > 0 ? std::min(shown.size(), static_cast<std::size_t>(*most_lines)) : shown.size();
 
-    for (std::size_t y = 0; y < shown.size() && static_cast<int>(y) < onto.size().high; ++y)
-        (void)controlling::line(onto, {0, static_cast<int>(y)}, onto.size().wide, said, shown[y].from, shown[y].upto, all, marked, *elide,
-                                *justify, look(), glyph("elide"), rendering());
+    for (std::size_t y = 0; y < most && static_cast<int>(y) < onto.size().high; ++y)
+        written(onto, static_cast<int>(y), onto.size().wide, said, shown[y].from, shown[y].upto, all, marked, *elide, *justify, look(), glyph("elide"),
+                rendering(), y + 1 == most && most < shown.size());
 }
 
 // A status line showing `said`, in the class "status", cut at its end when it does not fit.

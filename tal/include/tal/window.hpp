@@ -49,6 +49,10 @@ protected:
     void outline(Canvas& box) const override;
 
 private:
+    friend class Layers;
+
+    void crowned(bool on);
+
     Modal modal_;
     std::optional<Area> seat_;
     std::optional<Spot> anchor_;
@@ -92,6 +96,8 @@ private:
     void entered(Window& one);
 
     void kept();
+
+    void crowned();
 
     void stepped(bool back);
 
