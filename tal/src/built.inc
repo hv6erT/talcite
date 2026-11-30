@@ -44,6 +44,7 @@ constexpr std::string_view built_sheet =
 {"select":"image","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":false,"crossed":false}},
 {"select":"input","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":true,"reverse":false,"crossed":false}},
 {"select":"input::guess","style":{"ink":"default","paper":"default","bold":false,"faint":true,"italic":false,"under":false,"reverse":false,"crossed":false}},
+{"select":"input::hint","style":{"ink":"default","paper":"default","bold":false,"faint":true,"italic":false,"under":false,"reverse":false,"crossed":false}},
 {"select":"input:disabled","style":{"ink":"default","paper":"default","bold":false,"faint":true,"italic":false,"under":false,"reverse":false,"crossed":false}},
 {"select":"keybar::key","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":true,"reverse":false,"crossed":false}},
 {"select":"keybar::tag","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":false,"crossed":false}},

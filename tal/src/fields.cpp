@@ -196,9 +196,17 @@ void Field::arrange(Area inside) {
 }
 
 // The text from where it is shifted to, or stood as `justify` says while it fits; each character
-// as the glyph `input.conceal` when hidden; the guess after it in the part "guess".
+// as the glyph `input.conceal` when hidden; the guess after it in the part "guess". An empty field
+// shows its hint, in the part "hint", where the text would stand.
 void Field::paint(Canvas& onto) const {
     const std::string& said = *text;
+
+    if (said.empty() && !hint->empty()) {
+        (void)onto.put({0, 0}, *hint, look("hint"));
+
+        return;
+    }
+
     const text::Rendering how = rendering();
     int x = origin();
 

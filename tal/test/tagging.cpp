@@ -2489,6 +2489,7 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     const meta::Description got = described(mkv_rich);
 
     meta::Stream picture = stream(Kind::video, "hevc", "und");
+    picture.codec_id = "V_MPEGH/ISO/HEVC";
     picture.width = 16;
     picture.height = 16;
     picture.depth = 10;
@@ -2504,6 +2505,7 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     picture.colour = meta::Colour{.primaries = 9, .transfer = 16, .matrix = 9, .full_range = false};
 
     meta::Stream lector = stream(Kind::audio, "ac3", "pol");
+    lector.codec_id = "A_AC3";
     lector.name = "Lektor";
     lector.channels = 2;
     lector.rate = 48000;
@@ -2518,6 +2520,7 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     lector.delay = std::chrono::milliseconds{0};
 
     meta::Stream english = stream(Kind::audio, "aac", "eng");
+    english.codec_id = "A_AAC";
     english.channels = 1;
     english.rate = 8000;
     english.number = 3;
@@ -2529,6 +2532,7 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     english.delay = std::chrono::milliseconds{0};
 
     meta::Stream words = stream(Kind::subtitle, "srt", "pol");
+    words.codec_id = "S_TEXT/UTF8";
     words.number = 4;
     words.by_default = false;
     words.forced = false;
@@ -2679,6 +2683,7 @@ TRIAL("Meta: Matroska tracks — the flags, the frame rate and the display aspec
     const meta::Description got = described(mkv_of(tracks_of(film + sound + words + unknown + ratio)));
 
     meta::Stream picture = stream(Kind::video, "hevc", "eng");
+    picture.codec_id = "V_MPEGH/ISO/HEVC";
     picture.number = 1;
     picture.width = 3840;
     picture.height = 1600;
@@ -2689,6 +2694,7 @@ TRIAL("Meta: Matroska tracks — the flags, the frame rate and the display aspec
     picture.forced = true;
 
     meta::Stream lector = stream(Kind::audio, "ac3", "pol");
+    lector.codec_id = "A_AC3";
     lector.number = 2;
     lector.channels = 6;
     lector.rate = 48000;
@@ -2697,12 +2703,14 @@ TRIAL("Meta: Matroska tracks — the flags, the frame rate and the display aspec
     lector.commentary = true;
 
     meta::Stream signs = stream(Kind::subtitle, "pgs", "eng");
+    signs.codec_id = "S_HDMV/PGS";
     signs.number = 3;
     signs.by_default = true;
     signs.forced = false;
     signs.hearing_impaired = true;
 
     meta::Stream slow = stream(Kind::video, "h264", "eng");
+    slow.codec_id = "V_MPEG4/ISO/AVC";
     slow.number = 4;
     slow.width = 1920;
     slow.height = 1080;
@@ -2712,6 +2720,7 @@ TRIAL("Meta: Matroska tracks — the flags, the frame rate and the display aspec
     slow.forced = false;
 
     meta::Stream shown = stream(Kind::video, "vp9", "eng");
+    shown.codec_id = "V_VP9";
     shown.number = 5;
     shown.width = 1920;
     shown.height = 1080;
@@ -2871,6 +2880,7 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     const meta::Description got = described(mp4_rich);
 
     meta::Stream picture = stream(Kind::video, "hevc", "und");
+    picture.codec_id = "hvc1";
     picture.width = 16;
     picture.height = 16;
     picture.depth = 10;
@@ -2888,6 +2898,7 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     picture.bytes = 23;
 
     meta::Stream sound = stream(Kind::audio, "aac", "pol");
+    sound.codec_id = "mp4a";
     sound.channels = 1;
     sound.rate = 8000;
     sound.bitrate = 23789;
@@ -2901,6 +2912,7 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     sound.delay = std::chrono::milliseconds{0};
 
     meta::Stream words = stream(Kind::subtitle, "mov_text", "eng");
+    words.codec_id = "tx3g";
     words.number = 3;
     words.by_default = true;
     words.frames = 2;
@@ -3008,6 +3020,7 @@ TRIAL("Meta: MP4 tracks — tkhd, stts and stsz") {
     const meta::Description got = described(mp4_of("isom", first + second + third));
 
     meta::Stream picture = stream(Kind::video, "h264", "und");
+    picture.codec_id = "avc1";
     picture.number = 7;
     picture.by_default = false;
     picture.width = 64;
@@ -3020,6 +3033,7 @@ TRIAL("Meta: MP4 tracks — tkhd, stts and stsz") {
     picture.bitrate = 38400;
 
     meta::Stream varying = stream(Kind::video, "hevc", "und");
+    varying.codec_id = "hvc1";
     varying.number = 9;
     varying.by_default = true;
     varying.width = 64;
@@ -3150,11 +3164,13 @@ namespace {
     return section_of(0x02, body);
 }
 
-// A stream of the trials, numbered by its PID.
-[[nodiscard]] meta::Stream ts_stream(meta::Stream::Kind kind, std::string codec, std::string language, std::uint32_t pid) {
+// A stream of the trials, numbered by its PID, with its stream_type (`type`, in decimal) as the
+// id of its codec.
+[[nodiscard]] meta::Stream ts_stream(meta::Stream::Kind kind, std::string codec, std::string language, std::uint32_t pid, std::string type) {
     meta::Stream made = stream(kind, std::move(codec), std::move(language));
 
     made.number = pid;
+    made.codec_id = std::move(type);
 
     return made;
 }
@@ -3185,9 +3201,9 @@ TRIAL("Meta: MPEG-TS — the program's streams, their languages and the duration
 
     SAME(got.type, std::string{"video/mp2t"});
     OUGHT(got.container == (meta::Container{.format = "MPEG-TS"}));
-    OUGHT(got.streams == (std::vector<meta::Stream>{ts_stream(Kind::video, "h264", "", 0x101), ts_stream(Kind::audio, "aac", "pol", 0x102),
-                                                    ts_stream(Kind::audio, "ac3", "eng", 0x103), ts_stream(Kind::subtitle, "dvb", "pol", 0x104),
-                                                    ts_stream(Kind::video, "mpeg2", "", 0x108)}));
+    OUGHT(got.streams == (std::vector<meta::Stream>{ts_stream(Kind::video, "h264", "", 0x101, "27"), ts_stream(Kind::audio, "aac", "pol", 0x102, "15"),
+                                                    ts_stream(Kind::audio, "ac3", "eng", 0x103, "6"), ts_stream(Kind::subtitle, "dvb", "pol", 0x104, "6"),
+                                                    ts_stream(Kind::video, "mpeg2", "", 0x108, "2")}));
     OUGHT(got.properties.duration == std::chrono::milliseconds{5500});
     OUGHT(got.properties.bitrate == file.size() / 2 * 8 * 1000 / 5500);
     OUGHT(!got.damaged);
@@ -3226,9 +3242,9 @@ TRIAL("Meta: MPEG-TS — BDAV, a PMT over two packets and the clock starting aga
     const meta::Description got = described(file);
 
     OUGHT(got.container == (meta::Container{.format = "BDAV"}));
-    OUGHT(got.streams == (std::vector<meta::Stream>{ts_stream(Kind::video, "hevc", "", 0x1011), ts_stream(Kind::audio, "truehd", "eng", 0x1100),
-                                                    ts_stream(Kind::audio, "dts", "pol", 0x1101), ts_stream(Kind::subtitle, "pgs", "pol", 0x1200),
-                                                    ts_stream(Kind::audio, "eac3", "", 0x1A00)}));
+    OUGHT(got.streams == (std::vector<meta::Stream>{ts_stream(Kind::video, "hevc", "", 0x1011, "36"), ts_stream(Kind::audio, "truehd", "eng", 0x1100, "131"),
+                                                    ts_stream(Kind::audio, "dts", "pol", 0x1101, "134"), ts_stream(Kind::subtitle, "pgs", "pol", 0x1200, "144"),
+                                                    ts_stream(Kind::audio, "eac3", "", 0x1A00, "161")}));
     OUGHT(got.properties.duration == std::chrono::milliseconds{3000});
     OUGHT(!got.damaged);
 }

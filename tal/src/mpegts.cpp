@@ -237,8 +237,9 @@ struct Section {
     }
 }
 
-// The streams of a PMT, numbered by their PIDs, with the language of an ISO 639 descriptor or of
-// a DVB subtitling descriptor; the PID of the program clock goes to `clocked`.
+// The streams of a PMT, numbered by their PIDs, their stream_type in decimal as the codec's id,
+// with the language of an ISO 639 descriptor or of a DVB subtitling descriptor; the PID of the
+// program clock goes to `clocked`.
 void streams_of(std::span<const std::byte> table, bool hdmv, std::uint16_t& clocked, Gathered& out) {
     if (table.size() < 16 || byte_at(table, 0) != 0x02) return;
 
@@ -273,6 +274,7 @@ void streams_of(std::span<const std::byte> table, bool hdmv, std::uint16_t& cloc
 
             made.kind = coded->first;
             made.codec = coded->second;
+            made.codec_id = std::to_string(type);
             made.language = language;
             made.number = pid;
             out.stream(std::move(made));

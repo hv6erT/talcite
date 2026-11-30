@@ -139,6 +139,7 @@ struct Stream {
     std::string encoder;
     std::string settings;
     std::optional<DolbyVision> dolby_vision;
+    std::string codec_id;
 
     friend bool operator==(const Stream&, const Stream&) = default;
 };

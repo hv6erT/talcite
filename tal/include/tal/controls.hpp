@@ -210,6 +210,7 @@ public:
     Property<std::size_t> cursor{*this, Effect::paint, 0};
     Property<bool> hidden{*this, Effect::paint, false};
     Property<Edge> justify{*this, Effect::paint, Edge::start};
+    Property<std::string> hint{*this, Effect::paint, {}};
 
     [[nodiscard]] const std::string& guessed() const { return ahead_; }
 

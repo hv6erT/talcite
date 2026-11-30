@@ -159,6 +159,30 @@ TRIAL("Field: letters refused, and a paste in one line") {
     SAME(*field.text, std::string{"abc d e"});
 }
 
+// An empty field shows its hint, faint, where the text would stand, with the caret at its start; a
+// letter typed takes its place, and erasing it brings the hint back.
+TRIAL("Field: the hint of an empty field") {
+    Typed typed{{}, 12};
+    Field& field = *typed.field;
+
+    field.hint = "hdr, pl";
+    typed.scene.wait(0ms);
+
+    SAME(typed.scene.row(0), std::string{"hdr, pl     "});
+    OUGHT(typed.scene.at({0, 0}).look.faint);
+    SAME(typed.caret(), 0);
+    SAME(*field.text, std::string{});
+
+    typed.pressed({Key{U'x'}});
+
+    SAME(typed.scene.row(0), std::string{"x           "});
+    OUGHT(!typed.scene.at({0, 0}).look.faint);
+
+    typed.pressed({Key{Code::backspace}});
+
+    SAME(typed.scene.row(0), std::string{"hdr, pl     "});
+}
+
 // After every change the field asks for a guess; what a handler gives stands after the cursor at
 // the end, in the part "guess". The right arrow there takes one letter of it, End all of it. Away
 // from the end, or with the text hidden, there is none.

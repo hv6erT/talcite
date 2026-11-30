@@ -639,15 +639,15 @@ struct Seen {
     co_return made;
 }
 
-// One track entry as a stream: video (type 1), audio (2) or subtitles (17); other types (buttons,
-// logos, complex tracks) are none. The language is English when the entry does not say it, as the
-// specification sets; a BCP 47 language takes the place of the older code. The flags take the
-// specification's defaults (on by default, not forced) where the entry leaves them out; a picture
-// gets its profile and chroma subsampling from CodecPrivate (`profiled`) and its frame rate from
-// DefaultDuration, a constant one; AAC its profile and layout from its AudioSpecificConfig, Opus
-// its layout from OpusHead. The track's UID (zero without one), for the tags that name it, and the
-// bytes stripped off its frames go to `entry`. Each child is loaded up to `most_said` bytes, the
-// most any of the simple ones reads.
+// One track entry as a stream, its CodecID kept as written: video (type 1), audio (2) or subtitles
+// (17); other types (buttons, logos, complex tracks) are none. The language is English when the
+// entry does not say it, as the specification sets; a BCP 47 language takes the place of the older
+// code. The flags take the specification's defaults (on by default, not forced) where the entry
+// leaves them out; a picture gets its profile and chroma subsampling from CodecPrivate (`profiled`)
+// and its frame rate from DefaultDuration, a constant one; AAC its profile and layout from its
+// AudioSpecificConfig, Opus its layout from OpusHead. The track's UID (zero without one), for the
+// tags that name it, and the bytes stripped off its frames go to `entry`. Each child is loaded up
+// to `most_said` bytes, the most any of the simple ones reads.
 [[nodiscard]] Task<std::optional<Stream>> track_read(Walk& body, Entry& entry, Gathered& out) {
     Stream made;
     std::optional<std::uint64_t> kind;
@@ -668,7 +668,10 @@ struct Seen {
 
         switch (one->id) {
             case track_type: kind = unsigned_of(one->body); break;
-            case codec_id: made.codec = codec_named(text_of(one->body)); break;
+            case codec_id:
+                made.codec_id = text_of(one->body);
+                made.codec = codec_named(made.codec_id);
+                break;
             case codec_private:
                 co_await one->body.need(most_frame);
                 data = one->body.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), most_frame)));

@@ -698,11 +698,11 @@ void timings_read(Walk& body, Track& track) {
 // Reads a trak atom into `track`, descending through mdia, minf and stbl, each inside the one
 // before as the standard nests them (`level` counts the steps taken), so that a file of atoms
 // nested a million deep, eight bytes each, is not followed: the number and whether it is enabled
-// from tkhd, the duration, the time scale and the language from mdhd, the handler ("soun",
-// "vide", "sbtl"…) from hdlr, from the first sample entry in stsd the codec and, for a sound or a
-// picture, what its entry tells, the durations of the samples from stts and their count and bytes
-// from stsz, where the first sample lies from stco or co64, and the edits of edts; the tracks its
-// tref names as chapters, and of a text track its tables of samples.
+// from tkhd, the duration, the time scale and the language from mdhd, the handler ("soun", "vide",
+// "sbtl"…) from hdlr, from the first sample entry in stsd the codec (its type kept as the codec's
+// id) and, for a sound or a picture, what its entry tells, the durations of the samples from stts
+// and their count and bytes from stsz, where the first sample lies from stco or co64, and the edits
+// of edts; the tracks its tref names as chapters, and of a text track its tables of samples.
 [[nodiscard]] Task<void> track_read(Walk& body, Track& track, Gathered& out, std::size_t level = 0) {
     constexpr std::array<std::string_view, 3> nested{"mdia", "minf", "stbl"};
 
@@ -778,6 +778,7 @@ void timings_read(Walk& body, Track& track) {
             if (!entry) continue;
 
             track.stream.codec = coded(entry->type);
+            track.stream.codec_id = entry->type;
 
             if (track.handler == "soun") co_await sampled(*entry, track, out);
             else if (track.handler == "vide") co_await pictured_entry(*entry, track, out);
