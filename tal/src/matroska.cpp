@@ -303,6 +303,9 @@ struct Seen {
     std::optional<std::uint64_t> tags_at;
     std::optional<std::uint64_t> chapters_at;
     std::optional<std::uint64_t> attachments_at;
+    std::optional<std::uint64_t> info_at;
+    std::optional<std::uint64_t> tracks_at;
+    std::optional<std::uint64_t> head_at;
     bool chaptered = false;
     bool attached = false;
     std::vector<std::pair<std::uint64_t, std::size_t>> uids;
@@ -768,8 +771,9 @@ struct Seen {
     }
 }
 
-// The SeekHead element: where the Tags, the Chapters and the AttachedFiles lie, counted from the
-// start of the Segment's data.
+// The SeekHead element: where the Info, the Tracks, the Tags, the Chapters, the AttachedFiles and
+// a further SeekHead lie, counted from the start of the Segment's data; the first place given for
+// each is kept.
 [[nodiscard]] Task<void> seek_head_read(Walk& body, Seen& seen, Gathered& out) {
     while (true) {
         std::optional<Element> entry = co_await next(body, out);
@@ -794,9 +798,15 @@ struct Seen {
 
         if (!position) continue;
 
-        if (id == tags) seen.tags_at = position;
-        else if (id == chapters) seen.chapters_at = position;
-        else if (id == attached_files) seen.attachments_at = position;
+        std::optional<std::uint64_t>* const kept = id == info ? &seen.info_at
+                                                 : id == tracks ? &seen.tracks_at
+                                                 : id == tags ? &seen.tags_at
+                                                 : id == chapters ? &seen.chapters_at
+                                                 : id == attached_files ? &seen.attachments_at
+                                                 : id == seek_head ? &seen.head_at
+                                                                   : nullptr;
+
+        if (kept != nullptr && !*kept) *kept = position;
     }
 }
 
@@ -1237,12 +1247,13 @@ struct Edition {
 }
 
 // Parses a Matroska or WebM file of `size` bytes: the document type and its version from the EBML
-// header, then the SeekHead, the Info and the Tracks of the first Segment, up to its first Cluster,
-// the Chapters and the AttachedFiles before it or where the SeekHead says they lie, the first
-// blocks of the tracks from the first Cluster (`frames_read`), and the statistics of the Tags where
-// the SeekHead says they lie. Sets the type (video with a video track or without tracks, audio
-// with sound tracks only), the duration and the container. A file without a Segment, or whose
-// header is not EBML, is marked damaged.
+// header, then the SeekHead, the Info and the Tracks of the first Segment, up to its first Cluster
+// or where the SeekHead says they lie (as mkvpropedit leaves them, at the end, when they grow), a
+// further SeekHead the first one names, the Chapters and the AttachedFiles before the Cluster or
+// where the SeekHeads say they lie, the first blocks of the tracks from the first Cluster
+// (`frames_read`), and the statistics of the Tags where the SeekHead says they lie. Sets the type
+// (video with a video track or without tracks, audio with sound tracks only), the duration and the
+// container. A file without a Segment, or whose header is not EBML, is marked damaged.
 Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
     Walk file{from, size, 0, size};
 
@@ -1323,6 +1334,15 @@ Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
             if (child->id == cluster) clustered = child->body;
             else co_await aside_read(*child, seen, out);
         }
+
+        if (seen.head_at)
+            if (std::optional<Element> found = co_await located(whole, start, *seen.head_at, seek_head, out)) co_await seek_head_read(found->body, seen, out);
+
+        if (!seen.info && seen.info_at)
+            if (std::optional<Element> found = co_await located(whole, start, *seen.info_at, info, out)) co_await info_read(found->body, seen, out);
+
+        if (!seen.tracks && seen.tracks_at)
+            if (std::optional<Element> found = co_await located(whole, start, *seen.tracks_at, tracks, out)) co_await tracks_read(found->body, seen, out);
 
         if (!seen.attached && seen.attachments_at)
             if (std::optional<Element> found = co_await located(whole, start, *seen.attachments_at, attached_files, out)) co_await aside_read(*found, seen, out);

@@ -274,6 +274,34 @@ struct Description {
     friend bool operator==(const Description&, const Description&) = default;
 };
 
+struct TrackRevision {
+    std::uint32_t number = 0;
+    std::optional<std::string> name;
+    std::optional<std::string> language;
+    std::optional<std::string> language_bcp47;
+    std::optional<bool> by_default;
+    std::optional<bool> forced;
+    std::optional<bool> hearing_impaired;
+    std::optional<bool> commentary;
+
+    friend bool operator==(const TrackRevision&, const TrackRevision&) = default;
+};
+
+struct ChapterRevision {
+    std::size_t index = 0;
+    std::string title;
+
+    friend bool operator==(const ChapterRevision&, const ChapterRevision&) = default;
+};
+
+struct Revision {
+    std::optional<std::string> title;
+    std::vector<TrackRevision> tracks;
+    std::vector<ChapterRevision> chapters;
+
+    friend bool operator==(const Revision&, const Revision&) = default;
+};
+
 class Reader {
 public:
     virtual ~Reader() = default;
@@ -304,5 +332,7 @@ private:
 [[nodiscard]] Task<Bytes> pictured(Path where, std::size_t which, Port<fs::Files> files = {});
 
 [[nodiscard]] Task<void> written(Path where, Edit edit, std::vector<Change> changes = {}, Port<fs::Files> files = {});
+
+[[nodiscard]] Task<void> revised(Path where, Revision revision, Port<fs::Files> files = {});
 
 }
