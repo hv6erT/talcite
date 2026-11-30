@@ -24,9 +24,12 @@
 // packets of their PID, so that a PMT longer than one packet is whole.
 //
 // Only the first `scanned` bytes are read for the tables, and the first and the last `scanned`
-// bytes for the clock: the duration runs from the first PCR to the last. The size and the frame
-// rate of the pictures and the properties of the sounds lie in the elementary streams and are not
-// read here. A file whose tables are not found in the first bytes is marked damaged.
+// bytes for the clock: the duration runs from the first PCR to the last. From the same first bytes
+// come the elementary streams, put together from the payloads of their PES packets: a picture's
+// parameter sets (`sequenced`; its frame rate, when they do not give it, from the most common
+// step between the timestamps of its PES packets), a sound's first frame (`sounded`), and from
+// the first timestamps each sound's delay after the picture. A file whose tables are not found in
+// the first bytes is marked damaged.
 namespace tal::meta::tagging {
 
 namespace {
@@ -46,6 +49,23 @@ constexpr std::uint64_t clock_turn = std::uint64_t{1} << 33;
 
 // The PID of a packet that carries no program clock: no PCR_PID.
 constexpr std::uint16_t no_pid = 0x1FFF;
+
+// The bytes of a picture's elementary stream gathered for its parameter sets, and of a sound's
+// first PES packet for its frame.
+constexpr std::size_t most_picture = 512 * 1024;
+constexpr std::size_t most_sound = 64 * 1024;
+
+// The fewest steps between timestamps that give a frame rate.
+constexpr std::size_t fewest_steps = 3;
+
+// What the PES packets of one elementary stream gave: the bytes of the stream, whether a sound's
+// first packet is over, the first timestamp and those of every packet (of a picture).
+struct Gathering {
+    Bytes data;
+    bool closed = false;
+    std::optional<std::uint64_t> first;
+    std::vector<std::uint64_t> stamps;
+};
 
 // A packet's parts: its PID, whether a payload unit starts in it, its payload and its program
 // clock (the base, in ticks of 90 kHz).
@@ -262,6 +282,124 @@ void streams_of(std::span<const std::byte> table, bool hdmv, std::uint16_t& cloc
     }
 }
 
+// The presentation timestamp of a PES packet's header (in ticks of 90 kHz), none without one.
+[[nodiscard]] std::optional<std::uint64_t> stamped(std::span<const std::byte> header) {
+    if (header.size() < 14 || (byte_at(header, 7) & 0x80u) == 0) return std::nullopt;
+
+    return std::uint64_t{byte_at(header, 9) >> 1 & 0x07u} << 30 | std::uint64_t{byte_at(header, 10)} << 22 | std::uint64_t{byte_at(header, 11) >> 1} << 15 |
+           std::uint64_t{byte_at(header, 12)} << 7 | byte_at(header, 13) >> 1;
+}
+
+// The payload of a packet of an elementary stream into its gathering: a packet that starts a unit
+// opens a PES packet, whose header gives the timestamp and is passed; a picture gathers its stream
+// up to `most_picture` bytes, a sound only its first PES packet, up to `most_sound`.
+void gather(const Packet& one, bool picture, Gathering& into) {
+    std::span<const std::byte> payload = one.payload;
+
+    if (one.starts) {
+        if (payload.size() < 9 || byte_at(payload, 0) != 0 || byte_at(payload, 1) != 0 || byte_at(payload, 2) != 1) return;
+
+        const std::size_t header = 9 + byte_at(payload, 8);
+
+        if (header > payload.size()) return;
+
+        if (const std::optional<std::uint64_t> stamp = stamped(payload)) {
+            if (!into.first) into.first = *stamp;
+
+            if (picture) into.stamps.push_back(*stamp);
+        }
+
+        if (!picture && !into.data.empty()) into.closed = true;
+
+        payload = payload.subspan(header);
+    } else if (into.data.empty() && !into.first) {
+        return;
+    }
+
+    if (into.closed) return;
+
+    const std::size_t most = picture ? most_picture : most_sound;
+    const std::size_t taken = std::min(payload.size(), most - std::min(most, into.data.size()));
+
+    into.data.insert(into.data.end(), payload.begin(), payload.begin() + static_cast<std::ptrdiff_t>(taken));
+}
+
+// The frame rate of a picture by its timestamps: the most common step between them in order, when
+// there are at least `fewest_steps`.
+[[nodiscard]] std::optional<Ratio> rate_of(std::vector<std::uint64_t> stamps) {
+    std::sort(stamps.begin(), stamps.end());
+    stamps.erase(std::unique(stamps.begin(), stamps.end()), stamps.end());
+
+    std::map<std::uint64_t, std::size_t> steps;
+
+    for (std::size_t one = 1; one < stamps.size(); ++one) ++steps[stamps[one] - stamps[one - 1]];
+
+    std::size_t counted = 0;
+    std::size_t most = 0;
+    std::uint64_t common = 0;
+
+    for (const auto& [step, many] : steps) {
+        counted += many;
+
+        if (many > most) {
+            most = many;
+            common = step;
+        }
+    }
+
+    if (counted < fewest_steps || common == 0) return std::nullopt;
+
+    return frame_rate_of(static_cast<double>(ticks) / static_cast<double>(common));
+}
+
+// The elementary streams of the first bytes `head`: each stream's packets gathered, then a
+// picture's parameter sets and frame rate, a sound's frame, and a sound's delay after the first
+// picture by their first timestamps.
+void elementary(std::span<const std::byte> head, std::size_t step, std::size_t lead, Gathered& out) {
+    std::map<std::uint16_t, std::pair<std::size_t, Gathering>> streams;
+
+    for (std::size_t index = 0; index < out.into.streams.size(); ++index)
+        if (const std::optional<std::uint32_t> pid = out.into.streams[index].number) streams[static_cast<std::uint16_t>(*pid)].first = index;
+
+    packets(head, step, lead, [&](const Packet& one) {
+        const auto found = streams.find(one.pid);
+
+        if (found == streams.end() || one.payload.empty()) return;
+
+        gather(one, out.into.streams[found->second.first].kind == Stream::Kind::video, found->second.second);
+    });
+
+    std::optional<std::uint64_t> pictured;
+
+    for (auto& [pid, held] : streams) {
+        Stream& stream = out.into.streams[held.first];
+        const Gathering& got = held.second;
+
+        if (stream.kind == Stream::Kind::video) {
+            sequenced(got.data, stream);
+
+            if (!stream.frame_rate) stream.frame_rate = rate_of(got.stamps);
+
+            if (!pictured) pictured = got.first;
+        } else if (stream.kind == Stream::Kind::audio) {
+            sounded(got.data, stream);
+        }
+    }
+
+    if (!pictured) return;
+
+    for (auto& [pid, held] : streams) {
+        Stream& stream = out.into.streams[held.first];
+
+        if (stream.kind != Stream::Kind::audio || !held.second.first) continue;
+
+        const std::uint64_t ahead = (*held.second.first + clock_turn - *pictured) % clock_turn;
+        const std::int64_t apart = ahead < clock_turn / 2 ? static_cast<std::int64_t>(ahead) : static_cast<std::int64_t>(ahead) - static_cast<std::int64_t>(clock_turn);
+
+        stream.delay = std::chrono::milliseconds{apart * 1000 / static_cast<std::int64_t>(ticks)};
+    }
+}
+
 // The program clock of `pid` in the packets of `data`, the first or the last one.
 [[nodiscard]] std::optional<std::uint64_t> clock_in(std::span<const std::byte> data, std::size_t step, std::size_t lead, std::uint16_t pid, bool last) {
     std::optional<std::uint64_t> made;
@@ -323,6 +461,8 @@ Task<void> mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& 
 
         co_return;
     }
+
+    elementary(head, step, lead, out);
 
     if (clocked == no_pid) co_return;
 

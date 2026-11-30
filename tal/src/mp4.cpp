@@ -2,6 +2,7 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "tagging.hpp"
 
@@ -35,8 +37,11 @@
 // from the sample entry, its bit depth, profile and chroma subsampling from hvcC, avcC and av1C,
 // its colours from colr, mdcv and clli, its display aspect from pasp, its frame rate from stts, a
 // sound's properties as above; the average bitrate from btrt or esds, else from the bytes of the
-// samples (stsz) over the track's duration, and the count of the samples. A QuickTime text track
-// counts as subtitles only when it is enabled: disabled ones carry chapters.
+// samples (stsz) over the track's duration, and the count of the samples. A sound's profile and
+// layout come from AAC's AudioSpecificConfig (esds) or Opus's dOps, and from the header of its
+// first sample (read where stco puts it, `sounded`); its delay after the picture from the edit
+// lists. A QuickTime text track counts as subtitles only when it is enabled: disabled ones carry
+// chapters.
 //
 // The container: MPEG-4, its version the major brand of ftyp, the date of mvhd and the application
 // of the "©too" field.
@@ -62,6 +67,12 @@ constexpr std::uint64_t most_sizes = 2'000'000;
 
 // The entries of an stsz table read at once.
 constexpr std::uint64_t sizes_at_once = 16384;
+
+// The edits of an edit list read.
+constexpr std::uint32_t most_edits = 8;
+
+// The bytes of a sound's first sample read for its frame header.
+constexpr std::uint64_t most_frame = 64 * 1024;
 
 }
 
@@ -159,15 +170,21 @@ namespace {
 struct Elementary {
     std::optional<std::uint8_t> object;
     std::optional<std::uint32_t> bitrate;
+    Bytes config;
 };
+
+// The bytes of a DecoderSpecificInfo kept: an AudioSpecificConfig is a few of them.
+constexpr std::size_t most_config = 64;
 
 // The most bytes `elementary` reads: the full atom header, the ES_Descriptor's tag and size, its
 // stream number, flags and optional fields (a URL of up to 255 bytes), the tag and size of the
-// DecoderConfigDescriptor, and its fields up to the average bitrate.
-constexpr std::size_t esds_most = 4 + 1 + 4 + 2 + 1 + 2 + 1 + 255 + 2 + 1 + 4 + 1 + 8 + 4;
+// DecoderConfigDescriptor, its fields up to the average bitrate, and the DecoderSpecificInfo after
+// them, up to `most_config` bytes of it.
+constexpr std::size_t esds_most = 4 + 1 + 4 + 2 + 1 + 2 + 1 + 255 + 2 + 1 + 4 + 1 + 8 + 4 + 1 + 4 + 64;
 
 // esds: an ES_Descriptor containing a DecoderConfigDescriptor with the object type (which audio
-// codec, MPEG-4 AAC or MPEG-1/2 Layer III) and the average bitrate.
+// codec, MPEG-4 AAC or MPEG-1/2 Layer III), the average bitrate and the DecoderSpecificInfo (AAC's
+// AudioSpecificConfig).
 [[nodiscard]] Elementary elementary(Walk& body) {
     Elementary made;
 
@@ -202,6 +219,13 @@ constexpr std::size_t esds_most = 4 + 1 + 4 + 2 + 1 + 2 + 1 + 255 + 2 + 1 + 4 + 
 
     if (average > 0) made.bitrate = average;
 
+    if (body.u8() != 0x05 || body.spoiled()) return made;
+
+    const std::uint32_t size = described_size(body);
+    Bytes config = body.bytes(std::min<std::size_t>(size, most_config));
+
+    if (!body.spoiled()) made.config = std::move(config);
+
     return made;
 }
 
@@ -214,6 +238,9 @@ struct Track {
     bool varying = false;
     std::optional<Ratio> pixel;
     Colour colour;
+    std::optional<std::uint64_t> sample_at;
+    std::uint64_t sample_size = 0;
+    std::uint64_t empty = 0;
     Properties sound;
     Stream stream;
 };
@@ -430,6 +457,18 @@ void mastering_read(Walk& one, Track& track) {
             if (made.bitrate) track.sound.bitrate = made.bitrate;
 
             if (made.object == 0x69 || made.object == 0x6B) track.stream.codec = "mp3";
+            else if (!made.config.empty()) aac_configured(made.config, track.stream);
+        } else if (inner->type == "dOps") {
+            co_await inner->body.need(11);
+            inner->body.skip(1);
+
+            const std::uint8_t channels = inner->body.u8();
+
+            inner->body.skip(8);
+
+            const std::uint8_t family = inner->body.u8();
+
+            if (!inner->body.spoiled()) opus_configured(channels, family, track.stream);
         } else if (inner->type == "btrt") {
             co_await inner->body.need(8 + 4);
             inner->body.skip(8);
@@ -510,7 +549,8 @@ void timings_read(Walk& body, Track& track) {
 
 // stsz: the count of the samples, and the bytes of all of them: the size of each when they are of
 // one size, else the sum of a table of at most `most_sizes` entries, read `sizes_at_once` at a
-// time. A table longer than its atom says neither.
+// time. A table longer than its atom says neither. The size of the first sample is kept, for its
+// frame.
 [[nodiscard]] Task<void> sizes_read(Walk& body, Track& track) {
     co_await body.need(4 + 4 + 4);
     body.skip(4);
@@ -523,6 +563,7 @@ void timings_read(Walk& body, Track& track) {
     if (size != 0) {
         track.stream.frames = count;
         track.stream.bytes = std::uint64_t{size} * count;
+        track.sample_size = size;
 
         co_return;
     }
@@ -530,6 +571,14 @@ void timings_read(Walk& body, Track& track) {
     if (std::uint64_t{count} * 4 > body.left()) co_return;
 
     track.stream.frames = count;
+
+    if (count > 0) {
+        co_await body.need(4);
+
+        Walk peeked = body;
+
+        track.sample_size = peeked.be32();
+    }
 
     if (count > most_sizes) co_return;
 
@@ -548,13 +597,47 @@ void timings_read(Walk& body, Track& track) {
     if (!body.spoiled()) track.stream.bytes = sum;
 }
 
+// The edit list (elst in edts) of a track: the empty edits before the first that shows media, in
+// units of the movie, at most `most_edits` of them. The media time of that edit only trims what
+// comes before it (an encoder's priming, the reordering of pictures) and does not move the track.
+[[nodiscard]] Task<void> edits_read(Walk& body, Track& track, Gathered& out) {
+    while (true) {
+        std::optional<Box> box = co_await boxed(body, out);
+
+        if (!box) break;
+
+        if (box->type != "elst") continue;
+
+        co_await box->body.need(4 + 4 + most_edits * 20);
+
+        const std::uint8_t version = box->body.u8();
+
+        box->body.skip(3);
+
+        const std::uint32_t count = box->body.be32();
+
+        for (std::uint32_t one = 0; one < count && one < most_edits && !box->body.spoiled(); ++one) {
+            const std::uint64_t lasting = version == 1 ? box->body.be64() : box->body.be32();
+            const std::int64_t start = version == 1 ? std::bit_cast<std::int64_t>(box->body.be64()) : std::bit_cast<std::int32_t>(box->body.be32());
+
+            box->body.skip(4);
+
+            if (box->body.spoiled()) break;
+
+            if (start != -1) break;
+
+            track.empty += lasting;
+        }
+    }
+}
+
 // Reads a trak atom into `track`, descending through mdia, minf and stbl, each inside the one
 // before as the standard nests them (`level` counts the steps taken), so that a file of atoms
 // nested a million deep, eight bytes each, is not followed: the number and whether it is enabled
 // from tkhd, the duration, the time scale and the language from mdhd, the handler ("soun",
 // "vide", "sbtl"…) from hdlr, from the first sample entry in stsd the codec and, for a sound or a
 // picture, what its entry tells, the durations of the samples from stts and their count and bytes
-// from stsz.
+// from stsz, where the first sample lies from stco or co64, and the edits of edts.
 [[nodiscard]] Task<void> track_read(Walk& body, Track& track, Gathered& out, std::size_t level = 0) {
     constexpr std::array<std::string_view, 3> nested{"mdia", "minf", "stbl"};
 
@@ -592,6 +675,16 @@ void timings_read(Walk& body, Track& track) {
             timings_read(box->body, track);
         } else if (box->type == "stsz") {
             co_await sizes_read(box->body, track);
+        } else if (box->type == "stco" || box->type == "co64") {
+            co_await box->body.need(4 + 4 + 8);
+            box->body.skip(4);
+
+            const std::uint32_t chunks = box->body.be32();
+            const std::uint64_t first = box->type == "co64" ? box->body.be64() : box->body.be32();
+
+            if (!box->body.spoiled() && chunks > 0) track.sample_at = first;
+        } else if (box->type == "edts") {
+            co_await edits_read(box->body, track, out);
         } else if (box->type == "hdlr") {
             co_await box->body.need(8 + 4);
             box->body.skip(8);
@@ -791,6 +884,34 @@ void timings_read(Walk& body, Track& track) {
 
 }
 
+// The first sample of each sound in `listed` (a track with the index of its stream), read where
+// stco puts it, to `sounded`; then each sound's delay after the first picture: where each track
+// starts by its empty edits (in units of the movie, `scale`), the sound's start less the
+// picture's.
+[[nodiscard]] Task<void> frames_read(Reader& from, const std::vector<std::pair<Track, std::size_t>>& listed, std::uint32_t scale, Gathered& out) {
+    const auto started = [scale](const Track& one) { return scale > 0 ? static_cast<double>(one.empty) * 1000 / scale : 0.0; };
+
+    for (const auto& [track, index] : listed) {
+        if (track.handler != "soun" || !track.sample_at || track.sample_size == 0) continue;
+
+        const Bytes frame = co_await from.read(*track.sample_at, static_cast<std::size_t>(std::min(track.sample_size, most_frame)));
+
+        sounded(frame, out.into.streams[index]);
+    }
+
+    const auto picture = std::find_if(listed.begin(), listed.end(), [](const auto& one) { return one.first.handler == "vide"; });
+
+    if (picture == listed.end()) co_return;
+
+    for (const auto& [track, index] : listed) {
+        if (track.handler != "soun") continue;
+
+        const double apart = started(track) - started(picture->first);
+
+        if (std::isfinite(apart) && std::abs(apart) < 3.6e11) out.into.streams[index].delay = std::chrono::milliseconds{std::llround(apart)};
+    }
+}
+
 // Parses an ISO-BMFF file of `size` bytes: the brand from ftyp, then the first moov with the
 // duration and the date (mvhd), the tracks and the metadata (meta in udta or directly in moov).
 // Sets the type (video with a video track, audio/mp4 with a sound track or an "M4" brand), the
@@ -805,6 +926,8 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
     bool video = false;
     std::optional<std::chrono::milliseconds> whole;
     std::optional<std::chrono::system_clock::time_point> made_at;
+    std::uint32_t movie_scale = 0;
+    std::vector<std::pair<Track, std::size_t>> listed;
     std::optional<Track> sound;
 
     while (true) {
@@ -831,6 +954,7 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
             if (box->type == "mvhd") {
                 co_await box->body.need(4 + 16 + 4 + 8);
                 made_at = made_on(box->body);
+                movie_scale = scale_of(box->body);
                 whole = lasting(box->body);
             } else if (box->type == "trak") {
                 Track track;
@@ -839,7 +963,11 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
 
                 if (track.handler == "vide") video = true;
 
+                const std::size_t before = out.into.streams.size();
+
                 if (std::optional<Stream> stream = streamed(track)) out.stream(std::move(*stream));
+
+                if (out.into.streams.size() > before) listed.emplace_back(track, before);
 
                 if (track.handler == "soun" && !sound) sound = std::move(track);
             } else if (box->type == "udta") {
@@ -870,6 +998,8 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
 
         co_return;
     }
+
+    co_await frames_read(from, listed, movie_scale, out);
 
     Container container{.format = "MPEG-4", .version = brand.substr(0, brand.find_last_not_of(' ') + 1), .made = made_at};
 

@@ -128,6 +128,7 @@ struct Gathered {
     bool found = false;
     std::string refused;
     std::string codec;
+    Stream lone;
     std::shared_ptr<Spent> spent = std::make_shared<Spent>();
 
     void field(Scheme scheme, std::string_view key, Value value);
@@ -147,6 +148,34 @@ struct Gathered {
     [[nodiscard]] bool wanting() const { return wanted && !found && *wanted == into.pictures.size(); }
 
     void damaged() { into.damaged = true; }
+};
+
+class Bits {
+public:
+    explicit Bits(std::span<const std::byte> given) : data_(given) {}
+
+    [[nodiscard]] std::uint64_t read(unsigned many);
+
+    [[nodiscard]] std::uint64_t peek(unsigned many) const;
+
+    [[nodiscard]] bool flag() { return read(1) != 0; }
+
+    void skip(std::uint64_t many);
+
+    [[nodiscard]] std::uint32_t golomb();
+
+    [[nodiscard]] std::int64_t signed_golomb();
+
+    [[nodiscard]] std::uint64_t at() const { return at_; }
+
+    [[nodiscard]] std::uint64_t left() const { return at_ < data_.size() * 8 ? data_.size() * 8 - at_ : 0; }
+
+    [[nodiscard]] bool spoiled() const { return spoiled_; }
+
+private:
+    std::span<const std::byte> data_;
+    std::uint64_t at_ = 0;
+    bool spoiled_ = false;
 };
 
 struct Box {
@@ -183,6 +212,20 @@ struct Box {
 [[nodiscard]] Transfer transfer_of(std::uint64_t code);
 
 void profiled(std::string_view codec, std::span<const std::byte> data, Stream& made);
+
+[[nodiscard]] std::string avc_named(unsigned profile, unsigned constraints, unsigned level);
+
+[[nodiscard]] std::string hevc_named(unsigned profile, bool high, unsigned level);
+
+[[nodiscard]] Bytes unescaped(std::span<const std::byte> given);
+
+void sounded(std::span<const std::byte> frame, Stream& made);
+
+void aac_configured(std::span<const std::byte> config, Stream& made);
+
+void opus_configured(unsigned channels, unsigned family, Stream& made);
+
+void sequenced(std::span<const std::byte> elementary, Stream& made);
 
 [[nodiscard]] std::optional<Ratio> reduced(std::uint64_t numerator, std::uint64_t denominator);
 

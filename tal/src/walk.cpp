@@ -326,7 +326,8 @@ void Gathered::field(Scheme scheme, std::string_view key, Value value) {
 
 // Appends one stream to the description, within `most_held` as a field is.
 void Gathered::stream(Stream one) {
-    if (!held(*spent, sizeof(Stream) + one.codec.size() + one.language.size() + one.name.size() + one.profile.size() + one.chroma.size())) return damaged();
+    if (!held(*spent, sizeof(Stream) + one.codec.size() + one.language.size() + one.name.size() + one.profile.size() + one.chroma.size() + one.layout.size() + one.commercial.size() + one.encoder.size() + one.settings.size()))
+        return damaged();
 
     into.streams.push_back(std::move(one));
 }
@@ -629,13 +630,11 @@ namespace {
 void hevc_profiled(std::span<const std::byte> data, Stream& made) {
     if (data.size() < 17 || byte_at(data, 0) != 1) return;
 
-    static constexpr std::string_view named[] = {"", "Main", "Main 10", "Main Still", "Format Range", "High Throughput", "Multiview Main", "Scalable Main",
-                                                 "3D Main", "Screen Content", "Scalable Format Range"};
     const unsigned profile = byte_at(data, 1) & 0x1Fu;
     const bool high = (byte_at(data, 1) & 0x20u) != 0;
     const unsigned level = byte_at(data, 12);
 
-    if (profile > 0 && profile < std::size(named)) made.profile = std::string{named[profile]} + "@" + level_said(level / 30, level % 30 / 3) + (high ? "@High" : "@Main");
+    if (std::string name = hevc_named(profile, high, level); !name.empty()) made.profile = std::move(name);
 
     made.chroma = chroma_of(byte_at(data, 16));
 }
@@ -647,21 +646,11 @@ void avc_profiled(std::span<const std::byte> data, Stream& made) {
     if (data.size() < 6 || byte_at(data, 0) != 1) return;
 
     const unsigned profile = byte_at(data, 1);
-    const unsigned level = byte_at(data, 3);
-    std::string name;
+    std::string name = avc_named(profile, byte_at(data, 2), byte_at(data, 3));
 
-    switch (profile) {
-        case 66: name = (byte_at(data, 2) & 0x40u) != 0 ? "Constrained Baseline" : "Baseline"; break;
-        case 77: name = "Main"; break;
-        case 88: name = "Extended"; break;
-        case 100: name = "High"; break;
-        case 110: name = "High 10"; break;
-        case 122: name = "High 4:2:2"; break;
-        case 244: name = "High 4:4:4 Predictive"; break;
-        default: return;
-    }
+    if (name.empty()) return;
 
-    made.profile = name + "@" + level_said(level / 10, level % 10);
+    made.profile = std::move(name);
 
     if (profile < 100) {
         made.chroma = "4:2:0";
@@ -705,6 +694,114 @@ void av1_profiled(std::span<const std::byte> data, Stream& made) {
     else made.chroma = (flags & 0x08u) != 0 ? ((flags & 0x04u) != 0 ? "4:2:0" : "4:2:2") : "4:4:4";
 }
 
+}
+
+// The profile and the level of AVC as MediaInfo writes them ("High@L4.1") by profile_idc, the
+// constraint flags (Baseline under constraint_set1 is Constrained Baseline) and level_idc (ten to
+// a level); empty for a profile not named.
+std::string avc_named(unsigned profile, unsigned constraints, unsigned level) {
+    std::string name;
+
+    switch (profile) {
+        case 66: name = (constraints & 0x40u) != 0 ? "Constrained Baseline" : "Baseline"; break;
+        case 77: name = "Main"; break;
+        case 88: name = "Extended"; break;
+        case 100: name = "High"; break;
+        case 110: name = "High 10"; break;
+        case 122: name = "High 4:2:2"; break;
+        case 244: name = "High 4:4:4 Predictive"; break;
+        default: return {};
+    }
+
+    return name + "@" + level_said(level / 10, level % 10);
+}
+
+// The profile, the level and the tier of HEVC as MediaInfo writes them ("Main 10@L5.1@High") by
+// general_profile_idc, general_tier_flag and general_level_idc (thirty to a level, three to a
+// tenth); empty for a profile not named.
+std::string hevc_named(unsigned profile, bool high, unsigned level) {
+    static constexpr std::string_view named[] = {"", "Main", "Main 10", "Main Still", "Format Range", "High Throughput", "Multiview Main", "Scalable Main",
+                                                 "3D Main", "Screen Content", "Scalable Format Range"};
+
+    if (profile == 0 || profile >= std::size(named)) return {};
+
+    return std::string{named[profile]} + "@" + level_said(level / 30, level % 30 / 3) + (high ? "@High" : "@Main");
+}
+
+// The bits from the cursor, `many` of them (at most 64), the first the highest; past the end
+// zeros, and the reader spoiled.
+std::uint64_t Bits::read(unsigned many) {
+    const std::uint64_t made = peek(many);
+
+    if (many > left()) spoiled_ = true;
+
+    at_ = std::min<std::uint64_t>(at_ + many, data_.size() * 8);
+
+    return made;
+}
+
+// The bits `read` would give, the cursor left where it is.
+std::uint64_t Bits::peek(unsigned many) const {
+    std::uint64_t made = 0;
+
+    for (std::uint64_t at = at_; at < at_ + many; ++at) {
+        const unsigned bit = at < data_.size() * 8 ? (std::to_integer<unsigned>(data_[at / 8]) >> (7 - at % 8)) & 1u : 0u;
+
+        made = made << 1 | bit;
+    }
+
+    return made;
+}
+
+// Passes `many` bits; past the end the reader is spoiled.
+void Bits::skip(std::uint64_t many) {
+    if (many > left()) spoiled_ = true;
+
+    at_ = std::min<std::uint64_t>(at_ + std::min<std::uint64_t>(many, left()), data_.size() * 8);
+}
+
+// An unsigned Exp-Golomb number (ue(v) of H.264 and HEVC): as many zeros as the bits of the value
+// after the leading one. More than 31 zeros spoil the reader.
+std::uint32_t Bits::golomb() {
+    unsigned zeros = 0;
+
+    while (!spoiled_ && read(1) == 0) {
+        if (++zeros > 31) {
+            spoiled_ = true;
+
+            return 0;
+        }
+    }
+
+    return static_cast<std::uint32_t>((std::uint64_t{1} << zeros) - 1 + read(zeros));
+}
+
+// A signed Exp-Golomb number (se(v)): 1, -1, 2, -2… by the unsigned one.
+std::int64_t Bits::signed_golomb() {
+    const std::uint32_t code = golomb();
+
+    return (code & 1u) != 0 ? static_cast<std::int64_t>(code / 2 + 1) : -static_cast<std::int64_t>(code / 2);
+}
+
+// The payload of a NAL unit without the emulation prevention bytes: 0x03 after two zeros goes.
+Bytes unescaped(std::span<const std::byte> given) {
+    Bytes made;
+    std::size_t zeros = 0;
+
+    made.reserve(given.size());
+
+    for (const std::byte one : given) {
+        if (zeros >= 2 && one == std::byte{0x03}) {
+            zeros = 0;
+
+            continue;
+        }
+
+        zeros = one == std::byte{0} ? zeros + 1 : 0;
+        made.push_back(one);
+    }
+
+    return made;
 }
 
 // The profile, the level and the tier of a picture as MediaInfo writes them ("Main 10@L5.1@High"),

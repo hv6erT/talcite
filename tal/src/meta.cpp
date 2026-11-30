@@ -91,12 +91,13 @@ Task<std::uint64_t> trailing(Reader& from, std::uint64_t size, tagging::Gathered
 }
 
 // The description with what a file of one sound lacks: it has no list of tracks, so its one stream
-// is made from the codec the format names and the properties. Containers list their tracks
-// themselves and name no codec here.
-Description completed(Description made, const std::string& codec) {
+// is made from the codec the format names, the properties and what the format told of its sound
+// beyond them (`lone`: the bitrate's mode, the encoder). Containers list their tracks themselves
+// and name no codec here.
+Description completed(Description made, const std::string& codec, Stream lone) {
     if (codec.empty()) return made;
 
-    Stream sound;
+    Stream sound = std::move(lone);
 
     sound.kind = Stream::Kind::audio;
     sound.codec = codec;
@@ -293,6 +294,7 @@ Task<Description> described(Reader& from) {
     Executor& back = co_await detail::Here{};
     Description made;
     std::string codec;
+    Stream lone;
     std::exception_ptr failed;
 
     co_await to(pool());
@@ -303,6 +305,7 @@ Task<Description> described(Reader& from) {
         co_await tagging::gathered(from, out);
 
         codec = out.codec;
+        lone = std::move(out.lone);
     } catch (...) {
         failed = std::current_exception();
     }
@@ -311,7 +314,7 @@ Task<Description> described(Reader& from) {
 
     if (failed) std::rethrow_exception(failed);
 
-    co_return completed(std::move(made), codec);
+    co_return completed(std::move(made), codec, std::move(lone));
 }
 
 // The description of the file `where`, opened through `files`.

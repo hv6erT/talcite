@@ -53,6 +53,8 @@ struct Properties {
 
 enum class Transfer : std::uint8_t { standard, pq, hlg };
 
+enum class BitrateMode : std::uint8_t { constant, variable };
+
 struct Ratio {
     std::uint32_t numerator = 0;
     std::uint32_t denominator = 1;
@@ -115,6 +117,14 @@ struct Stream {
     std::optional<bool> forced;
     std::optional<bool> hearing_impaired;
     std::optional<bool> commentary;
+    std::string layout;
+    std::string commercial;
+    std::optional<BitrateMode> bitrate_mode;
+    std::optional<std::uint32_t> peak_bitrate;
+    std::optional<bool> lossless;
+    std::optional<std::chrono::milliseconds> delay;
+    std::string encoder;
+    std::string settings;
 
     friend bool operator==(const Stream&, const Stream&) = default;
 };

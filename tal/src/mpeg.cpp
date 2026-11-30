@@ -7,13 +7,15 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string>
 
 // Properties of an MPEG audio stream (MP3, MP2, MP1), ported from talcite-adapters' tags. There are
 // no tags here: they sit around the stream (ID3v2 before it, APE and ID3v1 after it), and
 // `gathered` reads them. This file computes the duration and bitrate from the first frame: from a
 // Xing or Info header (LAME, variable bitrate), from a VBRI header (Fraunhofer), and without them
 // from the stream size at a constant bitrate, because that is all that is known without walking the
-// whole file.
+// whole file. The header also gives the bitrate's mode (Xing and VBRI variable, Info and none
+// constant), and the LAME tag after Xing or Info the encoder and its settings (`lame`).
 //
 // A first frame is accepted only when a second one of the same version, layer and sample rate
 // follows it: the bytes FF Ex occur in garbage before the stream, in pictures embedded without a
@@ -42,6 +44,55 @@ constexpr std::array<std::array<std::uint32_t, 3>, 3> rates{{
     {22050, 24000, 16000},
     {11025, 12000, 8000},
 }};
+
+// The encoder of the LAME tag at `at` of the first frame (its first nine bytes, "LAME3.100" or
+// ffmpeg's "Lavc60.31") and its settings, as MediaInfo writes them, by its VBR method: "-b" and the
+// bitrate of the frame for CBR, "--abr" and its bitrate for ABR, "-V" and "-q" of the quality in
+// Xing (`quality`) for VBR (with "--vbr-old" for the old method), then "-lowpass" of its lowpass
+// in kilohertz. The method also sets the mode of the bitrate. Nothing without four letters first.
+void lame(std::span<const std::byte> frame, std::size_t at, std::optional<std::uint32_t> quality, std::uint32_t bitrate, Stream& into) {
+    if (at + 21 > frame.size()) return;
+
+    std::string encoder;
+
+    for (std::size_t one = 0; one < 9; ++one) {
+        const auto letter = static_cast<char>(std::to_integer<unsigned>(frame[at + one]));
+
+        if (letter < 0x20 || letter > 0x7E) break;
+
+        encoder += letter;
+    }
+
+    if (encoder.size() < 4 || !std::all_of(encoder.begin(), encoder.begin() + 4, [](char one) { return (one >= 'A' && one <= 'Z') || (one >= 'a' && one <= 'z'); }))
+        return;
+
+    while (!encoder.empty() && encoder.back() == ' ') encoder.pop_back();
+
+    const unsigned method = std::to_integer<unsigned>(frame[at + 9]) & 0x0Fu;
+    const unsigned lowpass = std::to_integer<unsigned>(frame[at + 10]);
+    const unsigned average = std::to_integer<unsigned>(frame[at + 20]);
+    std::string settings;
+
+    if (method == 1 || method == 8) {
+        settings = "-b " + std::to_string(bitrate);
+        into.bitrate_mode = BitrateMode::constant;
+    } else if (method == 2 || method == 9) {
+        settings = "--abr " + std::to_string(average);
+        into.bitrate_mode = BitrateMode::variable;
+    } else if (method >= 3 && method <= 5) {
+        if (quality && *quality <= 100) settings = "-V " + std::to_string((100 - *quality) / 10) + " -q " + std::to_string((100 - *quality) % 10);
+
+        if (method == 3) settings += settings.empty() ? "--vbr-old" : " --vbr-old";
+
+        into.bitrate_mode = BitrateMode::variable;
+    }
+
+    if (lowpass > 0 && !settings.empty())
+        settings += " -lowpass " + std::to_string(lowpass / 10) + (lowpass % 10 == 0 ? std::string{} : "." + std::to_string(lowpass % 10));
+
+    into.encoder = std::move(encoder);
+    into.settings = std::move(settings);
+}
 
 struct Header {
     int version = 1;
@@ -166,20 +217,40 @@ Task<bool> mpeg(Walk& walk, Gathered& out) {
     const std::size_t side = one.version == 0 ? (one.mono ? 17 : 32) : (one.mono ? 9 : 17);
     const std::size_t xing = 4 + side;
 
+    out.lone.bitrate_mode = BitrateMode::constant;
+
     if (bytes.size() >= xing + 16 &&
         (std::memcmp(bytes.data() + xing, "Xing", 4) == 0 || std::memcmp(bytes.data() + xing, "Info", 4) == 0)) {
         const std::uint32_t flags = be32_of(bytes, xing + 4);
         std::size_t at = xing + 8;
+        std::optional<std::uint32_t> quality;
+
+        if (std::memcmp(bytes.data() + xing, "Xing", 4) == 0) out.lone.bitrate_mode = BitrateMode::variable;
 
         if ((flags & 1u) != 0) {
             frames = be32_of(bytes, at);
             at += 4;
         }
 
-        if ((flags & 2u) != 0 && at + 4 <= bytes.size()) sized = be32_of(bytes, at);
+        if ((flags & 2u) != 0) {
+            if (at + 4 <= bytes.size()) sized = be32_of(bytes, at);
+
+            at += 4;
+        }
+
+        if ((flags & 4u) != 0) at += 100;
+
+        if ((flags & 8u) != 0) {
+            if (at + 4 <= bytes.size()) quality = be32_of(bytes, at);
+
+            at += 4;
+        }
+
+        lame(bytes, at, quality, one.bitrate, out.lone);
     } else if (bytes.size() >= 4 + 32 + 18 && std::memcmp(bytes.data() + 36, "VBRI", 4) == 0) {
         sized = be32_of(bytes, 36 + 10);
         frames = be32_of(bytes, 36 + 14);
+        out.lone.bitrate_mode = BitrateMode::variable;
     }
 
     // A frame with a Xing or VBRI header is a silent frame: it does not count among the frames and
