@@ -213,6 +213,18 @@ Task<void> tagging::gathered(Reader& from, Gathered& out) {
         co_return;
     }
 
+    if (!tagged && head.size() > 4 && (head[0] == std::byte{0x47} || head[4] == std::byte{0x47})) {
+        const Bytes opening = co_await from.read(0, 3 * 192);
+
+        for (const std::size_t step : {std::size_t{188}, std::size_t{192}}) {
+            if (!transported(opening, step)) continue;
+
+            co_await mpegts(from, size, step, out);
+
+            co_return;
+        }
+    }
+
     if (starts(head, "wvpk")) {
         const std::uint64_t end = co_await trailing(from, size, out);
         Walk stream{from, size, audio, end};

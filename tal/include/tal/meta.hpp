@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -52,6 +53,41 @@ struct Properties {
 
 enum class Transfer : std::uint8_t { standard, pq, hlg };
 
+struct Ratio {
+    std::uint32_t numerator = 0;
+    std::uint32_t denominator = 1;
+
+    friend bool operator==(const Ratio&, const Ratio&) = default;
+};
+
+struct Chromaticity {
+    double x = 0;
+    double y = 0;
+
+    friend bool operator==(const Chromaticity&, const Chromaticity&) = default;
+};
+
+struct Mastering {
+    std::array<Chromaticity, 3> primaries{};
+    Chromaticity white{};
+    double darkest = 0;
+    double brightest = 0;
+
+    friend bool operator==(const Mastering&, const Mastering&) = default;
+};
+
+struct Colour {
+    std::optional<std::uint8_t> primaries;
+    std::optional<std::uint8_t> transfer;
+    std::optional<std::uint8_t> matrix;
+    std::optional<bool> full_range;
+    std::optional<std::uint16_t> brightest_content;
+    std::optional<std::uint16_t> brightest_frame;
+    std::optional<Mastering> mastering;
+
+    friend bool operator==(const Colour&, const Colour&) = default;
+};
+
 struct Stream {
     enum class Kind : std::uint8_t { video, audio, subtitle };
 
@@ -66,8 +102,32 @@ struct Stream {
     std::optional<std::uint16_t> channels;
     std::optional<std::uint32_t> rate;
     std::optional<std::uint32_t> bitrate;
+    std::optional<std::uint32_t> number;
+    std::string profile;
+    std::string chroma;
+    std::optional<Ratio> frame_rate;
+    std::optional<bool> constant_rate;
+    std::optional<std::uint64_t> frames;
+    std::optional<Ratio> aspect;
+    std::optional<Colour> colour;
+    std::optional<std::uint64_t> bytes;
+    std::optional<bool> by_default;
+    std::optional<bool> forced;
+    std::optional<bool> hearing_impaired;
+    std::optional<bool> commentary;
 
     friend bool operator==(const Stream&, const Stream&) = default;
+};
+
+struct Container {
+    std::string format;
+    std::string version;
+    std::string id;
+    std::string application;
+    std::string library;
+    std::optional<std::chrono::system_clock::time_point> made;
+
+    friend bool operator==(const Container&, const Container&) = default;
 };
 
 struct Sheet {
@@ -164,6 +224,7 @@ struct Description {
     std::vector<Picture> pictures;
     std::optional<Document> document;
     std::optional<Photo> photo;
+    std::optional<Container> container;
     bool damaged = false;
 
     friend bool operator==(const Description&, const Description&) = default;

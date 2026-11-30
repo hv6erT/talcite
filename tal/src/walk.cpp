@@ -1,6 +1,8 @@
 #include "tagging.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <numeric>
 #include <atomic>
 #include <cassert>
 #include <cstring>
@@ -324,7 +326,7 @@ void Gathered::field(Scheme scheme, std::string_view key, Value value) {
 
 // Appends one stream to the description, within `most_held` as a field is.
 void Gathered::stream(Stream one) {
-    if (!held(*spent, sizeof(Stream) + one.codec.size() + one.language.size() + one.name.size())) return damaged();
+    if (!held(*spent, sizeof(Stream) + one.codec.size() + one.language.size() + one.name.size() + one.profile.size() + one.chroma.size())) return damaged();
 
     into.streams.push_back(std::move(one));
 }
@@ -604,6 +606,146 @@ std::optional<std::uint16_t> depth_in(std::string_view codec, std::span<const st
     }
 
     return std::nullopt;
+}
+
+namespace {
+
+// The byte at `at` of `data` as a number.
+[[nodiscard]] unsigned byte_at(std::span<const std::byte> data, std::size_t at) { return std::to_integer<unsigned>(data[at]); }
+
+// A level written as MediaInfo writes it: "L5.1", "L4" for a whole one.
+[[nodiscard]] std::string level_said(unsigned major, unsigned minor) { return "L" + std::to_string(major) + (minor == 0 ? std::string{} : "." + std::to_string(minor)); }
+
+// The chroma subsampling by the code of HEVC's chroma_format_idc: 4:0:0, 4:2:0, 4:2:2, 4:4:4.
+[[nodiscard]] std::string chroma_of(unsigned code) {
+    static constexpr std::string_view named[] = {"4:0:0", "4:2:0", "4:2:2", "4:4:4"};
+
+    return std::string{named[code & 0x03u]};
+}
+
+// HEVC's decoder configuration (hvcC): the profile of general_profile_idc, the level of
+// general_level_idc (thirty to a level, three to a tenth), the tier of general_tier_flag, and the
+// chroma subsampling of chroma_format_idc.
+void hevc_profiled(std::span<const std::byte> data, Stream& made) {
+    if (data.size() < 17 || byte_at(data, 0) != 1) return;
+
+    static constexpr std::string_view named[] = {"", "Main", "Main 10", "Main Still", "Format Range", "High Throughput", "Multiview Main", "Scalable Main",
+                                                 "3D Main", "Screen Content", "Scalable Format Range"};
+    const unsigned profile = byte_at(data, 1) & 0x1Fu;
+    const bool high = (byte_at(data, 1) & 0x20u) != 0;
+    const unsigned level = byte_at(data, 12);
+
+    if (profile > 0 && profile < std::size(named)) made.profile = std::string{named[profile]} + "@" + level_said(level / 30, level % 30 / 3) + (high ? "@High" : "@Main");
+
+    made.chroma = chroma_of(byte_at(data, 16));
+}
+
+// AVC's decoder configuration (avcC): the profile of AVCProfileIndication (Baseline under
+// constraint_set1 is Constrained Baseline), the level of AVCLevelIndication (ten to a level). The
+// High profiles carry the chroma subsampling after the parameter sets; the others are 4:2:0.
+void avc_profiled(std::span<const std::byte> data, Stream& made) {
+    if (data.size() < 6 || byte_at(data, 0) != 1) return;
+
+    const unsigned profile = byte_at(data, 1);
+    const unsigned level = byte_at(data, 3);
+    std::string name;
+
+    switch (profile) {
+        case 66: name = (byte_at(data, 2) & 0x40u) != 0 ? "Constrained Baseline" : "Baseline"; break;
+        case 77: name = "Main"; break;
+        case 88: name = "Extended"; break;
+        case 100: name = "High"; break;
+        case 110: name = "High 10"; break;
+        case 122: name = "High 4:2:2"; break;
+        case 244: name = "High 4:4:4 Predictive"; break;
+        default: return;
+    }
+
+    made.profile = name + "@" + level_said(level / 10, level % 10);
+
+    if (profile < 100) {
+        made.chroma = "4:2:0";
+
+        return;
+    }
+
+    std::size_t at = 6;
+
+    for (unsigned sets = byte_at(data, 5) & 0x1Fu; sets > 0; --sets) {
+        if (at + 2 > data.size()) return;
+
+        at += 2 + (byte_at(data, at) << 8 | byte_at(data, at + 1));
+    }
+
+    if (at >= data.size()) return;
+
+    for (unsigned sets = byte_at(data, at++); sets > 0; --sets) {
+        if (at + 2 > data.size()) return;
+
+        at += 2 + (byte_at(data, at) << 8 | byte_at(data, at + 1));
+    }
+
+    if (at < data.size()) made.chroma = chroma_of(byte_at(data, at));
+}
+
+// AV1's decoder configuration (av1C): the profile of seq_profile, the level of seq_level_idx_0
+// (2.0 at index 0, four indices to a level), the tier of seq_tier_0, and the chroma subsampling of
+// monochrome and the two subsampling flags.
+void av1_profiled(std::span<const std::byte> data, Stream& made) {
+    if (data.size() < 3 || (byte_at(data, 0) & 0x80u) == 0) return;
+
+    static constexpr std::string_view named[] = {"Main", "High", "Professional"};
+    const unsigned profile = byte_at(data, 1) >> 5;
+    const unsigned level = byte_at(data, 1) & 0x1Fu;
+    const unsigned flags = byte_at(data, 2);
+
+    if (profile < std::size(named)) made.profile = std::string{named[profile]} + "@" + level_said(2 + level / 4, level % 4) + ((flags & 0x80u) != 0 ? "@High" : "@Main");
+
+    if ((flags & 0x10u) != 0) made.chroma = "4:0:0";
+    else made.chroma = (flags & 0x08u) != 0 ? ((flags & 0x04u) != 0 ? "4:2:0" : "4:2:2") : "4:4:4";
+}
+
+}
+
+// The profile, the level and the tier of a picture as MediaInfo writes them ("Main 10@L5.1@High"),
+// and its chroma subsampling ("4:2:0"), from its decoder configuration `data` (hvcC, avcC or av1C,
+// by `codec`); what the configuration does not say stays as it was.
+void profiled(std::string_view codec, std::span<const std::byte> data, Stream& made) {
+    if (codec == "hevc") hevc_profiled(data, made);
+    else if (codec == "h264") avc_profiled(data, made);
+    else if (codec == "av1") av1_profiled(data, made);
+}
+
+// `numerator` to `denominator` in lowest terms; none for a zero in either.
+std::optional<Ratio> reduced(std::uint64_t numerator, std::uint64_t denominator) {
+    if (numerator == 0 || denominator == 0) return std::nullopt;
+
+    const std::uint64_t common = std::gcd(numerator, denominator);
+
+    numerator /= common;
+    denominator /= common;
+
+    if (numerator > 0xFFFFFFFFu || denominator > 0xFFFFFFFFu) return std::nullopt;
+
+    return Ratio{static_cast<std::uint32_t>(numerator), static_cast<std::uint32_t>(denominator)};
+}
+
+// The frame rate of `per_second` frames a second as a fraction: a whole number of frames a second,
+// or of thousands of frames in 1001 seconds (NTSC: 24000/1001), when it lies within a
+// ten-thousandth of it; else in thousandths. None for a rate that is no rate.
+std::optional<Ratio> frame_rate_of(double per_second) {
+    if (!std::isfinite(per_second) || per_second <= 0 || per_second > 1e6) return std::nullopt;
+
+    const double near = per_second * 1e-4;
+    const double whole = std::round(per_second);
+
+    if (whole >= 1 && std::abs(whole - per_second) <= near) return reduced(static_cast<std::uint64_t>(whole), 1);
+
+    const double thousands = std::round(per_second * 1.001);
+
+    if (thousands >= 1 && std::abs(thousands * 1000 / 1001 - per_second) <= near) return reduced(static_cast<std::uint64_t>(thousands) * 1000, 1001);
+
+    return reduced(static_cast<std::uint64_t>(std::llround(per_second * 1000)), 1000);
 }
 
 // The transfer of a picture by the code of ITU-T H.273: 16 is PQ (HDR10, Dolby Vision), 18 is HLG;

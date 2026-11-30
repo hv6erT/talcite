@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <chrono>
 #include <cstddef>
@@ -6,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1610,7 +1612,10 @@ TRIAL("Meta: MP4 — mdia, minf and stbl are followed only as the standard nests
         return described(file);
     };
 
-    SAME(nested(0).streams, (std::vector<meta::Stream>{stream(meta::Stream::Kind::audio, "")}));
+    meta::Stream heard = stream(meta::Stream::Kind::audio, "");
+    heard.by_default = true;
+
+    SAME(nested(0).streams, (std::vector<meta::Stream>{heard}));
     OUGHT(nested(1).streams.empty());
     OUGHT(nested(100000).streams.empty());
 }
@@ -1822,18 +1827,39 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     picture.height = 16;
     picture.depth = 10;
     picture.transfer = meta::Transfer::pq;
+    picture.number = 1;
+    picture.by_default = false;
+    picture.forced = false;
+    picture.profile = "Main 10@L1@Main";
+    picture.chroma = "4:2:0";
+    picture.frame_rate = meta::Ratio{10, 1};
+    picture.constant_rate = true;
+    picture.aspect = meta::Ratio{1, 1};
+    picture.colour = meta::Colour{.primaries = 9, .transfer = 16, .matrix = 9, .full_range = false};
 
     meta::Stream lector = stream(Kind::audio, "ac3", "pol");
     lector.name = "Lektor";
     lector.channels = 2;
     lector.rate = 48000;
+    lector.number = 2;
+    lector.by_default = true;
+    lector.forced = false;
 
     meta::Stream english = stream(Kind::audio, "aac", "eng");
     english.channels = 1;
     english.rate = 8000;
+    english.number = 3;
+    english.by_default = false;
+    english.forced = false;
+
+    meta::Stream words = stream(Kind::subtitle, "srt", "pol");
+    words.number = 4;
+    words.by_default = false;
+    words.forced = false;
 
     SAME(got.type, std::string{"video/x-matroska"});
-    OUGHT(got.streams == (std::vector<meta::Stream>{picture, lector, english, stream(Kind::subtitle, "srt", "pol")}));
+    OUGHT(got.streams == (std::vector<meta::Stream>{picture, lector, english, words}));
+    OUGHT(got.container == (meta::Container{.format = "Matroska", .version = "4", .application = "Lavf", .library = "Lavf"}));
     OUGHT(!got.damaged);
 
     // A BCP 47 language takes the place of the older code; without a language the track is English,
@@ -1859,10 +1885,310 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     OUGHT(lossless.streams.size() == 1 && lossless.streams[0].codec == "flac" && lossless.streams[0].depth == 16);
 }
 
-// The streams of an MP4 file, one per track: the picture with its size from the sample entry, the
-// depth from hvcC, the transfer from colr (HLG) and the bitrate from btrt; the sound with its
-// properties, the language from mdhd and the bitrate from esds; the timed text. An esds of MPEG-1
-// audio makes the sound MP3.
+namespace {
+
+// `value` in hexadecimal, big-endian, in `bytes` bytes.
+[[nodiscard]] std::string be_hex(std::uint64_t value, std::size_t bytes) {
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string made(bytes * 2, '0');
+
+    for (std::size_t at = made.size(); at > 0; --at, value >>= 4) made[at - 1] = digits[value & 0x0F];
+
+    return made;
+}
+
+// The bytes of `text` in hexadecimal.
+[[nodiscard]] std::string text_hex(std::string_view text) {
+    std::string made;
+
+    for (const char one : text) made += be_hex(static_cast<unsigned char>(one), 1);
+
+    return made;
+}
+
+// A double in hexadecimal, as the eight bytes of a Matroska float.
+[[nodiscard]] std::string float_hex(double value) { return be_hex(std::bit_cast<std::uint64_t>(value), 8); }
+
+// An EBML element in hexadecimal: the id as written, the size of `body` (in one byte up to 126
+// bytes, else in eight) and `body`.
+[[nodiscard]] std::string element(std::string_view id, std::string_view body) {
+    const std::size_t size = body.size() / 2;
+
+    return std::string{id} + (size < 127 ? be_hex(0x80 | size, 1) : "01" + be_hex(size, 7)) + std::string{body};
+}
+
+// A Matroska file assembled by hand, in hexadecimal: the EBML header with `kind` as its DocType,
+// of version 4, and one Segment holding `inside`.
+[[nodiscard]] std::string mkv_of(std::string_view inside, std::string_view kind = "matroska") {
+    return element("1a45dfa3", element("4282", text_hex(kind)) + element("4287", "04")) + element("18538067", inside);
+}
+
+// A track entry in hexadecimal: its number, its type (1 video, 2 audio, 17 subtitles), its
+// CodecID and the elements in `more`.
+[[nodiscard]] std::string track_of(unsigned number, unsigned type, std::string_view codec, std::string_view more = {}) {
+    return element("ae", element("d7", be_hex(number, 1)) + element("83", be_hex(type, 1)) + element("86", text_hex(codec)) + std::string{more});
+}
+
+// The Tracks element of the given entries, in hexadecimal.
+[[nodiscard]] std::string tracks_of(std::string_view entries) { return element("1654ae6b", entries); }
+
+// A Tag in hexadecimal: a Targets naming the track of `uid` (none for zero), then one SimpleTag
+// for each name and value.
+[[nodiscard]] std::string tag_of(std::uint64_t uid, const std::vector<std::pair<std::string, std::string>>& said) {
+    std::string inside = uid == 0 ? std::string{} : element("63c0", element("63c5", be_hex(uid, 2)));
+
+    for (const auto& [name, value] : said) inside += element("67c8", element("45a3", text_hex(name)) + element("4487", text_hex(value)));
+
+    return element("7373", inside);
+}
+
+// A SeekHead in hexadecimal with one Seek to the element of `id` at `position` (in two bytes)
+// of the Segment's data.
+[[nodiscard]] std::string seek_head_of(std::string_view id, std::uint64_t position) {
+    return element("114d9b74", element("4dbb", element("53ab", id) + element("53ac", be_hex(position, 2))));
+}
+
+}
+
+// The container of a Matroska file: the version of its DocType, the id of its Segment, the
+// library muxing and the application writing it, and its date, in nanoseconds since 2001 (before
+// it too). A WebM file says its own name.
+TRIAL("Meta: Matroska container — the version, the Segment's id, the programs and the date") {
+    using namespace std::chrono;
+
+    const std::string inside = element("73a4", "3f9c00112233445566778899aabba21d") + element("4d80", text_hex("libebml v1.4.2 + libmatroska v1.6.4")) +
+                               element("5741", text_hex("mkvmerge v64.0.0 64-bit"));
+    const std::string tracks = tracks_of(track_of(1, 1, "V_MPEGH/ISO/HEVC"));
+    const meta::Description got = described(mkv_of(element("1549a966", inside + element("4461", "0935d297364e1e00")) + tracks));
+
+    const meta::Container written{.format = "Matroska",
+                                  .version = "4",
+                                  .id = "3f9c00112233445566778899aabba21d",
+                                  .application = "mkvmerge v64.0.0 64-bit",
+                                  .library = "libebml v1.4.2 + libmatroska v1.6.4",
+                                  .made = sys_days{year{2022} / 1 / 12} + hours{8} + minutes{14} + seconds{27}};
+
+    OUGHT(got.container == written);
+    OUGHT(!got.damaged);
+
+    const meta::Description early = described(mkv_of(element("1549a966", element("4461", "ffffffffc4653600")) + tracks));
+
+    OUGHT(early.container && early.container->made == sys_days{year{2000} / 12 / 31} + hours{23} + minutes{59} + seconds{59});
+
+    const meta::Description web = described(mkv_of(tracks, "webm"));
+
+    OUGHT(web.container == (meta::Container{.format = "WebM", .version = "4"}));
+    SAME(web.type, std::string{"video/webm"});
+
+    OUGHT(!described(std::string_view{mkv_file}.substr(0, 80)).container);
+}
+
+// The flags of the track entries (on by default, not forced, unless they say otherwise), the
+// frame rate of a picture from DefaultDuration (NTSC as 24000/1001, a rate of no such kind in
+// thousandths; a sound's is not a frame rate), and the display aspect from the display size in
+// pixels or as a ratio, none in a unit nobody knows.
+TRIAL("Meta: Matroska tracks — the flags, the frame rate and the display aspect") {
+    using Kind = meta::Stream::Kind;
+
+    const std::string wide = element("e0", element("b0", be_hex(3840, 2)) + element("ba", be_hex(1600, 2)) + element("54b0", be_hex(2400, 2)) +
+                                                element("54ba", be_hex(1000, 2)));
+    const std::string film = track_of(1, 1, "V_MPEGH/ISO/HEVC", element("55aa", "01") + element("23e383", be_hex(41708333, 4)) + wide);
+    const std::string sound = track_of(2, 2, "A_AC3",
+                                       element("88", "00") + element("55af", "01") + element("22b59c", text_hex("pol")) + element("23e383", be_hex(32000000, 4)) +
+                                           element("e1", element("b5", float_hex(48000)) + element("9f", "06")));
+    const std::string words = track_of(3, 17, "S_HDMV/PGS", element("55ab", "01") + element("55aa", "00"));
+    const std::string unknown = track_of(4, 1, "V_MPEG4/ISO/AVC",
+                                         element("23e383", be_hex(80000000, 4)) + element("e0", element("b0", "0780") + element("ba", "0438") + element("54b2", "04")));
+    const std::string ratio = track_of(5, 1, "V_VP9", element("e0", element("b0", "0780") + element("ba", "0438") + element("54b0", "10") + element("54ba", "09") + element("54b2", "03")));
+    const meta::Description got = described(mkv_of(tracks_of(film + sound + words + unknown + ratio)));
+
+    meta::Stream picture = stream(Kind::video, "hevc", "eng");
+    picture.number = 1;
+    picture.width = 3840;
+    picture.height = 1600;
+    picture.aspect = meta::Ratio{12, 5};
+    picture.frame_rate = meta::Ratio{24000, 1001};
+    picture.constant_rate = true;
+    picture.by_default = true;
+    picture.forced = true;
+
+    meta::Stream lector = stream(Kind::audio, "ac3", "pol");
+    lector.number = 2;
+    lector.channels = 6;
+    lector.rate = 48000;
+    lector.by_default = false;
+    lector.forced = false;
+    lector.commentary = true;
+
+    meta::Stream signs = stream(Kind::subtitle, "pgs", "eng");
+    signs.number = 3;
+    signs.by_default = true;
+    signs.forced = false;
+    signs.hearing_impaired = true;
+
+    meta::Stream slow = stream(Kind::video, "h264", "eng");
+    slow.number = 4;
+    slow.width = 1920;
+    slow.height = 1080;
+    slow.frame_rate = meta::Ratio{25, 2};
+    slow.constant_rate = true;
+    slow.by_default = true;
+    slow.forced = false;
+
+    meta::Stream shown = stream(Kind::video, "vp9", "eng");
+    shown.number = 5;
+    shown.width = 1920;
+    shown.height = 1080;
+    shown.aspect = meta::Ratio{16, 9};
+    shown.by_default = true;
+    shown.forced = false;
+
+    OUGHT(got.streams.size() == 5);
+
+    if (got.streams.size() == 5) {
+        OUGHT(got.streams[0] == picture);
+        OUGHT(got.streams[1] == lector);
+        OUGHT(got.streams[2] == signs);
+        OUGHT(got.streams[3] == slow);
+        OUGHT(got.streams[4] == shown);
+    }
+
+    OUGHT(!got.damaged);
+}
+
+// The Colour of a picture: the depth, the codes of H.273 with the transfer they make, the range,
+// the light levels, the mastering display (only with all ten of its values) and the chroma
+// subsampling; a code over a byte is none, as is a range that says nothing (0) or is derived (3).
+// Without any colour the picture has none.
+TRIAL("Meta: Matroska colour — H.273 codes, the range, the light levels and the mastering display") {
+    using Kind = meta::Stream::Kind;
+
+    const auto display = [](bool whole) {
+        std::string made;
+        const double values[] = {0.708, 0.292, 0.170, 0.797, 0.131, 0.046, 0.3127, 0.329, 1000, 0.0001};
+
+        for (std::size_t at = 0; at < (whole ? 10u : 9u); ++at) made += element(be_hex(0x55d1 + at, 2), float_hex(values[at]));
+
+        return element("55d0", made);
+    };
+    const auto pictured = [](unsigned number, const std::string& colour) {
+        return track_of(number, 1, "V_MPEGH/ISO/HEVC", element("e0", element("b0", "10") + element("ba", "10") + element("55b0", colour)));
+    };
+
+    const std::string hdr = element("55b2", "0a") + element("55b3", "01") + element("55b4", "01") + element("55b9", "02") + element("55ba", "10") +
+                            element("55b1", "09") + element("55bb", "09") + element("55bc", be_hex(1003, 2)) + element("55bd", be_hex(241, 2)) + display(true);
+    const std::string hlg = element("55b3", "01") + element("55b4", "00") + element("55b9", "00") + element("55ba", "12") + element("55bb", "0100") + display(false);
+    const std::string derived = element("55b3", "00") + element("55b4", "00") + element("55b9", "03");
+    const meta::Description got = described(mkv_of(tracks_of(pictured(1, hdr) + pictured(2, hlg) + pictured(3, derived))));
+
+    OUGHT(got.streams.size() == 3);
+
+    if (got.streams.size() != 3) return;
+
+    const meta::Stream& pq = got.streams[0];
+    const meta::Mastering mastering{.primaries = {{{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}}},
+                                    .white = {0.3127, 0.329},
+                                    .darkest = 0.0001,
+                                    .brightest = 1000};
+
+    OUGHT(pq.depth == 10);
+    OUGHT(pq.transfer == meta::Transfer::pq);
+    SAME(pq.chroma, std::string{"4:2:0"});
+    OUGHT(pq.colour == (meta::Colour{.primaries = 9,
+                                     .transfer = 16,
+                                     .matrix = 9,
+                                     .full_range = true,
+                                     .brightest_content = 1003,
+                                     .brightest_frame = 241,
+                                     .mastering = mastering}));
+
+    const meta::Stream& broadcast = got.streams[1];
+
+    OUGHT(broadcast.transfer == meta::Transfer::hlg);
+    SAME(broadcast.chroma, std::string{"4:2:2"});
+    OUGHT(broadcast.colour == (meta::Colour{.transfer = 18}));
+
+    SAME(got.streams[2].chroma, std::string{"4:4:4"});
+    OUGHT(!got.streams[2].colour);
+}
+
+// The profile, the level and the tier, and the chroma subsampling, from the CodecPrivate of a
+// picture (hvcC, avcC, av1C), whose word on the chroma outweighs the Colour's.
+TRIAL("Meta: Matroska profiles — hvcC, avcC and av1C in CodecPrivate") {
+    const std::string hevc = "0121" + std::string(20, '0') + "7b" + "000000" + "fe" + std::string(12, '0');
+    const std::string high = "01640029ffe1000467640029010002" "68ee" "fef8f800";
+    const std::string baseline = "0142401effe000";
+    const std::string av1 = "81080c00";
+    const std::string subsampled = element("e0", element("55b0", element("55b3", "01") + element("55b4", "01")));
+    const meta::Description got = described(mkv_of(tracks_of(track_of(1, 1, "V_MPEGH/ISO/HEVC", element("63a2", hevc) + subsampled) +
+                                                             track_of(2, 1, "V_MPEG4/ISO/AVC", element("63a2", high)) +
+                                                             track_of(3, 1, "V_MPEG4/ISO/AVC", element("63a2", baseline)) +
+                                                             track_of(4, 1, "V_AV1", element("63a2", av1)))));
+
+    OUGHT(got.streams.size() == 4);
+
+    if (got.streams.size() != 4) return;
+
+    SAME(got.streams[0].profile, std::string{"Main@L4.1@High"});
+    SAME(got.streams[0].chroma, std::string{"4:2:2"});
+    SAME(got.streams[1].profile, std::string{"High@L4.1"});
+    SAME(got.streams[1].chroma, std::string{"4:2:2"});
+    SAME(got.streams[2].profile, std::string{"Constrained Baseline@L3"});
+    SAME(got.streams[2].chroma, std::string{"4:2:0"});
+    SAME(got.streams[3].profile, std::string{"Main@L4@Main"});
+    SAME(got.streams[3].chroma, std::string{"4:2:0"});
+}
+
+// The statistics mkvmerge writes into the Tags, found where the SeekHead says: the bitrate, the
+// frames and the bytes of the track whose UID the Targets name. Values that are no numbers, a
+// bitrate of nothing or over 32 bits, a UID of no track and a Tag without Targets are passed; a
+// SeekHead that points past the file or at something else gives nothing, and the file is whole.
+TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
+    const std::string info = element("1549a966", element("2ad7b1", "0f4240"));
+    const std::string tracks = tracks_of(track_of(1, 1, "V_MPEGH/ISO/HEVC", element("73c5", "1234")) + track_of(2, 2, "A_AC3", element("73c5", "5678")) +
+                                         track_of(3, 17, "S_TEXT/UTF8"));
+    const std::string tags =
+        element("1254c367", tag_of(0x1234, {{"BPS", "47300000"}, {"NUMBER_OF_FRAMES", "223000"}, {"NUMBER_OF_BYTES", "55000000000"}, {"DURATION", "02:35:00"}}) +
+                                tag_of(0x5678, {{"BPS", "4612x"}, {"NUMBER_OF_FRAMES", "-1"}, {"NUMBER_OF_BYTES", ""}}) + tag_of(0x9999, {{"BPS", "1"}}) +
+                                tag_of(0, {{"BPS", "2"}}));
+    const std::size_t at = (seek_head_of("1254c367", 0).size() + info.size() + tracks.size()) / 2;
+    const meta::Description got = described(mkv_of(seek_head_of("1254c367", at) + info + tracks + tags));
+
+    OUGHT(got.streams.size() == 3);
+
+    if (got.streams.size() == 3) {
+        OUGHT(got.streams[0].bitrate == 47300000u);
+        OUGHT(got.streams[0].frames == 223000u);
+        OUGHT(got.streams[0].bytes == 55000000000u);
+        OUGHT(!got.streams[1].bitrate && !got.streams[1].frames && !got.streams[1].bytes);
+        OUGHT(!got.streams[2].bitrate);
+    }
+
+    OUGHT(!got.damaged);
+
+    const std::string odd = element("1254c367", tag_of(0x1234, {{"BPS", "0"}}) + tag_of(0x5678, {{"BPS", "4294967296"}}));
+    const meta::Description nothing = described(mkv_of(seek_head_of("1254c367", at) + info + tracks + odd));
+
+    OUGHT(nothing.streams.size() == 3 && !nothing.streams[0].bitrate && !nothing.streams[1].bitrate);
+
+    for (const std::uint64_t wrong : {std::uint64_t{0xFFFF}, at - tracks.size() / 2}) {
+        const meta::Description away = described(mkv_of(seek_head_of("1254c367", wrong) + info + tracks + tags));
+
+        OUGHT(away.streams.size() == 3 && !away.streams[0].bitrate);
+        OUGHT(!away.damaged);
+    }
+
+    const meta::Description other = described(mkv_of(seek_head_of("1549a966", at) + info + tracks + tags));
+
+    OUGHT(other.streams.size() == 3 && !other.streams[0].bitrate);
+}
+
+// The streams of an MP4 file, one per track, each numbered and on by default (tkhd), with the
+// count and the bytes of its samples (stsz): the picture with its size from the sample entry, the
+// depth, profile and chroma from hvcC, the colours from colr (HLG), the frame rate from stts and
+// the bitrate from btrt; the sound with its properties, the language from mdhd and the bitrate
+// from esds; the timed text, with the bitrate of its bytes. An esds of MPEG-1 audio makes the
+// sound MP3. The container is MPEG-4 of the brand isom.
 TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the languages") {
     using Kind = meta::Stream::Kind;
 
@@ -1874,19 +2200,385 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     picture.depth = 10;
     picture.transfer = meta::Transfer::hlg;
     picture.bitrate = 1840;
+    picture.number = 1;
+    picture.by_default = true;
+    picture.profile = "Main 10@L1@Main";
+    picture.chroma = "4:2:0";
+    picture.frame_rate = meta::Ratio{10, 1};
+    picture.constant_rate = true;
+    picture.aspect = meta::Ratio{1, 1};
+    picture.colour = meta::Colour{.primaries = 9, .transfer = 18, .matrix = 9, .full_range = false};
+    picture.frames = 1;
+    picture.bytes = 23;
 
     meta::Stream sound = stream(Kind::audio, "aac", "pol");
     sound.channels = 1;
     sound.rate = 8000;
     sound.bitrate = 23789;
+    sound.number = 2;
+    sound.by_default = true;
+    sound.frames = 2;
+    sound.bytes = 678;
+
+    meta::Stream words = stream(Kind::subtitle, "mov_text", "eng");
+    words.number = 3;
+    words.by_default = true;
+    words.frames = 2;
+    words.bytes = 5;
+    words.bitrate = 400;
 
     SAME(got.type, std::string{"video/mp4"});
-    OUGHT(got.streams == (std::vector<meta::Stream>{picture, sound, stream(Kind::subtitle, "mov_text", "eng")}));
+    OUGHT(got.streams == (std::vector<meta::Stream>{picture, sound, words}));
+    OUGHT(got.container == (meta::Container{.format = "MPEG-4", .version = "isom"}));
     OUGHT(!got.damaged);
 
     const meta::Description layer = described(patched(mp4_rich, "048080801740", "04808080176b"));
 
     OUGHT(layer.streams.size() == 3 && layer.streams[1].codec == "mp3");
+}
+
+namespace {
+
+// An MP4 atom in hexadecimal: its size, its type and `body`.
+[[nodiscard]] std::string box_of(std::string_view type, std::string_view body) { return be_hex(8 + body.size() / 2, 4) + text_hex(type) + std::string{body}; }
+
+// An MP4 file assembled by hand, in hexadecimal: ftyp with `brand` and a moov holding `inside`.
+[[nodiscard]] std::string mp4_of(std::string_view brand, std::string_view inside) {
+    return box_of("ftyp", text_hex(brand) + "00000200" + text_hex(brand)) + box_of("moov", inside);
+}
+
+// A trak in hexadecimal: tkhd (version 0, or 1 with `long_form`) with `flags` and `number`, mdhd
+// with `scale` and `duration`, hdlr with `handler`, and in stbl the sample entry `entry` in stsd,
+// followed by `tables`.
+[[nodiscard]] std::string trak_of(unsigned number, unsigned flags, std::string_view handler, unsigned scale, unsigned duration, std::string_view entry,
+                                  std::string_view tables, bool long_form = false) {
+    const std::string times = long_form ? std::string(32, '0') : std::string(16, '0');
+    const std::string header = box_of("tkhd", (long_form ? "01" : "00") + be_hex(flags, 3) + times + be_hex(number, 4) + std::string(120, '0'));
+    const std::string clock = box_of("mdhd", "00000000" + std::string(16, '0') + be_hex(scale, 4) + be_hex(duration, 4) + "55c40000");
+    const std::string named = box_of("hdlr", "0000000000000000" + text_hex(handler) + std::string(26, '0'));
+    const std::string table = box_of("stbl", box_of("stsd", "0000000000000001" + std::string{entry}) + std::string{tables});
+
+    return box_of("trak", header + box_of("mdia", clock + named + box_of("minf", table)));
+}
+
+// A visual sample entry in hexadecimal: its type, its size in pixels and the boxes in `inner`.
+[[nodiscard]] std::string visual_of(std::string_view type, unsigned width, unsigned height, std::string_view inner = {}) {
+    return box_of(type, "000000000000000100000000000000000000000000000000" + be_hex(width, 2) + be_hex(height, 2) + std::string(100, '0') + std::string{inner});
+}
+
+// stts in hexadecimal: runs of `count` samples of `delta` units each.
+[[nodiscard]] std::string stts_of(const std::vector<std::pair<unsigned, unsigned>>& runs) {
+    std::string made = "00000000" + be_hex(runs.size(), 4);
+
+    for (const auto& [count, delta] : runs) made += be_hex(count, 4) + be_hex(delta, 4);
+
+    return box_of("stts", made);
+}
+
+// stsz in hexadecimal: one `size` for `count` samples, or with size zero the table `sizes`.
+[[nodiscard]] std::string stsz_of(unsigned size, unsigned count, const std::vector<unsigned>& sizes = {}) {
+    std::string made = "00000000" + be_hex(size, 4) + be_hex(count, 4);
+
+    for (const unsigned one : sizes) made += be_hex(one, 4);
+
+    return box_of("stsz", made);
+}
+
+}
+
+// The container of an MP4 file: its version is the major brand (without the padding of
+// QuickTime's "qt  "), its date the creation of mvhd in seconds since 1904 (in 64 bits in
+// version 1; zero says nothing), its application the "©too" field.
+TRIAL("Meta: MP4 container — the brand, the date of mvhd and the application of ©too") {
+    using namespace std::chrono;
+
+    const std::string tool = box_of("\xa9too", box_of("data", "0000000100000000" + text_hex("Lavf60.3.100")));
+    const std::string user = box_of("udta", box_of("meta", "00000000" + box_of("hdlr", std::string(50, '0')) + box_of("ilst", tool)));
+    const std::string movie = box_of("mvhd", "00000000de043e6300000000000003e800001388" + std::string(160, '0'));
+    const meta::Description got = described(mp4_of("isom", movie + user));
+
+    const meta::Container written{.format = "MPEG-4", .version = "isom", .application = "Lavf60.3.100",
+                                  .made = sys_days{year{2022} / 1 / 12} + hours{8} + minutes{14} + seconds{27}};
+
+    OUGHT(got.container == written);
+    OUGHT(got.properties.duration == milliseconds{5000});
+    OUGHT(!got.damaged);
+
+    const std::string wide = box_of("mvhd", "0100000000000000de043e630000000000000000000003e80000000000001388" + std::string(160, '0'));
+    const meta::Description quick = described(mp4_of("qt  ", wide));
+
+    OUGHT(quick.container == (meta::Container{.format = "MPEG-4", .version = "qt", .made = written.made}));
+
+    const meta::Description plain = described(mp4_of("mp42", box_of("mvhd", "00000000" + std::string(16, '0') + "000003e800001388" + std::string(160, '0'))));
+
+    OUGHT(plain.container == (meta::Container{.format = "MPEG-4", .version = "mp42"}));
+}
+
+// The tracks of an MP4 file: the number and whether it is on by default from tkhd (of version 0 or
+// 1), the frame rate of a picture from stts (one run: the time scale over its duration, constant;
+// more: the samples over the duration, varying), and the count and the bytes of the samples from
+// stsz (of one size or of a table), whose bytes over the duration give a bitrate. A table longer
+// than its atom says nothing.
+TRIAL("Meta: MP4 tracks — tkhd, stts and stsz") {
+    using Kind = meta::Stream::Kind;
+
+    const std::string first = trak_of(7, 0, "vide", 24000, 3003, visual_of("avc1", 64, 48), stts_of({{3, 1001}}) + stsz_of(0, 3, {100, 200, 300}));
+    const std::string second = trak_of(9, 3, "vide", 1000, 200, visual_of("hvc1", 64, 48), stts_of({{4, 40}, {1, 40}}) + stsz_of(10, 5), true);
+    const std::string third = trak_of(2, 1, "soun", 1000, 100, box_of("mp4a", std::string(56, '0')), stsz_of(0, 1000, {1, 2}));
+    const meta::Description got = described(mp4_of("isom", first + second + third));
+
+    meta::Stream picture = stream(Kind::video, "h264", "und");
+    picture.number = 7;
+    picture.by_default = false;
+    picture.width = 64;
+    picture.height = 48;
+    picture.aspect = meta::Ratio{4, 3};
+    picture.frame_rate = meta::Ratio{24000, 1001};
+    picture.constant_rate = true;
+    picture.frames = 3;
+    picture.bytes = 600;
+    picture.bitrate = 38400;
+
+    meta::Stream varying = stream(Kind::video, "hevc", "und");
+    varying.number = 9;
+    varying.by_default = true;
+    varying.width = 64;
+    varying.height = 48;
+    varying.aspect = meta::Ratio{4, 3};
+    varying.frame_rate = meta::Ratio{25, 1};
+    varying.constant_rate = false;
+    varying.frames = 5;
+    varying.bytes = 50;
+    varying.bitrate = 2000;
+
+    OUGHT(got.streams.size() == 3);
+
+    if (got.streams.size() == 3) {
+        OUGHT(got.streams[0] == picture);
+        OUGHT(got.streams[1] == varying);
+        OUGHT(got.streams[2].number == 2u && !got.streams[2].frames && !got.streams[2].bytes);
+    }
+
+    OUGHT(!got.damaged);
+}
+
+// The table of stsz is summed up to two million entries; past them the samples are counted only.
+TRIAL("Meta: MP4 tracks — an stsz table of two million entries is summed, a longer one not") {
+    for (const unsigned many : {2'000'000u, 2'000'001u}) {
+        const std::string table = box_of("stsz", "0000000000000000" + be_hex(many, 4) + std::string(std::size_t{many} * 8, '0'));
+        const meta::Description got = described(mp4_of("isom", trak_of(1, 1, "vide", 1000, 1000, visual_of("avc1", 16, 16), table)));
+
+        OUGHT(got.streams.size() == 1);
+
+        if (got.streams.size() != 1) continue;
+
+        OUGHT(got.streams[0].frames == many);
+        OUGHT(many == 2'000'000u ? got.streams[0].bytes == 0u : !got.streams[0].bytes);
+    }
+}
+
+// The colours of a picture in MP4: colr nclx (codes and range) or nclc (codes only; a code over a
+// byte is none, the transfer too; other kinds are passed), mdcv (primaries green, blue, red in
+// fifty-thousandths, luminance in ten-thousandths of a candela) and clli; the display aspect from
+// pasp; the profile, level and chroma subsampling from hvcC, avcC and av1C. A truncated mdcv is
+// none.
+TRIAL("Meta: MP4 colours — colr, mdcv, clli, pasp and the decoder configurations") {
+    const std::string hevc = "0121" + std::string(20, '0') + "7b" + "000000" + "fe" + std::string(12, '0');
+    const std::string display = be_hex(8500, 2) + be_hex(39850, 2) + be_hex(6550, 2) + be_hex(2300, 2) + be_hex(35400, 2) + be_hex(14600, 2) +
+                                be_hex(15635, 2) + be_hex(16450, 2) + be_hex(10000000, 4) + be_hex(1, 4);
+    const std::string hdr = box_of("hvcC", hevc) + box_of("colr", text_hex("nclx") + "000900100009" + "80") + box_of("mdcv", display) +
+                            box_of("clli", be_hex(1003, 2) + be_hex(241, 2)) + box_of("pasp", be_hex(4, 4) + be_hex(3, 4));
+    const std::string sdr = box_of("avcC", "01640029ffe1000467640029010002" "68ee" "fef8f800") + box_of("colr", text_hex("prof") + "0000") +
+                            box_of("colr", text_hex("nclc") + "000101000001") + box_of("mdcv", display.substr(0, 20));
+    const std::string open = box_of("av1C", "81080c00") + box_of("colr", text_hex("nclx") + "000100010001" + "00");
+    const meta::Description got = described(mp4_of("isom", trak_of(1, 1, "vide", 1000, 1000, visual_of("hvc1", 1440, 1080, hdr), {}) +
+                                                              trak_of(2, 1, "vide", 1000, 1000, visual_of("avc1", 1920, 1080, sdr), {}) +
+                                                              trak_of(3, 1, "vide", 1000, 1000, visual_of("av01", 1920, 1080, open), {})));
+
+    OUGHT(got.streams.size() == 3);
+
+    if (got.streams.size() != 3) return;
+
+    const meta::Stream& pq = got.streams[0];
+    const meta::Mastering mastering{.primaries = {{{35400 * 0.00002, 14600 * 0.00002}, {8500 * 0.00002, 39850 * 0.00002}, {6550 * 0.00002, 2300 * 0.00002}}},
+                                    .white = {15635 * 0.00002, 16450 * 0.00002},
+                                    .darkest = 1 * 0.0001,
+                                    .brightest = 10000000 * 0.0001};
+
+    SAME(pq.profile, std::string{"Main@L4.1@High"});
+    SAME(pq.chroma, std::string{"4:2:2"});
+    OUGHT(pq.transfer == meta::Transfer::pq);
+    OUGHT(pq.aspect == (meta::Ratio{16, 9}));
+    OUGHT(pq.colour == (meta::Colour{.primaries = 9,
+                                     .transfer = 16,
+                                     .matrix = 9,
+                                     .full_range = true,
+                                     .brightest_content = 1003,
+                                     .brightest_frame = 241,
+                                     .mastering = mastering}));
+
+    const meta::Stream& sdr_seen = got.streams[1];
+
+    SAME(sdr_seen.profile, std::string{"High@L4.1"});
+    SAME(sdr_seen.chroma, std::string{"4:2:2"});
+    OUGHT(sdr_seen.aspect == (meta::Ratio{16, 9}));
+    OUGHT(sdr_seen.colour == (meta::Colour{.primaries = 1, .matrix = 1}));
+
+    SAME(got.streams[2].profile, std::string{"Main@L4@Main"});
+    SAME(got.streams[2].chroma, std::string{"4:2:0"});
+    OUGHT(got.streams[2].colour == (meta::Colour{.primaries = 1, .transfer = 1, .matrix = 1, .full_range = false}));
+    OUGHT(got.streams[2].depth == 8);
+}
+
+namespace {
+
+// A transport stream packet in hexadecimal: the PID, whether a unit starts, the payload padded
+// with 0xFF to 184 bytes; in BDAV (`bdav`) four bytes of arrival time before it.
+[[nodiscard]] std::string ts_packet(unsigned pid, bool starts, std::string_view payload, bool bdav = false) {
+    std::string made = (bdav ? "00000000" : "") + std::string{"47"} + be_hex((starts ? 0x4000u : 0u) | pid, 2) + "10" + std::string{payload};
+
+    made.resize((bdav ? 192 : 188) * 2, 'f');
+
+    return made;
+}
+
+// A packet of adaptation only, with the program clock `base` (in ticks of 90 kHz) for `pid`.
+[[nodiscard]] std::string pcr_packet(unsigned pid, std::uint64_t base, bool bdav = false) {
+    const std::string clock = be_hex(base >> 1, 4) + be_hex((base & 1) << 7 | 0x7E, 1) + "00";
+    std::string made = (bdav ? "00000000" : "") + std::string{"47"} + be_hex(pid, 2) + "20" + "b7" + "10" + clock;
+
+    made.resize((bdav ? 192 : 188) * 2, 'f');
+
+    return made;
+}
+
+// A PSI section in hexadecimal: the table id, the length of what follows and `body`, then four
+// bytes standing for the CRC.
+[[nodiscard]] std::string section_of(unsigned table, std::string_view body) {
+    return be_hex(table, 1) + be_hex(0xB000u | (body.size() / 2 + 4), 2) + std::string{body} + "00000000";
+}
+
+// A PAT naming the network table at PID 0x10 and one program whose PMT is at `pmt`.
+[[nodiscard]] std::string pat_of(unsigned pmt) { return section_of(0x00, "0001c10000" "0000e010" "0001" + be_hex(0xE000u | pmt, 2)); }
+
+// A PMT with the program clock at `pcr` and the streams (type, PID, descriptors in hexadecimal).
+[[nodiscard]] std::string pmt_of(unsigned pcr, const std::vector<std::tuple<unsigned, unsigned, std::string>>& streams) {
+    std::string body = "0001c10000" + be_hex(0xE000u | pcr, 2) + "f000";
+
+    for (const auto& [type, pid, described] : streams) body += be_hex(type, 1) + be_hex(0xE000u | pid, 2) + be_hex(0xF000u | described.size() / 2, 2) + described;
+
+    return section_of(0x02, body);
+}
+
+// A stream of the trials, numbered by its PID.
+[[nodiscard]] meta::Stream ts_stream(meta::Stream::Kind kind, std::string codec, std::string language, std::uint32_t pid) {
+    meta::Stream made = stream(kind, std::move(codec), std::move(language));
+
+    made.number = pid;
+
+    return made;
+}
+
+}
+
+// A transport stream of 188-byte packets: the PAT names the network table (passed) and the program,
+// whose PMT lists the streams by type, with the language of an ISO 639 descriptor (in lower case)
+// or of a DVB subtitling descriptor, and private data by its descriptors (AC-3, DVB subtitles; an
+// unknown one is no stream, nor are metadata and a type of Blu-ray's own outside BDAV); the tables
+// repeat, as they do every tenth of a second, and count once. The duration runs from the first
+// program clock of the PCR's PID to the last.
+TRIAL("Meta: MPEG-TS — the program's streams, their languages and the duration from the PCR") {
+    using Kind = meta::Stream::Kind;
+
+    const std::string pmt = pmt_of(0x101, {{0x1B, 0x101, ""},
+                                           {0x0F, 0x102, "0a04706f6c00"},
+                                           {0x06, 0x103, "6a0100" "0a04454e4700"},
+                                           {0x06, 0x104, "5908706f6c1000010001"},
+                                           {0x06, 0x105, "05044b4c5641"},
+                                           {0x15, 0x106, ""},
+                                           {0x86, 0x107, ""},
+                                           {0x02, 0x108, "0a04313233"}});
+    const std::string file = ts_packet(0, true, "00" + pat_of(0x100)) + ts_packet(0x100, true, "00" + pmt) + pcr_packet(0x102, 1) +
+                             pcr_packet(0x101, 900000) + ts_packet(0x1FFF, false, "") + pcr_packet(0x101, 950000) + ts_packet(0, true, "00" + pat_of(0x100)) +
+                             ts_packet(0x100, true, "00" + pmt) + pcr_packet(0x101, 900000 + 495000);
+    const meta::Description got = described(file);
+
+    SAME(got.type, std::string{"video/mp2t"});
+    OUGHT(got.container == (meta::Container{.format = "MPEG-TS"}));
+    OUGHT(got.streams == (std::vector<meta::Stream>{ts_stream(Kind::video, "h264", "", 0x101), ts_stream(Kind::audio, "aac", "pol", 0x102),
+                                                    ts_stream(Kind::audio, "ac3", "eng", 0x103), ts_stream(Kind::subtitle, "dvb", "pol", 0x104),
+                                                    ts_stream(Kind::video, "mpeg2", "", 0x108)}));
+    OUGHT(got.properties.duration == std::chrono::milliseconds{5500});
+    OUGHT(got.properties.bitrate == file.size() / 2 * 8 * 1000 / 5500);
+    OUGHT(!got.damaged);
+
+    const meta::Description clockless = described(ts_packet(0, true, "00" + pat_of(0x100)) + ts_packet(0x100, true, "00" + pmt_of(0x1FFF, {{0x1B, 0x101, ""}})) +
+                                                  pcr_packet(0x101, 900000));
+
+    OUGHT(clockless.streams.size() == 1 && !clockless.properties.duration && !clockless.damaged);
+
+    const meta::Description once = described(ts_packet(0, true, "00" + pat_of(0x100)) + ts_packet(0x100, true, "00" + pmt) + pcr_packet(0x101, 900000));
+
+    OUGHT(!once.properties.duration);
+}
+
+// BDAV (Blu-ray's m2ts): 192-byte packets, the types Blu-ray gives its own meaning (HEVC,
+// TrueHD, DTS-HD, PGS, E-AC-3 of the secondary sound; the menus are no stream), a PMT longer than
+// one packet, put together from two, and a pointer field before the PAT. The program clock may
+// start again at 2^33 between the first and the last.
+TRIAL("Meta: MPEG-TS — BDAV, a PMT over two packets and the clock starting again") {
+    using Kind = meta::Stream::Kind;
+
+    const std::string padding = "05" + be_hex(40, 1) + std::string(80, 'a');
+    const std::string pmt = pmt_of(0x1011, {{0x24, 0x1011, padding},
+                                            {0x83, 0x1100, "0a04656e6700" + padding},
+                                            {0x86, 0x1101, "0a04706f6c00" + padding},
+                                            {0x90, 0x1200, "0a04706f6c00" + padding},
+                                            {0x91, 0x1400, ""},
+                                            {0xA1, 0x1A00, ""}});
+    const std::size_t first = 184 * 2 - 2;
+
+    OUGHT(pmt.size() > first);
+
+    const std::string file = ts_packet(0, true, "02ffff" + pat_of(0x100), true) + ts_packet(0x100, true, "00" + pmt.substr(0, first), true) +
+                             ts_packet(0x100, false, pmt.substr(first), true) + pcr_packet(0x1011, (std::uint64_t{1} << 33) - 90000, true) +
+                             pcr_packet(0x1011, 180000, true);
+    const meta::Description got = described(file);
+
+    OUGHT(got.container == (meta::Container{.format = "BDAV"}));
+    OUGHT(got.streams == (std::vector<meta::Stream>{ts_stream(Kind::video, "hevc", "", 0x1011), ts_stream(Kind::audio, "truehd", "eng", 0x1100),
+                                                    ts_stream(Kind::audio, "dts", "pol", 0x1101), ts_stream(Kind::subtitle, "pgs", "pol", 0x1200),
+                                                    ts_stream(Kind::audio, "eac3", "", 0x1A00)}));
+    OUGHT(got.properties.duration == std::chrono::milliseconds{3000});
+    OUGHT(!got.damaged);
+}
+
+// Only the first four megabytes are read for the tables and the first clock, and the last four
+// for the last clock: a clock in between counts for nothing (without one in the last four, no
+// duration), and tables after the first four megabytes are not found, which marks the file
+// damaged. Without three sync bytes in a row a file is no transport stream.
+TRIAL("Meta: MPEG-TS — the first and the last four megabytes") {
+    const std::string tables = ts_packet(0, true, "00" + pat_of(0x100)) + ts_packet(0x100, true, "00" + pmt_of(0x101, {{0x1B, 0x101, ""}}));
+    std::string filler;
+
+    for (std::size_t one = 0; one < 30000; ++one) filler += ts_packet(0x1FFF, false, "");
+
+    const meta::Description got = described(tables + pcr_packet(0x101, 0) + filler + pcr_packet(0x101, 90000 * 100) + filler + pcr_packet(0x101, 90000 * 10));
+
+    OUGHT(got.streams.size() == 1);
+    OUGHT(got.properties.duration == std::chrono::milliseconds{10000});
+
+    const meta::Description far = described(tables + pcr_packet(0x101, 0) + filler + pcr_packet(0x101, 90000 * 100) + filler);
+
+    OUGHT(far.streams.size() == 1 && !far.properties.duration);
+
+    const meta::Description late = described(filler + tables + pcr_packet(0x101, 0));
+
+    OUGHT(late.damaged && late.streams.empty());
+
+    const meta::Description broken = described(tables + std::string(300, '0') + tables);
+
+    OUGHT(broken.type != "video/mp2t");
 }
 
 // The streams of an AVI file, one per stream list: the picture's size and codec from

@@ -182,6 +182,12 @@ struct Box {
 
 [[nodiscard]] Transfer transfer_of(std::uint64_t code);
 
+void profiled(std::string_view codec, std::span<const std::byte> data, Stream& made);
+
+[[nodiscard]] std::optional<Ratio> reduced(std::uint64_t numerator, std::uint64_t denominator);
+
+[[nodiscard]] std::optional<Ratio> frame_rate_of(double per_second);
+
 [[nodiscard]] std::string vfw_codec(std::string fourcc);
 
 [[nodiscard]] std::string acm_codec(std::uint16_t tag);
@@ -215,6 +221,10 @@ struct Box {
 [[nodiscard]] Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out);
 
 [[nodiscard]] Task<void> avi(Reader& from, std::uint64_t size, Gathered& out);
+
+[[nodiscard]] bool transported(std::span<const std::byte> head, std::size_t step);
+
+[[nodiscard]] Task<void> mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& out);
 
 [[nodiscard]] Task<bool> pdf_at(Reader& from, std::uint64_t size);
 
