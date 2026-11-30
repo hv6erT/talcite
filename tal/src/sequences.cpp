@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,11 @@
 // level, and from the VUI the shape of a pixel (hence the display aspect), the colours with their
 // transfer and the frame rate of the timing information. What the stream does not say stays as it
 // was.
+//
+// The first frame of a picture may carry the text its encoder writes into an SEI message of
+// unregistered user data (x264, x265): the encoder and its settings, written as MediaInfo writes
+// them. And the record of Dolby Vision's configuration (dvcC, dvvC, dvwC), which Matroska and MP4
+// carry beside the stream, is read here too.
 namespace tal::meta::tagging {
 
 namespace {
@@ -44,6 +50,9 @@ constexpr std::array<std::pair<unsigned, unsigned>, 16> pixel_shapes{{{1, 1},
 
 // The frame rates of MPEG-2 by frame_rate_code, from 1.
 constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 8> mpeg_rates{{{24000, 1001}, {24, 1}, {25, 1}, {30000, 1001}, {30, 1}, {50, 1}, {60000, 1001}, {60, 1}}};
+
+// The most characters of an encoder's settings kept.
+constexpr std::size_t most_settings = 4096;
 
 // The largest picture side believed: 65535 pixels.
 constexpr std::uint64_t widest = 0xFFFF;
@@ -485,6 +494,166 @@ void mpeg_sequence(const std::vector<std::span<const std::byte>>& units, Stream&
     else if (shape == 4) made.aspect = Ratio{221, 100};
 }
 
+// The units of a frame: NAL units after start codes (Annex B) when `length_size` is zero, else
+// each after its length in `length_size` bytes (as MP4 and Matroska store them).
+[[nodiscard]] std::vector<std::span<const std::byte>> nals_of(std::span<const std::byte> frame, unsigned length_size) {
+    if (length_size == 0) return units_of(frame);
+
+    std::vector<std::span<const std::byte>> made;
+
+    for (std::size_t at = 0; at + length_size <= frame.size();) {
+        std::size_t length = 0;
+
+        for (unsigned one = 0; one < length_size; ++one) length = length << 8 | std::to_integer<std::size_t>(frame[at + one]);
+
+        at += length_size;
+
+        if (length == 0 || length > frame.size() - at) break;
+
+        made.push_back(frame.subspan(at, length));
+        at += length;
+    }
+
+    return made;
+}
+
+// The encoder and its settings from the text of an SEI message: x264's "x264 - core 164 r3095
+// baf4209 - … - options: cabac=1 ref=3 …" and x265's "x265 (build 199) - 3.5+1-f0c1022b6:[…] - …
+// - options: …" as "x264 core 164 r3095 baf4209" or "x265 3.5+1-f0c1022b6:[…]", the options
+// joined by " / ". Other texts say nothing.
+void encoder_text(std::string_view text, Stream& made) {
+    const std::size_t first = text.find(" - ");
+
+    if (first == std::string_view::npos) return;
+
+    const std::string_view name = text.substr(0, first);
+    const std::size_t second = text.find(" - ", first + 3);
+    const std::string_view version = text.substr(first + 3, second == std::string_view::npos ? std::string_view::npos : second - first - 3);
+
+    if (name == "x264") made.encoder = "x264 " + std::string{version};
+    else if (name.starts_with("x265 (build ")) made.encoder = "x265 " + std::string{version};
+    else return;
+
+    const std::size_t options = text.find("options: ");
+
+    if (options == std::string_view::npos) return;
+
+    std::string settings;
+
+    for (std::size_t at = options + 9; at < text.size() && settings.size() < most_settings;) {
+        const std::size_t space = std::min(text.find(' ', at), text.size());
+
+        if (space > at) settings += (settings.empty() ? "" : " / ") + std::string{text.substr(at, space - at)};
+
+        at = space + 1;
+    }
+
+    made.settings = std::move(settings);
+}
+
+// The SEI messages of one NAL unit's payload (without emulation prevention): the first of
+// unregistered user data (type 5) whose text names an encoder.
+void sei_read(std::span<const std::byte> payload, Stream& made) {
+    std::size_t at = 0;
+
+    while (at < payload.size() && made.encoder.empty()) {
+        std::size_t type = 0;
+        std::size_t size = 0;
+
+        for (; at < payload.size() && payload[at] == std::byte{0xFF}; ++at) type += 255;
+
+        if (at >= payload.size()) return;
+
+        type += std::to_integer<std::size_t>(payload[at++]);
+
+        for (; at < payload.size() && payload[at] == std::byte{0xFF}; ++at) size += 255;
+
+        if (at >= payload.size()) return;
+
+        size += std::to_integer<std::size_t>(payload[at++]);
+
+        if (size > payload.size() - at) return;
+
+        if (type == 5 && size > 16) {
+            const std::span<const std::byte> text = payload.subspan(at + 16, size - 16);
+            std::string said;
+
+            for (const std::byte one : text) {
+                const auto letter = static_cast<char>(std::to_integer<unsigned>(one));
+
+                if (letter == '\0') break;
+
+                said += letter;
+            }
+
+            encoder_text(said, made);
+        }
+
+        at += size;
+    }
+}
+
+}
+
+// The encoder and its settings from the SEI messages of the first frame of a picture (H.264's NAL
+// units of type 6, HEVC's of type 39), the NAL units after start codes or after lengths of
+// `length_size` bytes.
+void encoded(std::span<const std::byte> frame, unsigned length_size, Stream& made) {
+    for (const std::span<const std::byte> one : nals_of(frame, length_size)) {
+        if (!made.encoder.empty()) return;
+
+        if (made.codec == "h264" && !one.empty() && (std::to_integer<unsigned>(one[0]) & 0x1Fu) == 6) sei_read(unescaped(one.subspan(1)), made);
+        else if (made.codec == "hevc" && one.size() > 2 && (std::to_integer<unsigned>(one[0]) >> 1 & 0x3Fu) == 39) sei_read(unescaped(one.subspan(2)), made);
+    }
+}
+
+// The encoder and its settings from the SEI messages HEVC's decoder configuration (hvcC) keeps
+// among its parameter sets, where ffmpeg and mkvmerge put x265's: the arrays after its 22 bytes,
+// each NAL unit after its length in two bytes.
+void configured_encoder(std::span<const std::byte> record, Stream& made) {
+    if (record.size() < 23 || made.codec != "hevc") return;
+
+    std::size_t at = 23;
+
+    for (unsigned array = 0; array < std::to_integer<unsigned>(record[22]) && at + 3 <= record.size(); ++array) {
+        const unsigned type = std::to_integer<unsigned>(record[at]) & 0x3Fu;
+        const std::size_t count = std::to_integer<std::size_t>(record[at + 1]) << 8 | std::to_integer<std::size_t>(record[at + 2]);
+
+        at += 3;
+
+        for (std::size_t one = 0; one < count && at + 2 <= record.size(); ++one) {
+            const std::size_t length = std::to_integer<std::size_t>(record[at]) << 8 | std::to_integer<std::size_t>(record[at + 1]);
+
+            at += 2;
+
+            if (length > record.size() - at) return;
+
+            if (type == 39 && length > 2 && made.encoder.empty()) sei_read(unescaped(record.subspan(at + 2, length - 2)), made);
+
+            at += length;
+        }
+    }
+}
+
+// The record of Dolby Vision's configuration: its version, the profile (7 bits) and level (6),
+// whether the RPU, the enhancement layer and the base layer are there, and the compatibility of
+// the base layer's signal (4 bits). None for a record too short.
+std::optional<DolbyVision> dolby_vision_of(std::span<const std::byte> record) {
+    if (record.size() < 5) return std::nullopt;
+
+    Bits bits{record};
+    DolbyVision made;
+
+    made.version_major = static_cast<std::uint8_t>(bits.read(8));
+    made.version_minor = static_cast<std::uint8_t>(bits.read(8));
+    made.profile = static_cast<std::uint8_t>(bits.read(7));
+    made.level = static_cast<std::uint8_t>(bits.read(6));
+    made.rpu = bits.flag();
+    made.el = bits.flag();
+    made.bl = bits.flag();
+    made.compatibility = static_cast<std::uint8_t>(bits.read(4));
+
+    return made;
 }
 
 // What the parameter sets in the byte stream `elementary` tell of a picture, by its codec: the

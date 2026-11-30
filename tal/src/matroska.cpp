@@ -30,8 +30,11 @@
 // mastering display and the light levels), a sound's channels, sample rate and depth. Both stand
 // before the first Cluster in what mkvmerge and ffmpeg write. Past it come the frames, possibly
 // gigabytes of them: only the heads of the first blocks are read, which give each track's first
-// timestamp (a sound's delay after the picture) and a sound's first frame (its layout, commercial
-// name and bitrate, `sounded`). Of the Tags, which writers put
+// timestamp (a sound's delay after the picture), a sound's first frame (its layout, commercial
+// name and bitrate, `sounded`) and a picture's (its encoder, `encoded`). A picture's Dolby Vision
+// comes from the BlockAdditionMapping of its entry. The Chapters (of the default edition) and the
+// AttachedFiles (listed, the cover art among them a picture) are read before the first Cluster or
+// where the SeekHead says they lie. Of the Tags, which writers put
 // after the Clusters, only the statistics mkvmerge writes for each track are read (its bitrate,
 // frames and bytes), where the SeekHead says the Tags lie: one more read near the end of the file.
 // An element of known size that fits in the window is loaded together with its header; a larger
@@ -111,6 +114,28 @@ constexpr std::uint32_t content_encoding = 0x6240;
 constexpr std::uint32_t content_compression = 0x5034;
 constexpr std::uint32_t content_comp_algo = 0x4254;
 constexpr std::uint32_t content_comp_settings = 0x4255;
+constexpr std::uint32_t block_addition_mapping = 0x41E4;
+constexpr std::uint32_t block_add_id_type = 0x41E7;
+constexpr std::uint32_t block_add_id_extra_data = 0x41ED;
+constexpr std::uint32_t chapters = 0x1043A770;
+constexpr std::uint32_t edition_entry = 0x45B9;
+constexpr std::uint32_t edition_flag_hidden = 0x45BD;
+constexpr std::uint32_t edition_flag_default = 0x45DB;
+constexpr std::uint32_t chapter_atom = 0xB6;
+constexpr std::uint32_t chapter_time_start = 0x91;
+constexpr std::uint32_t chapter_time_end = 0x92;
+constexpr std::uint32_t chapter_flag_hidden = 0x98;
+constexpr std::uint32_t chapter_flag_enabled = 0x4598;
+constexpr std::uint32_t chapter_display = 0x80;
+constexpr std::uint32_t chap_string = 0x85;
+constexpr std::uint32_t chap_language = 0x437C;
+constexpr std::uint32_t chap_language_bcp47 = 0x437D;
+constexpr std::uint32_t attached_files = 0x1941A469;
+constexpr std::uint32_t attached_file = 0x61A7;
+constexpr std::uint32_t file_description = 0x467E;
+constexpr std::uint32_t file_name = 0x466E;
+constexpr std::uint32_t file_media_type = 0x4660;
+constexpr std::uint32_t file_data = 0x465C;
 
 // How many bytes of a string element are read; a longer one is cut at a character's boundary.
 constexpr std::size_t most_said = 256;
@@ -124,10 +149,8 @@ constexpr double longest = 3.6e11;
 // The moment DateUTC counts from, 2001-01-01 00:00:00 UTC, in seconds of the Unix epoch.
 constexpr std::int64_t millennium = 978'307'200;
 
-// The bytes of CodecPrivate read for the profile: enough for avcC with its parameter sets.
-constexpr std::size_t most_private = 256;
-
-// The bytes of a track's first frame read for its header.
+// The bytes of a track's first frame read for its header, and of its CodecPrivate (whose
+// decoder configuration may carry the encoder's SEI among its parameter sets).
 constexpr std::size_t most_frame = 64 * 1024;
 
 // How far the first frames are looked for: the bytes of the Clusters walked, and the blocks.
@@ -136,6 +159,13 @@ constexpr std::size_t most_blocks = 4000;
 
 // The top elements passed after the Tracks while looking for the first Cluster.
 constexpr std::size_t most_passed = 256;
+
+// The chapter atoms read from all the editions, and the attachments listed.
+constexpr std::size_t most_chapters = 1000;
+constexpr std::size_t most_attachments = 256;
+
+// The types of BlockAddIDType that carry Dolby Vision's configuration: dvcC, dvvC and dvwC.
+constexpr std::array<std::uint64_t, 3> dolby_vision_types{0x64766343, 0x64767643, 0x64767743};
 
 // The header-stripping compression of ContentCompAlgo: the bytes of ContentCompSettings were
 // taken off the start of every frame.
@@ -252,12 +282,14 @@ struct Tracked {
     std::uint64_t number = 0;
     std::size_t index = 0;
     Bytes stripped;
+    unsigned length_size = 0;
     std::optional<std::int64_t> first;
 };
 
 struct Entry {
     std::uint64_t uid = 0;
     Bytes stripped;
+    unsigned length_size = 0;
 };
 
 struct Seen {
@@ -269,6 +301,10 @@ struct Seen {
     bool audio = false;
     Container container;
     std::optional<std::uint64_t> tags_at;
+    std::optional<std::uint64_t> chapters_at;
+    std::optional<std::uint64_t> attachments_at;
+    bool chaptered = false;
+    bool attached = false;
     std::vector<std::pair<std::uint64_t, std::size_t>> uids;
     std::vector<Tracked> tracked;
 };
@@ -540,6 +576,26 @@ struct Seen {
     }
 }
 
+// A BlockAdditionMapping of a track entry: Dolby Vision's configuration record when its
+// BlockAddIDType is dvcC, dvvC or dvwC.
+[[nodiscard]] Task<void> mapping_read(Walk& body, Stream& made, Gathered& out) {
+    std::uint64_t kind = 0;
+    Bytes record;
+
+    while (true) {
+        std::optional<Element> one = co_await next(body, out);
+
+        if (!one) break;
+
+        co_await one->body.need(most_said);
+
+        if (one->id == block_add_id_type) kind = unsigned_of(one->body).value_or(0);
+        else if (one->id == block_add_id_extra_data) record = one->body.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), most_said)));
+    }
+
+    if (std::find(dolby_vision_types.begin(), dolby_vision_types.end(), kind) != dolby_vision_types.end()) made.dolby_vision = dolby_vision_of(record);
+}
+
 // The ContentEncodings of a track entry: the bytes its header stripping took off every frame,
 // none for another compression or none at all.
 [[nodiscard]] Task<Bytes> stripping_read(Walk& body, Gathered& out) {
@@ -610,7 +666,10 @@ struct Seen {
         switch (one->id) {
             case track_type: kind = unsigned_of(one->body); break;
             case codec_id: made.codec = codec_named(text_of(one->body)); break;
-            case codec_private: data = one->body.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), most_private))); break;
+            case codec_private:
+                co_await one->body.need(most_frame);
+                data = one->body.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), most_frame)));
+                break;
             case track_number:
                 if (const std::optional<std::uint64_t> value = unsigned_of(one->body); value && *value > 0 && *value <= 0xFFFFFFFFu)
                     made.number = static_cast<std::uint32_t>(*value);
@@ -628,6 +687,7 @@ struct Seen {
             case video: co_await video_read(one->body, made, out); break;
             case audio: co_await audio_read(one->body, made, out); break;
             case content_encodings: entry.stripped = co_await stripping_read(one->body, out); break;
+            case block_addition_mapping: co_await mapping_read(one->body, made, out); break;
             default: break;
         }
     }
@@ -651,6 +711,11 @@ struct Seen {
     if (made.kind == Stream::Kind::video && !made.depth) made.depth = depth_in(made.codec, data);
 
     if (made.kind == Stream::Kind::video) profiled(made.codec, data, made);
+
+    if (made.kind == Stream::Kind::video) configured_encoder(data, made);
+
+    if (made.codec == "h264" && data.size() > 4) entry.length_size = (std::to_integer<unsigned>(data[4]) & 3u) + 1;
+    else if (made.codec == "hevc" && data.size() > 21) entry.length_size = (std::to_integer<unsigned>(data[21]) & 3u) + 1;
 
     if (made.kind == Stream::Kind::video && lasting && *lasting > 0) {
         made.frame_rate = frame_rate_of(1e9 / static_cast<double>(*lasting));
@@ -699,11 +764,12 @@ struct Seen {
 
         if (found.uid != 0) seen.uids.emplace_back(found.uid, before);
 
-        if (number) seen.tracked.push_back(Tracked{*number, before, std::move(found.stripped), std::nullopt});
+        if (number) seen.tracked.push_back(Tracked{*number, before, std::move(found.stripped), found.length_size, std::nullopt});
     }
 }
 
-// The SeekHead element: where the Tags lie, counted from the start of the Segment's data.
+// The SeekHead element: where the Tags, the Chapters and the AttachedFiles lie, counted from the
+// start of the Segment's data.
 [[nodiscard]] Task<void> seek_head_read(Walk& body, Seen& seen, Gathered& out) {
     while (true) {
         std::optional<Element> entry = co_await next(body, out);
@@ -726,7 +792,11 @@ struct Seen {
             else if (one->id == seek_position) position = unsigned_of(one->body);
         }
 
-        if (id == tags && position) seen.tags_at = position;
+        if (!position) continue;
+
+        if (id == tags) seen.tags_at = position;
+        else if (id == chapters) seen.chapters_at = position;
+        else if (id == attached_files) seen.attachments_at = position;
     }
 }
 
@@ -789,23 +859,201 @@ struct Seen {
     }
 }
 
-// The Tags element at `at` in the Segment `parent` (its data starting at `start`): the statistics
-// of each Tag (`statistics_read`). Nothing when the position lies outside the Segment or holds no
-// Tags.
-[[nodiscard]] Task<void> tags_read(const Walk& parent, std::uint64_t start, std::uint64_t at, Seen& seen, Gathered& out) {
-    if (at > parent.end() - start) co_return;
+// The element of `id` at `at` in the Segment `parent` (its data starting at `start`), its body not
+// loaded; none when the position lies outside the Segment or holds another element.
+[[nodiscard]] Task<std::optional<Element>> located(const Walk& parent, std::uint64_t start, std::uint64_t at, std::uint32_t id, Gathered& out) {
+    if (at > parent.end() - start) co_return std::nullopt;
 
     Walk from{parent.reader(), parent.size(), start + at, parent.end()};
-    std::optional<Element> found = co_await next(from, out);
+    std::optional<Element> found = co_await next(from, out, false);
 
-    if (!found || found->id != tags) co_return;
+    if (!found || found->id != id) co_return std::nullopt;
 
+    co_return found;
+}
+
+// The Tags element `found`: the statistics of each Tag (`statistics_read`).
+[[nodiscard]] Task<void> tags_read(Element& found, Seen& seen, Gathered& out) {
     while (true) {
-        std::optional<Element> one = co_await next(found->body, out);
+        std::optional<Element> one = co_await next(found.body, out);
 
         if (!one) break;
 
         if (one->id == tag) co_await statistics_read(one->body, seen, out);
+    }
+}
+
+struct Edition {
+    bool hidden = false;
+    bool by_default = false;
+    std::vector<Chapter> chapters;
+};
+
+// One ChapterAtom: its start and end (nanoseconds, as milliseconds), the title and language of its
+// first ChapterDisplay (a BCP 47 language in place of the older code); none for a hidden or
+// disabled chapter or one without a start. Atoms nested in it are not read.
+[[nodiscard]] Task<std::optional<Chapter>> atom_read(Walk& body, Gathered& out) {
+    Chapter made;
+    bool started = false;
+    bool shown = true;
+    bool titled = false;
+
+    while (true) {
+        std::optional<Element> one = co_await next(body, out);
+
+        if (!one) break;
+
+        if (one->id == chapter_display) {
+            std::string older;
+            std::string newer;
+            std::string title;
+
+            while (true) {
+                std::optional<Element> inner = co_await next(one->body, out);
+
+                if (!inner) break;
+
+                co_await inner->body.need(most_said);
+
+                if (inner->id == chap_string) title = text_of(inner->body);
+                else if (inner->id == chap_language) older = text_of(inner->body);
+                else if (inner->id == chap_language_bcp47) newer = text_of(inner->body);
+            }
+
+            if (!titled) {
+                made.title = std::move(title);
+                made.language = newer.empty() ? older : newer;
+                titled = true;
+            }
+
+            continue;
+        }
+
+        co_await one->body.need(8);
+
+        const std::optional<std::uint64_t> value = unsigned_of(one->body);
+
+        if (!value) continue;
+
+        if (one->id == chapter_time_start) {
+            made.start = std::chrono::milliseconds{static_cast<std::int64_t>(*value / millisecond)};
+            started = true;
+        } else if (one->id == chapter_time_end) {
+            made.end = std::chrono::milliseconds{static_cast<std::int64_t>(*value / millisecond)};
+        } else if (one->id == chapter_flag_hidden && *value != 0) {
+            shown = false;
+        } else if (one->id == chapter_flag_enabled && *value == 0) {
+            shown = false;
+        }
+    }
+
+    if (!started || !shown) co_return std::nullopt;
+
+    co_return made;
+}
+
+// The Chapters element: the chapters of its default edition (of its first shown one without a
+// default, of its first without a shown one), at most `most_chapters` atoms read in all.
+[[nodiscard]] Task<void> chapters_read(Walk& body, Gathered& out) {
+    std::vector<Edition> editions;
+    std::size_t atoms = 0;
+
+    while (atoms < most_chapters) {
+        std::optional<Element> entry = co_await next(body, out, false);
+
+        if (!entry) break;
+
+        if (entry->id != edition_entry) continue;
+
+        Edition edition;
+
+        while (atoms < most_chapters) {
+            std::optional<Element> one = co_await next(entry->body, out, false);
+
+            if (!one) break;
+
+            if (one->id == chapter_atom) {
+                ++atoms;
+
+                if (std::optional<Chapter> chapter = co_await atom_read(one->body, out)) edition.chapters.push_back(std::move(*chapter));
+
+                continue;
+            }
+
+            co_await one->body.need(8);
+
+            const std::uint64_t value = unsigned_of(one->body).value_or(0);
+
+            if (one->id == edition_flag_hidden) edition.hidden = value != 0;
+            else if (one->id == edition_flag_default) edition.by_default = value != 0;
+        }
+
+        editions.push_back(std::move(edition));
+    }
+
+    if (editions.empty()) co_return;
+
+    auto chosen = std::find_if(editions.begin(), editions.end(), [](const Edition& one) { return one.by_default && !one.hidden; });
+
+    if (chosen == editions.end()) chosen = std::find_if(editions.begin(), editions.end(), [](const Edition& one) { return !one.hidden; });
+
+    if (chosen == editions.end()) chosen = editions.begin();
+
+    for (Chapter& one : chosen->chapters) out.chapter(std::move(one));
+}
+
+// The AttachedFiles element: each file's name, type, size and description, its data not read; at
+// most `most_attachments` of them. An image named as Matroska names its cover art (cover,
+// cover_land, small_cover, small_cover_land) is a picture too, cover itself the front cover; its
+// bytes are read only when it is the picture asked for.
+[[nodiscard]] Task<void> attachments_read(Walk& body, Gathered& out) {
+    std::size_t listed = 0;
+
+    while (listed < most_attachments && !out.done()) {
+        std::optional<Element> file = co_await next(body, out, false);
+
+        if (!file) break;
+
+        if (file->id != attached_file) continue;
+
+        Attachment made;
+        std::optional<Walk> data;
+
+        while (true) {
+            std::optional<Element> one = co_await next(file->body, out, false);
+
+            if (!one) break;
+
+            if (one->id == file_data) {
+                made.size = one->body.left();
+                data = one->body;
+
+                continue;
+            }
+
+            co_await one->body.need(most_said);
+
+            if (one->id == file_name) made.name = text_of(one->body);
+            else if (one->id == file_media_type) made.type = text_of(one->body);
+            else if (one->id == file_description) made.description = text_of(one->body);
+        }
+
+        ++listed;
+
+        const std::string stem = made.name.substr(0, made.name.find('.'));
+        const bool cover = stem == "cover" || stem == "cover_land" || stem == "small_cover" || stem == "small_cover_land";
+
+        if (cover && made.type.starts_with("image/") && data) {
+            const std::uint64_t size = made.size;
+
+            if (out.pictured({stem == "cover" ? Role::front : Role::other, made.type, made.description, static_cast<std::size_t>(size)})) {
+                Bytes bytes = co_await data->take(static_cast<std::size_t>(size));
+
+                out.took(std::move(bytes));
+            }
+        }
+
+        out.attachment(std::move(made));
     }
 }
 
@@ -863,8 +1111,9 @@ struct Seen {
 
 // A block (SimpleBlock, or Block in a BlockGroup) in `body`: the number of its track, its timestamp
 // relative to its Cluster (`clocked`) and its flags. The first block of a track gives the track's
-// first timestamp, and for a sound its first frame (with the stripped header put back) to
-// `sounded`, at most `most_frame` bytes of it; the bodies of other blocks are not read.
+// first timestamp, and its first frame (with the stripped header put back, at most `most_frame`
+// bytes of it): a sound's to `sounded`, a picture's to `encoded`, its NAL units after lengths of
+// the size its CodecPrivate gives. The bodies of other blocks are not read.
 [[nodiscard]] Task<void> block_read(Walk& body, std::int64_t clocked, Seen& seen, Gathered& out) {
     co_await body.need(8 + 2 + 1);
 
@@ -882,7 +1131,7 @@ struct Seen {
 
     Stream& stream = out.into.streams[found->index];
 
-    if (stream.kind != Stream::Kind::audio) co_return;
+    if (stream.kind == Stream::Kind::subtitle) co_return;
 
     const std::uint64_t whole = body.left();
     const Bytes data = co_await body.take(static_cast<std::size_t>(std::min<std::uint64_t>(whole, most_frame)));
@@ -890,7 +1139,9 @@ struct Seen {
     Bytes restored = found->stripped;
 
     restored.insert(restored.end(), frame.begin(), frame.end());
-    sounded(restored, stream);
+
+    if (stream.kind == Stream::Kind::audio) sounded(restored, stream);
+    else encoded(restored, found->length_size, stream);
 }
 
 // Whether every picture and sound track has its first block.
@@ -973,9 +1224,22 @@ struct Seen {
 
 }
 
+// The Chapters or the AttachedFiles met among the top elements of the Segment, read once; other
+// elements are passed.
+[[nodiscard]] Task<void> aside_read(Element& one, Seen& seen, Gathered& out) {
+    if (one.id == chapters && !seen.chaptered) {
+        seen.chaptered = true;
+        co_await chapters_read(one.body, out);
+    } else if (one.id == attached_files && !seen.attached) {
+        seen.attached = true;
+        co_await attachments_read(one.body, out);
+    }
+}
+
 // Parses a Matroska or WebM file of `size` bytes: the document type and its version from the EBML
 // header, then the SeekHead, the Info and the Tracks of the first Segment, up to its first Cluster,
-// the first blocks of the tracks from there (`frames_read`), and the statistics of the Tags where
+// the Chapters and the AttachedFiles before it or where the SeekHead says they lie, the first
+// blocks of the tracks from the first Cluster (`frames_read`), and the statistics of the Tags where
 // the SeekHead says they lie. Sets the type (video with a video track or without tracks, audio
 // with sound tracks only), the duration and the container. A file without a Segment, or whose
 // header is not EBML, is marked damaged.
@@ -1043,9 +1307,10 @@ Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
                 break;
             }
 
-            if (child->id == seek_head && !seen.tags_at) co_await seek_head_read(child->body, seen, out);
+            if (child->id == seek_head) co_await seek_head_read(child->body, seen, out);
             else if (child->id == info) co_await info_read(child->body, seen, out);
             else if (child->id == tracks) co_await tracks_read(child->body, seen, out);
+            else co_await aside_read(*child, seen, out);
 
             if (seen.info && seen.tracks) break;
         }
@@ -1056,11 +1321,21 @@ Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
             if (!child) break;
 
             if (child->id == cluster) clustered = child->body;
+            else co_await aside_read(*child, seen, out);
         }
+
+        if (!seen.attached && seen.attachments_at)
+            if (std::optional<Element> found = co_await located(whole, start, *seen.attachments_at, attached_files, out)) co_await aside_read(*found, seen, out);
+
+        if (out.done()) co_return;
+
+        if (!seen.chaptered && seen.chapters_at)
+            if (std::optional<Element> found = co_await located(whole, start, *seen.chapters_at, chapters, out)) co_await aside_read(*found, seen, out);
 
         if (clustered) co_await frames_read(top->body, *clustered, seen, out);
 
-        if (seen.tags_at && !seen.uids.empty()) co_await tags_read(whole, start, *seen.tags_at, seen, out);
+        if (seen.tags_at && !seen.uids.empty())
+            if (std::optional<Element> found = co_await located(whole, start, *seen.tags_at, tags, out)) co_await tags_read(*found, seen, out);
 
         break;
     }

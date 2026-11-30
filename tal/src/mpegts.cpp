@@ -26,10 +26,10 @@
 // Only the first `scanned` bytes are read for the tables, and the first and the last `scanned`
 // bytes for the clock: the duration runs from the first PCR to the last. From the same first bytes
 // come the elementary streams, put together from the payloads of their PES packets: a picture's
-// parameter sets (`sequenced`; its frame rate, when they do not give it, from the most common
-// step between the timestamps of its PES packets), a sound's first frame (`sounded`), and from
-// the first timestamps each sound's delay after the picture. A file whose tables are not found in
-// the first bytes is marked damaged.
+// parameter sets (`sequenced`) and encoder (`encoded`; its frame rate, when they do not give it,
+// from the most common step between the timestamps of its PES packets), a sound's first frame
+// (`sounded`), and from the first timestamps each sound's delay after the picture. A file whose
+// tables are not found in the first bytes is marked damaged.
 namespace tal::meta::tagging {
 
 namespace {
@@ -377,6 +377,7 @@ void elementary(std::span<const std::byte> head, std::size_t step, std::size_t l
 
         if (stream.kind == Stream::Kind::video) {
             sequenced(got.data, stream);
+            encoded(got.data, 0, stream);
 
             if (!stream.frame_rate) stream.frame_rate = rate_of(got.stamps);
 

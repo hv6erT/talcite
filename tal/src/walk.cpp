@@ -332,6 +332,20 @@ void Gathered::stream(Stream one) {
     into.streams.push_back(std::move(one));
 }
 
+// Enters a chapter into the list, within the budget of what a description holds.
+void Gathered::chapter(Chapter one) {
+    if (!held(*spent, sizeof(Chapter) + one.title.size() + one.language.size())) return damaged();
+
+    into.chapters.push_back(std::move(one));
+}
+
+// Enters an attachment into the list, within the budget of what a description holds.
+void Gathered::attachment(Attachment one) {
+    if (!held(*spent, sizeof(Attachment) + one.name.size() + one.type.size() + one.description.size())) return damaged();
+
+    into.attachments.push_back(std::move(one));
+}
+
 // Enters a picture into the list; true when its bytes are the ones asked for, and the parser is to
 // hand them over. A picture over the limit is refused only when someone asks for its bytes; the
 // description lists it as usual, with its real size.

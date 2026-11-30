@@ -90,6 +90,19 @@ struct Colour {
     friend bool operator==(const Colour&, const Colour&) = default;
 };
 
+struct DolbyVision {
+    std::uint8_t version_major = 0;
+    std::uint8_t version_minor = 0;
+    std::uint8_t profile = 0;
+    std::uint8_t level = 0;
+    bool rpu = false;
+    bool el = false;
+    bool bl = false;
+    std::uint8_t compatibility = 0;
+
+    friend bool operator==(const DolbyVision&, const DolbyVision&) = default;
+};
+
 struct Stream {
     enum class Kind : std::uint8_t { video, audio, subtitle };
 
@@ -125,6 +138,7 @@ struct Stream {
     std::optional<std::chrono::milliseconds> delay;
     std::string encoder;
     std::string settings;
+    std::optional<DolbyVision> dolby_vision;
 
     friend bool operator==(const Stream&, const Stream&) = default;
 };
@@ -226,6 +240,24 @@ struct Edit {
     friend bool operator==(const Edit&, const Edit&) = default;
 };
 
+struct Chapter {
+    std::chrono::milliseconds start{0};
+    std::optional<std::chrono::milliseconds> end;
+    std::string title;
+    std::string language;
+
+    friend bool operator==(const Chapter&, const Chapter&) = default;
+};
+
+struct Attachment {
+    std::string name;
+    std::string type;
+    std::uint64_t size = 0;
+    std::string description;
+
+    friend bool operator==(const Attachment&, const Attachment&) = default;
+};
+
 struct Description {
     std::string type;
     Properties properties;
@@ -235,6 +267,8 @@ struct Description {
     std::optional<Document> document;
     std::optional<Photo> photo;
     std::optional<Container> container;
+    std::vector<Chapter> chapters;
+    std::vector<Attachment> attachments;
     bool damaged = false;
 
     friend bool operator==(const Description&, const Description&) = default;

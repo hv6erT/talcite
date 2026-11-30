@@ -135,6 +135,10 @@ struct Gathered {
 
     void stream(Stream one);
 
+    void chapter(Chapter one);
+
+    void attachment(Attachment one);
+
     [[nodiscard]] bool pictured(Picture one);
 
     [[nodiscard]] std::uint64_t unpackable() const;
@@ -226,6 +230,12 @@ void aac_configured(std::span<const std::byte> config, Stream& made);
 void opus_configured(unsigned channels, unsigned family, Stream& made);
 
 void sequenced(std::span<const std::byte> elementary, Stream& made);
+
+void encoded(std::span<const std::byte> frame, unsigned length_size, Stream& made);
+
+void configured_encoder(std::span<const std::byte> record, Stream& made);
+
+[[nodiscard]] std::optional<DolbyVision> dolby_vision_of(std::span<const std::byte> record);
 
 [[nodiscard]] std::optional<Ratio> reduced(std::uint64_t numerator, std::uint64_t denominator);
 
