@@ -344,7 +344,7 @@ struct Piece {
 
 [[nodiscard]] Task<std::vector<Piece>> planned(Reader& from, const Edit& edit, const std::vector<Change>& changes);
 
-[[nodiscard]] Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_t size, const Bytes& head, const Edit& edit);
+[[nodiscard]] Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_t size, const Bytes& head, const Edit& edit, const std::vector<Change>& changes);
 
 [[nodiscard]] Task<void> gathered(Reader& from, Gathered& out);
 

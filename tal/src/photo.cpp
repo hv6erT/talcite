@@ -1617,7 +1617,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
 Task<std::vector<Piece>> planned(Reader& from, const Edit& edit, const std::vector<Change>& changes) {
     const std::uint64_t size = co_await from.size();
     const Bytes head = co_await from.read(0, 12);
-    std::optional<std::vector<Piece>> sound = co_await sound_planned(from, size, head, edit);
+    std::optional<std::vector<Piece>> sound = co_await sound_planned(from, size, head, edit, changes);
 
     if (sound) co_return std::move(*sound);
 

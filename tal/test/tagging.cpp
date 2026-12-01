@@ -4268,13 +4268,13 @@ TRIAL("Meta: the whole way through a file on a disk in memory, the program's por
 namespace {
 
 // `raw` written as `name` on a disk in memory, changed by `edit` (`meta::written`), read back.
-[[nodiscard]] Bytes rewritten(const Bytes& raw, const meta::Edit& edit, const std::string& name) {
+[[nodiscard]] Bytes rewritten(const Bytes& raw, const meta::Edit& edit, const std::string& name, std::vector<meta::Change> changes = {}) {
     const Remembering memory;
     tal::Loop loop;
     const tal::Path file{"/" + name};
 
     tal::wait(loop, tal::fs::write(file, raw));
-    tal::wait(loop, meta::written(file, edit));
+    tal::wait(loop, meta::written(file, edit, std::move(changes)));
 
     return tal::wait(loop, tal::fs::read(file));
 }
@@ -4627,6 +4627,145 @@ TRIAL("Meta: a total of tracks without a number, a TXXX of another case changed 
 }
 
 // What is not written: an edit of sound into a photo or a text, ID3v2.2.
+// The fields W4b added to the vocabulary, in the keys each format gives them: composer, label,
+// catalogue number, ISRC and the four of ReplayGain; then all of them taken away by empty texts.
+TRIAL("Meta: composer, label, catalogue, ISRC and ReplayGain written into MP3, FLAC, Opus and M4A") {
+    meta::Edit edit;
+
+    edit.composer = "Chopin";
+    edit.label = "DG";
+    edit.catalog = "447 096-2";
+    edit.isrc = "PLA011234567";
+    edit.track_gain = "-7.92 dB";
+    edit.track_peak = "0.988525";
+    edit.album_gain = "-8.10 dB";
+    edit.album_peak = "1.000000";
+
+    const std::vector<std::tuple<std::string, Bytes, Scheme, std::vector<std::string>>> files{
+        {"g.mp3", lump(mp3_v24), Scheme::id3v2,
+         {"TCOM", "TPUB", "TXXX:CATALOGNUMBER", "TSRC", "TXXX:REPLAYGAIN_TRACK_GAIN", "TXXX:REPLAYGAIN_TRACK_PEAK", "TXXX:REPLAYGAIN_ALBUM_GAIN", "TXXX:REPLAYGAIN_ALBUM_PEAK"}},
+        {"h.flac", lump(flac_file), Scheme::vorbis,
+         {"COMPOSER", "LABEL", "CATALOGNUMBER", "ISRC", "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_PEAK"}},
+        {"i.opus", lump(opus_file), Scheme::vorbis,
+         {"COMPOSER", "LABEL", "CATALOGNUMBER", "ISRC", "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_PEAK"}},
+        {"j.m4a", lump(m4a_file), Scheme::itunes,
+         {"©wrt", "----:com.apple.iTunes:LABEL", "----:com.apple.iTunes:CATALOGNUMBER", "----:com.apple.iTunes:ISRC", "----:com.apple.iTunes:replaygain_track_gain",
+          "----:com.apple.iTunes:replaygain_track_peak", "----:com.apple.iTunes:replaygain_album_gain", "----:com.apple.iTunes:replaygain_album_peak"}},
+    };
+    const std::vector<std::string> values{"Chopin", "DG", "447 096-2", "PLA011234567", "-7.92 dB", "0.988525", "-8.10 dB", "1.000000"};
+
+    for (const auto& [name, raw, scheme, keys] : files) {
+        const Bytes made = rewritten(raw, edit, name);
+        const meta::Description got = described(made);
+
+        OUGHT(!got.damaged);
+
+        for (std::size_t at = 0; at < keys.size(); ++at)
+            if (!holding(got.fields, text(scheme, keys[at], values[at]))) tal::testing::fell(__FILE__, __LINE__, (name + " lacks " + keys[at]).c_str());
+
+        meta::Edit cleared;
+
+        cleared.composer = "";
+        cleared.label = "";
+        cleared.catalog = "";
+        cleared.isrc = "";
+        cleared.track_gain = "";
+        cleared.track_peak = "";
+        cleared.album_gain = "";
+        cleared.album_peak = "";
+
+        const meta::Description emptied = described(rewritten(made, cleared, name));
+
+        for (std::size_t at = 0; at < keys.size(); ++at)
+            if (holding(emptied.fields, text(scheme, keys[at], values[at]))) tal::testing::fell(__FILE__, __LINE__, (name + " keeps " + keys[at]).c_str());
+    }
+}
+
+// Fields written by the keys the reader gives them: set, set to several values, taken away; a key
+// the format cannot write by key, and a key of a scheme the file has no tag of, are refused, even
+// one that the tag of the file would take, and so is a field of no tag of sound beside one that is.
+TRIAL("Meta: fields of sound written by their keys") {
+    const meta::Edit none;
+    const meta::Description flac = described(rewritten(lump(flac_file), none, "k.flac",
+                                                       {{Scheme::vorbis, "Source", {std::string{"CD"}, std::string{"Vinyl"}}}, {Scheme::vorbis, "ARTIST", {}}}));
+
+    OUGHT(flac.fields == std::vector<meta::Field>{text(Scheme::vorbis, "TITLE", "Ćma"), text(Scheme::vorbis, "SOURCE", "CD"), text(Scheme::vorbis, "SOURCE", "Vinyl")});
+
+    const meta::Description mp3 = described(rewritten(lump(mp3_v24), none, "l.mp3",
+                                                      {{Scheme::id3v2, "TXXX:Source", {std::string{"CD"}}},
+                                                       {Scheme::id3v2, "TPE1", {std::string{"A"}, std::string{"B"}}},
+                                                       {Scheme::id3v2, "TRCK", {}}}));
+
+    OUGHT(holding(mp3.fields, text(Scheme::id3v2, "TXXX:Source", "CD")));
+    OUGHT(holding(mp3.fields, text(Scheme::id3v2, "TPE1", "A")));
+    OUGHT(holding(mp3.fields, text(Scheme::id3v2, "TPE1", "B")));
+    OUGHT(!holding(mp3.fields, text(Scheme::id3v2, "TPE1", "Pierwszy")));
+    OUGHT(std::none_of(mp3.fields.begin(), mp3.fields.end(), [](const meta::Field& one) { return one.key == "TRCK"; }));
+
+    const meta::Description older = described(rewritten(lump(mp3_v23), none, "m.mp3", {{Scheme::id3v2, "TPE1", {std::string{"A"}, std::string{"B"}}}}));
+
+    OUGHT(holding(older.fields, text(Scheme::id3v2, "TPE1", "A/B")));
+
+    const meta::Description m4a = described(rewritten(lump(m4a_file), none, "n.m4a",
+                                                      {{Scheme::itunes, "©too", {std::string{"enc"}}},
+                                                       {Scheme::itunes, "----:com.apple.iTunes:SOURCE", {std::string{"CD"}, std::string{"LP"}}},
+                                                       {Scheme::itunes, "©nam", {}}}));
+
+    OUGHT(holding(m4a.fields, text(Scheme::itunes, "©too", "enc")));
+    OUGHT(holding(m4a.fields, text(Scheme::itunes, "----:com.apple.iTunes:SOURCE", "CD")));
+    OUGHT(holding(m4a.fields, text(Scheme::itunes, "----:com.apple.iTunes:SOURCE", "LP")));
+    OUGHT(std::none_of(m4a.fields.begin(), m4a.fields.end(), [](const meta::Field& one) { return one.key == "©nam"; }));
+
+    const Remembering memory;
+    tal::Loop loop;
+    const tal::Path mp3_path{"/o.mp3"};
+    const tal::Path m4a_path{"/o.m4a"};
+    const tal::Path flac_path{"/o.flac"};
+
+    tal::wait(loop, tal::fs::write(mp3_path, lump(mp3_v24)));
+    tal::wait(loop, tal::fs::write(m4a_path, lump(m4a_file)));
+    tal::wait(loop, tal::fs::write(flac_path, lump(flac_file)));
+
+    THREW(tal::wait(loop, meta::written(mp3_path, none, {{Scheme::id3v2, "APIC", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::written(mp3_path, none, {{Scheme::vorbis, "TITLE", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::written(mp3_path, none, {{Scheme::vorbis, "TIT2", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::written(m4a_path, none, {{Scheme::itunes, "aART", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::written(flac_path, none, {{Scheme::vorbis, "A=B", {std::string{"x"}}}})));
+    SAME(tal::wait(loop, tal::fs::read(mp3_path)), lump(mp3_v24));
+
+    THREW(tal::wait(loop, meta::written(flac_path, none, {{Scheme::vorbis, "SOURCE", {std::string{"x"}}}, {Scheme::exif, "Artist", {std::string{"x"}}}})));
+    SAME(tal::wait(loop, tal::fs::read(flac_path)), lump(flac_file));
+}
+
+// A field written by its key takes the place of its own kind only: a TXXX of the same description
+// goes, an MP4 item of the same name under another mean stays; a text frame taken away leaves no
+// frame behind, and a freeform key without its mean is refused.
+TRIAL("Meta: fields by key replace their own kind and nothing else") {
+    const meta::Edit none;
+    const Bytes first = rewritten(lump(mp3_v24), none, "p.mp3", {{Scheme::id3v2, "TXXX:Source", {std::string{"CD"}}}, {Scheme::id3v2, "TCOM", {std::string{"X"}}}});
+    const Bytes second = rewritten(first, none, "q.mp3", {{Scheme::id3v2, "TXXX:SOURCE", {std::string{"LP"}}}, {Scheme::id3v2, "TCOM", {}}});
+    const meta::Description mp3 = described(second);
+    const std::string_view frames{reinterpret_cast<const char*>(second.data()), second.size()};
+
+    OUGHT(holding(mp3.fields, text(Scheme::id3v2, "TXXX:SOURCE", "LP")));
+    OUGHT(!holding(mp3.fields, text(Scheme::id3v2, "TXXX:Source", "CD")));
+    OUGHT(frames.find("TCOM") == std::string_view::npos);
+
+    const Bytes apple = rewritten(lump(m4a_file), none, "r.m4a", {{Scheme::itunes, "----:com.apple.iTunes:SOURCE", {std::string{"CD"}}}});
+    const meta::Description m4a = described(rewritten(apple, none, "s.m4a", {{Scheme::itunes, "----:org.example:SOURCE", {std::string{"LP"}}}}));
+
+    OUGHT(holding(m4a.fields, text(Scheme::itunes, "----:com.apple.iTunes:SOURCE", "CD")));
+    OUGHT(holding(m4a.fields, text(Scheme::itunes, "----:org.example:SOURCE", "LP")));
+
+    const Remembering memory;
+    tal::Loop loop;
+    const tal::Path m4a_path{"/t.m4a"};
+
+    tal::wait(loop, tal::fs::write(m4a_path, lump(m4a_file)));
+
+    THREW(tal::wait(loop, meta::written(m4a_path, none, {{Scheme::itunes, "----::SOURCE", {std::string{"x"}}}})));
+}
+
 TRIAL("Meta: tags of sound are not written where there is no sound") {
     meta::Edit edit;
 

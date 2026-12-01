@@ -313,35 +313,6 @@ TRIAL("Sound check: the CRCs give the check values of the catalogue for \"123456
     SAME(checking::crc32_ogg(nine, 0), std::uint32_t{0x89A1897F});
 }
 
-TRIAL("Sound check: FLAC's MD5 gives the values of RFC 1321, fed whole or in pieces") {
-    const auto hexed = [](const std::array<std::byte, 16>& sum) {
-        std::string made;
-
-        for (const std::byte one : sum) {
-            made += "0123456789abcdef"[std::to_integer<unsigned>(one) >> 4];
-            made += "0123456789abcdef"[std::to_integer<unsigned>(one) & 15u];
-        }
-
-        return made;
-    };
-    const auto summed = [&hexed](std::string_view text, std::size_t step) {
-        const Bytes raw = ascii(text);
-        checking::Md5 sum;
-
-        for (std::size_t at = 0; at < raw.size(); at += step) sum.feed(std::span<const std::byte>{raw}.subspan(at, std::min(step, raw.size() - at)));
-
-        return hexed(sum.done());
-    };
-    const std::string digits = "12345678901234567890123456789012345678901234567890123456789012345678901234567890";
-
-    SAME(summed("", 1), std::string{"d41d8cd98f00b204e9800998ecf8427e"});
-    SAME(summed("abc", 1), std::string{"900150983cd24fb0d6963f7d28e17f72"});
-    SAME(summed("message digest", 5), std::string{"f96b697d7cb7938d525a2f31aaf161d0"});
-    SAME(summed("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", 7), std::string{"d174ab98d277d9f5a5611c2c9f419d9f"});
-    SAME(summed(digits, 80), std::string{"57edf4a22be3c955ac49da2e2107b67a"});
-    SAME(summed(digits, 3), std::string{"57edf4a22be3c955ac49da2e2107b67a"});
-}
-
 TRIAL("Sound: FLAC tells its blocks, frames, samples, MD5 and the library that wrote it, and is lossless") {
     const meta::Description got = described(bytes_of(sounds_of::stereo));
     const meta::Stream& sound = lone(got);

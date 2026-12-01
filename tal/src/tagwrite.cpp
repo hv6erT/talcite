@@ -7,7 +7,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "tal/bytes.hpp"
@@ -23,6 +25,8 @@
 // items of iTunes (ilst) for MP4 with the offsets of its chunks moved. Every format keeps what it
 // does not change as it was: the frames, blocks, comments and items of other names, the order of
 // the rest. The plan is pieces of the file kept and pieces made anew, which `written` lays out.
+// Fields beyond the vocabulary of twa are written by the keys the reader gives them (`changes`):
+// any Vorbis comment, the text frames and TXXX of ID3v2, the © items and freeform items of MP4.
 namespace tal::meta::tagging {
 
 namespace {
@@ -108,8 +112,9 @@ std::string chars_of(std::span<const std::byte> text) { return std::string{reint
 std::string number_said(const std::optional<std::uint32_t>& value) { return value && *value > 0 ? std::to_string(*value) : std::string{}; }
 
 // The fields of sound `edit` changes, in the vocabulary of twa: title, artist, album artist, album,
-// date, genre and the four numbers of MusicBrainz. The numbers of the track and the disc and the
-// cover go their own ways (`counted`, the pictures).
+// date, genre, the four numbers of MusicBrainz, composer, label, catalogue number, ISRC and the
+// four of ReplayGain. The numbers of the track and the disc and the cover go their own ways
+// (`counted`, the pictures).
 std::vector<Said> said_of(const Edit& edit) {
     std::vector<Said> made;
     const auto add = [&made](std::string_view name, const std::optional<std::string>& value) {
@@ -126,13 +131,42 @@ std::vector<Said> said_of(const Edit& edit) {
     add("release_id", edit.release_id);
     add("release_group_id", edit.release_group_id);
     add("album_artist_id", edit.album_artist_id);
+    add("composer", edit.composer);
+    add("label", edit.label);
+    add("catalog", edit.catalog);
+    add("isrc", edit.isrc);
+    add("track_gain", edit.track_gain);
+    add("track_peak", edit.track_peak);
+    add("album_gain", edit.album_gain);
+    add("album_peak", edit.album_peak);
 
     return made;
 }
 
-// Whether `edit` changes any field of sound.
-bool sounding(const Edit& edit) {
-    return !said_of(edit).empty() || edit.track || edit.tracks || edit.disc || edit.discs || edit.cover;
+// Whether `scheme` is one of the tags of sound that fields are written into by their keys.
+bool sound_scheme(Scheme scheme) { return scheme == Scheme::vorbis || scheme == Scheme::id3v2 || scheme == Scheme::itunes; }
+
+// Whether `edit` or `changes` change any field of sound.
+bool sounding(const Edit& edit, const std::vector<Change>& changes) {
+    return !said_of(edit).empty() || edit.track || edit.tracks || edit.disc || edit.discs || edit.cover ||
+           std::any_of(changes.begin(), changes.end(), [](const Change& one) { return sound_scheme(one.scheme); });
+}
+
+// The value `one` as text: a number in decimal.
+std::string value_said(const Value& one) { return std::holds_alternative<std::string>(one) ? std::get<std::string>(one) : std::to_string(std::get<std::int64_t>(one)); }
+
+// The changes of `changes`, all in `scheme`; a change of another scheme is refused, since that tag
+// is not in this file.
+std::vector<Change> changes_in(const std::vector<Change>& changes, Scheme scheme) {
+    std::vector<Change> made;
+
+    for (const Change& one : changes) {
+        if (one.scheme != scheme) throw Trouble{Kind::unsupported, "This file has no tag of the scheme of the field \"" + one.key + "\"."};
+
+        made.push_back(one);
+    }
+
+    return made;
 }
 
 // "n/t" for a number `number` of `total`, each kept from `before` ("3/12") where the edit leaves
@@ -213,6 +247,14 @@ std::vector<std::string_view> vorbis_names(std::string_view field) {
     if (field == "release_id") return {"MUSICBRAINZ_ALBUMID"};
     if (field == "release_group_id") return {"MUSICBRAINZ_RELEASEGROUPID"};
     if (field == "album_artist_id") return {"MUSICBRAINZ_ALBUMARTISTID"};
+    if (field == "composer") return {"COMPOSER"};
+    if (field == "label") return {"LABEL"};
+    if (field == "catalog") return {"CATALOGNUMBER"};
+    if (field == "isrc") return {"ISRC"};
+    if (field == "track_gain") return {"REPLAYGAIN_TRACK_GAIN"};
+    if (field == "track_peak") return {"REPLAYGAIN_TRACK_PEAK"};
+    if (field == "album_gain") return {"REPLAYGAIN_ALBUM_GAIN"};
+    if (field == "album_peak") return {"REPLAYGAIN_ALBUM_PEAK"};
 
     return {};
 }
@@ -275,8 +317,9 @@ std::string entry_value(const Comments& comments, std::string_view name) {
 // `comments` changed by `edit`: the entries of every field it changes taken away and the new
 // value (if any) added under the first name; the numbers of the track and the disc and their
 // totals; the front cover as METADATA_BLOCK_PICTURE when `pictures_inside` (Ogg; FLAC keeps it in
-// blocks of its own).
-void comments_edited(Comments& comments, const Edit& edit, bool pictures_inside) {
+// blocks of its own). Then the fields of `changes` by their keys: the entries of the key taken
+// away, an entry for each value added.
+void comments_edited(Comments& comments, const Edit& edit, const std::vector<Change>& changes, bool pictures_inside) {
     const auto set = [&comments](std::vector<std::string_view> names, const std::string& value) {
         std::erase_if(comments.entries, [&names](const std::string& one) { return std::find(names.begin(), names.end(), entry_name(one)) != names.end(); });
 
@@ -284,6 +327,16 @@ void comments_edited(Comments& comments, const Edit& edit, bool pictures_inside)
     };
 
     for (const Said& one : said_of(edit)) set(vorbis_names(one.name), one.value);
+
+    for (const Change& one : changes_in(changes, Scheme::vorbis)) {
+        const std::string name = entry_name(one.key);
+
+        if (name.empty() || one.key.find('=') != std::string::npos) throw Trouble{Kind::malformed, "\"" + one.key + "\" is not the name of a Vorbis comment."};
+
+        std::erase_if(comments.entries, [&name](const std::string& entry) { return entry_name(entry) == name; });
+
+        for (const Value& value : one.values) comments.entries.push_back(name + "=" + value_said(value));
+    }
 
     if (edit.track) set({"TRACKNUMBER"}, number_said(edit.track));
     if (edit.tracks) set({"TRACKTOTAL", "TOTALTRACKS"}, number_said(edit.tracks));
@@ -559,11 +612,17 @@ Bytes user_frame(std::string_view key, std::string_view value, std::uint8_t vers
     return frame_made("TXXX", content, version);
 }
 
-// The TXXX descriptions of the numbers of MusicBrainz, as Picard writes them.
-std::string_view musicbrainz_key(std::string_view field) {
+// The TXXX descriptions of the fields kept in user frames: the numbers of MusicBrainz as Picard
+// writes them, the catalogue number and ReplayGain as foobar2000 and rsgain do.
+std::string_view user_key(std::string_view field) {
     if (field == "release_id") return "MusicBrainz Album Id";
     if (field == "release_group_id") return "MusicBrainz Release Group Id";
     if (field == "album_artist_id") return "MusicBrainz Album Artist Id";
+    if (field == "catalog") return "CATALOGNUMBER";
+    if (field == "track_gain") return "REPLAYGAIN_TRACK_GAIN";
+    if (field == "track_peak") return "REPLAYGAIN_TRACK_PEAK";
+    if (field == "album_gain") return "REPLAYGAIN_ALBUM_GAIN";
+    if (field == "album_peak") return "REPLAYGAIN_ALBUM_PEAK";
 
     return {};
 }
@@ -576,8 +635,17 @@ std::vector<std::string_view> id3_ids(std::string_view field, std::uint8_t versi
     if (field == "album") return {"TALB"};
     if (field == "date") return version == 4 ? std::vector<std::string_view>{"TDRC", "TYER", "TDAT", "TIME", "TRDA"} : std::vector<std::string_view>{"TYER", "TDAT", "TIME", "TRDA", "TDRC"};
     if (field == "genre") return {"TCON"};
+    if (field == "composer") return {"TCOM"};
+    if (field == "label") return {"TPUB"};
+    if (field == "isrc") return {"TSRC"};
 
     return {};
+}
+
+// Whether `id` is the identifier of a text frame of ID3v2 other than TXXX: T and three capitals or
+// digits.
+bool text_frame_id(std::string_view id) {
+    return id.size() == 4 && id[0] == 'T' && id != "TXXX" && std::all_of(id.begin() + 1, id.end(), [](char one) { return (one >= 'A' && one <= 'Z') || (one >= '0' && one <= '9'); });
 }
 
 // Latin-1 of `value` for ID3v1, `width` bytes padded with zeros; what Latin-1 lacks is "?".
@@ -622,7 +690,7 @@ Bytes id3v1_edited(std::span<const std::byte> old, const Edit& edit) {
 // for a file without one), the frames `edit` changes in place of theirs, the rest as they were,
 // room left after them; the sound kept; an ID3v1 tag at the end changed too. A tag of 2.2 is not
 // written.
-Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& edit) {
+Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
     const Bytes head = co_await from.read(0, 10);
     std::uint8_t version = 4;
     std::vector<Frame> frames;
@@ -681,10 +749,30 @@ Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& 
                 append(content, one.value);
                 written.push_back(frame_made("UFID", content, version));
             }
-        } else if (const std::string_view key = musicbrainz_key(one.name); !key.empty()) {
+        } else if (const std::string_view key = user_key(one.name); !key.empty()) {
             dropped({"TXXX"}, [key](const Frame& frame) { return text::lowered(frame_key(frame)) == text::lowered(key); });
 
             if (!one.value.empty()) written.push_back(user_frame(key, one.value, version));
+        }
+    }
+
+    for (const Change& one : changes_in(changes, Scheme::id3v2)) {
+        std::string joined;
+
+        for (const Value& value : one.values) joined += (joined.empty() ? std::string{} : version == 4 ? std::string(1, '\0') : std::string{"/"}) + value_said(value);
+
+        if (one.key.starts_with("TXXX:")) {
+            const std::string key = one.key.substr(5);
+
+            dropped({"TXXX"}, [&key](const Frame& frame) { return text::lowered(frame_key(frame)) == text::lowered(key); });
+
+            if (!one.values.empty()) written.push_back(user_frame(key, joined, version));
+        } else if (text_frame_id(one.key)) {
+            dropped({one.key}, any);
+
+            if (!one.values.empty()) written.push_back(text_frame(one.key, joined, version));
+        } else {
+            throw Trouble{Kind::unsupported, "The ID3v2 frame \"" + one.key + "\" is not written by its key."};
         }
     }
 
@@ -760,7 +848,7 @@ Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& 
 // The plan of a FLAC file (after an ID3v2 tag, which stays): its blocks with the comments changed
 // by `edit` (made when there were none), the front covers replaced when the edit gives a cover,
 // the padding there was made one block of `flac_padding`; the frames kept.
-Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64_t start, const Edit& edit) {
+Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64_t start, const Edit& edit, const std::vector<Change>& changes) {
     std::vector<std::pair<std::uint8_t, Bytes>> blocks;
     std::uint64_t at = start + 4;
     bool last = false;
@@ -798,7 +886,7 @@ Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64
             break;
         }
 
-    comments_edited(comments, edit, false);
+    comments_edited(comments, edit, changes, false);
 
     std::vector<std::pair<std::uint8_t, Bytes>> kept;
 
@@ -978,7 +1066,7 @@ std::vector<Bytes> paged(const std::vector<Bytes>& packets, std::uint32_t serial
 // pages of the stream after them numbered on (their CRC counted again) when the count of pages
 // changed; the rest kept. A stream of another codec, or the headers mixed with another stream, is
 // not written.
-Task<std::vector<Piece>> ogg_plan(Reader& from, std::uint64_t size, const Edit& edit) {
+Task<std::vector<Piece>> ogg_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
     std::vector<Bytes> packets;
     Bytes packet;
     std::uint64_t at = 0;
@@ -1044,7 +1132,7 @@ Task<std::vector<Piece>> ogg_plan(Reader& from, std::uint64_t size, const Edit& 
     Comments comments = read->first;
     const Bytes after{tags.begin() + static_cast<std::ptrdiff_t>(magic + read->second), tags.end()};
 
-    comments_edited(comments, edit, true);
+    comments_edited(comments, edit, changes, true);
 
     Bytes fresh{tags.begin(), tags.begin() + static_cast<std::ptrdiff_t>(magic)};
 
@@ -1186,15 +1274,24 @@ std::string_view itunes_type(std::string_view field) {
     if (field == "album") return "\xA9" "alb";
     if (field == "date") return "\xA9" "day";
     if (field == "genre") return "\xA9gen";
+    if (field == "composer") return "\xA9wrt";
 
     return {};
 }
 
-// The name of the freeform item (----, com.apple.iTunes) of a number of MusicBrainz.
+// The name of the freeform item (----, com.apple.iTunes) of a field: the numbers of MusicBrainz as
+// Picard writes them, ReplayGain in small letters as foobar2000 does.
 std::string_view itunes_name(std::string_view field) {
     if (field == "recording_id") return "MusicBrainz Track Id";
 
-    return musicbrainz_key(field);
+    if (field == "label") return "LABEL";
+    if (field == "isrc") return "ISRC";
+    if (field == "track_gain") return "replaygain_track_gain";
+    if (field == "track_peak") return "replaygain_track_peak";
+    if (field == "album_gain") return "replaygain_album_gain";
+    if (field == "album_peak") return "replaygain_album_peak";
+
+    return user_key(field);
 }
 
 // The name of the freeform item `item` (its child "name"); empty for another item.
@@ -1207,6 +1304,39 @@ std::string freeform_name(std::span<const std::byte> moov, const Atom& item) {
     return {};
 }
 
+// The namespace of the freeform item `item` (its child "mean"); empty for another item.
+std::string freeform_mean(std::span<const std::byte> moov, const Atom& item) {
+    if (item.type != "----") return {};
+
+    for (const Atom& one : atoms_in(moov, item.content, item.end))
+        if (one.type == "mean" && one.end >= one.content + 4) return chars_of(moov.subspan(one.content + 4, one.end - one.content - 4));
+
+    return {};
+}
+
+// The item of a key of a change as the reader gives it: the four characters of a plain item
+// ("©wrt", its © back in Latin-1), or the namespace and name of a freeform one
+// ("----:com.apple.iTunes:LABEL"). Throws `Trouble` (unsupported) for another key.
+std::tuple<std::string, std::string, std::string> item_of(std::string_view key) {
+    if (key.starts_with("----:")) {
+        const std::size_t colon = key.find(':', 5);
+
+        if (colon != std::string_view::npos && colon > 5 && colon + 1 < key.size()) return {"----", std::string{key.substr(5, colon - 5)}, std::string{key.substr(colon + 1)}};
+    }
+
+    const std::vector<char32_t> points = points_of(key);
+
+    if (points.size() == 4 && points[0] == U'\u00A9' && std::all_of(points.begin(), points.end(), [](char32_t one) { return one < 0x100; })) {
+        std::string type;
+
+        for (const char32_t one : points) type.push_back(static_cast<char>(one));
+
+        return {type, {}, {}};
+    }
+
+    throw Trouble{Kind::unsupported, "The MP4 item \"" + std::string{key} + "\" is not written by its key."};
+}
+
 // The number pair (track or disc) of the item `item` of `moov`: what it holds, none when it holds
 // nothing.
 std::pair<std::uint32_t, std::uint32_t> pair_of(std::span<const std::byte> moov, const Atom& item) {
@@ -1216,12 +1346,16 @@ std::pair<std::uint32_t, std::uint32_t> pair_of(std::span<const std::byte> moov,
     return {0, 0};
 }
 
-// The new ilst: the items of `moov` in `old` (if any) that `edit` leaves, then the items it gives.
-Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old, const Edit& edit) {
+// The new ilst: the items of `moov` in `old` (if any) that `edit` and `changes` leave, then the
+// items they give.
+Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old, const Edit& edit, const std::vector<Change>& changes) {
     Bytes items;
     std::pair<std::uint32_t, std::uint32_t> track{0, 0};
     std::pair<std::uint32_t, std::uint32_t> disc{0, 0};
     const std::vector<Said> said = said_of(edit);
+    std::vector<std::pair<Change, std::tuple<std::string, std::string, std::string>>> keyed;
+
+    for (const Change& one : changes_in(changes, Scheme::itunes)) keyed.emplace_back(one, item_of(one.key));
 
     if (old) {
         for (const Atom& item : atoms_in(moov, old->content, old->end)) {
@@ -1248,6 +1382,12 @@ Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old,
             }
 
             if (item.type == "covr" && edit.cover) gone = true;
+
+            for (const auto& [change, where] : keyed) {
+                const auto& [type, mean, name] = where;
+
+                if (item.type == type && (type != "----" || (freeform_mean(moov, item) == mean && text::lowered(freeform_name(moov, item)) == text::lowered(name)))) gone = true;
+            }
 
             if (!gone) append(items, moov.subspan(item.at, item.end - item.at));
         }
@@ -1298,6 +1438,27 @@ Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old,
     if (edit.disc || edit.discs) numbers("disk", disc, edit.disc, edit.discs, false);
 
     if (edit.cover && *edit.cover) append(items, atom("covr", data_atom(picture_type(**edit.cover) == "image/png" ? 14 : 13, (*edit.cover)->bytes)));
+
+    for (const auto& [change, where] : keyed) {
+        const auto& [type, mean, name] = where;
+        Bytes content;
+
+        if (change.values.empty()) continue;
+
+        if (type == "----") {
+            Bytes said_mean{std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}};
+            Bytes said_name{std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}};
+
+            append(said_mean, mean);
+            append(said_name, name);
+            append(content, atom("mean", said_mean));
+            append(content, atom("name", said_name));
+        }
+
+        for (const Value& value : change.values) append(content, data_atom(1, bytes(value_said(value))));
+
+        append(items, atom(type, content));
+    }
 
     return atom("ilst", items);
 }
@@ -1354,7 +1515,7 @@ void offsets_moved(Bytes& moov, std::size_t from_atom, std::size_t to_atom, std:
 // The plan of an MP4 (M4A) file: its moov made anew with the ilst `edit` changes (udta, meta and
 // ilst made where there were none), the offsets of the chunks behind the moov moved by the change
 // of its size; the rest kept. A fragmented file whose moov changes size is not written.
-Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& edit) {
+Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
     std::uint64_t at = 0;
     std::optional<std::pair<std::uint64_t, std::uint64_t>> moov_place;
     bool fragmented = false;
@@ -1395,7 +1556,7 @@ Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& 
 
         return std::nullopt;
     };
-    const auto meta_made = [&edit, &moov]() {
+    const auto meta_made = [&edit, &changes, &moov]() {
         Bytes content{std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}};
         Bytes handler;
 
@@ -1403,7 +1564,7 @@ Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& 
         append(handler, "mdirappl");
         big(handler, 0, 9);
         append(content, atom("hdlr", handler));
-        append(content, ilst_made(moov, std::nullopt, edit));
+        append(content, ilst_made(moov, std::nullopt, edit, changes));
 
         return atom("meta", content);
     };
@@ -1427,10 +1588,10 @@ Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& 
         made = grown(*udta, meta_made());
     } else if (!ilst) {
         path.insert(path.end(), {*udta, *meta});
-        made = grown(*meta, ilst_made(moov, std::nullopt, edit));
+        made = grown(*meta, ilst_made(moov, std::nullopt, edit, changes));
     } else {
         path.insert(path.end(), {*udta, *meta, *ilst});
-        made = ilst_made(moov, ilst, edit);
+        made = ilst_made(moov, ilst, edit, changes);
     }
 
     Bytes fresh = replaced_in(moov, path, 0, made);
@@ -1460,11 +1621,11 @@ Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& 
 
 }
 
-// The plan of the tags of sound `edit` changes in `from` (`size` bytes, beginning with `head`):
-// FLAC (behind an ID3v2 tag too), MP3, Ogg Vorbis and Opus, MP4; none for a file of another kind
-// or an edit that changes no tag of sound.
-Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_t size, const Bytes& head, const Edit& edit) {
-    if (!sounding(edit)) co_return std::nullopt;
+// The plan of the tags of sound `edit` and `changes` change in `from` (`size` bytes, beginning with
+// `head`): FLAC (behind an ID3v2 tag too), MP3, Ogg Vorbis and Opus, MP4; none for a file of
+// another kind or an edit that changes no tag of sound.
+Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_t size, const Bytes& head, const Edit& edit, const std::vector<Change>& changes) {
+    if (!sounding(edit, changes)) co_return std::nullopt;
 
     std::uint64_t flac = 0;
     bool id3 = begins(head, 0, "ID3") && head.size() >= 10;
@@ -1477,7 +1638,7 @@ Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_
     }
 
     if (begins(head, 0, "fLaC") || flac > 0) {
-        std::vector<Piece> made = co_await flac_plan(from, size, flac, edit);
+        std::vector<Piece> made = co_await flac_plan(from, size, flac, edit, changes);
 
         co_return made;
     }
@@ -1485,19 +1646,19 @@ Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_
     const bool mpeg = head.size() >= 2 && byte_at(head, 0) == 0xFF && (byte_at(head, 1) & 0xE0) == 0xE0;
 
     if (id3 || mpeg) {
-        std::vector<Piece> made = co_await mp3_plan(from, size, edit);
+        std::vector<Piece> made = co_await mp3_plan(from, size, edit, changes);
 
         co_return made;
     }
 
     if (begins(head, 0, "OggS")) {
-        std::vector<Piece> made = co_await ogg_plan(from, size, edit);
+        std::vector<Piece> made = co_await ogg_plan(from, size, edit, changes);
 
         co_return made;
     }
 
     if (begins(head, 4, "ftyp")) {
-        std::vector<Piece> made = co_await mp4_plan(from, size, edit);
+        std::vector<Piece> made = co_await mp4_plan(from, size, edit, changes);
 
         co_return made;
     }

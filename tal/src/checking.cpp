@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -14,17 +13,19 @@
 #include <utility>
 #include <vector>
 
+#include "tal/checksums.hpp"
+
 // Checking a sound file whole, in one reading: what is read for it, the checksums, and FLAC (also
 // in Ogg) and Ogg pages; MPEG audio is in `mpeg.cpp`, next to its frame headers. The file is read a
 // piece at a time, never all at once, and the progress counts the bytes read.
 //
 // FLAC is decoded frame by frame: each frame has its CRC-16, and the samples go into MD5 the way
 // libFLAC sums them (each sample little-endian in as many bytes as its depth needs, the channels
-// interleaved) and into the loudness measure. That MD5 is FLAC's checksum of its format, ours and
-// kept here: it guards against chance damage, not against anyone, so it is not the MD5 of
-// `tal::crypto`, which only TAL_WEAK_SUMS turns on. A broken frame counts as damaged and decoding
-// picks up at the next header whose CRC-8 agrees. The file is sound when no frame is damaged and
-// the MD5 agrees with STREAMINFO; without the MD5 there is nothing to compare, so it is unproven.
+// interleaved) and into the loudness measure. That MD5 is FLAC's checksum of its format, from
+// `tal::checksums`: it guards against chance damage, not against anyone. A broken frame counts as
+// damaged and decoding picks up at the next header whose CRC-8 agrees. The file is sound when no
+// frame is damaged and the MD5 agrees with STREAMINFO; without the MD5 there is nothing to compare,
+// so it is unproven.
 //
 // Ogg is a chain of pages, each with its CRC-32 and its number in its stream: a page whose CRC
 // disagrees or that skips a number is damaged. With every page whole Vorbis and Opus are sound,
@@ -71,20 +72,11 @@ const Tables& tables() {
     return made;
 }
 
-// The shifts and the constants of the 64 steps of MD5 (RFC 1321).
-constexpr std::array<unsigned, 64> turns{7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9,  14, 20, 5, 9,  14, 20, 5, 9,  14, 20, 5, 9,  14, 20,
-                                         4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21};
-
-constexpr std::array<std::uint32_t, 64> sines{
-    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1,
-    0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453,
-    0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942,
-    0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05,
-    0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d,
-    0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391};
-
 // The least that a frame is asked for with, when STREAMINFO does not know the largest frame.
 constexpr std::size_t glimpse = std::size_t{64} << 10;
+
+// The one sum of the sound of FLAC.
+constexpr std::array<checksums::Kind, 1> md5_only{checksums::Kind::md5};
 
 // The largest a frame is allowed to be read for: a FLAC frame is at most 65,535 samples of 8
 // channels of 32 bits stored verbatim, some 2 MiB.
@@ -92,7 +84,7 @@ constexpr std::size_t widest = std::size_t{8} << 20;
 
 // The sum of the samples, as libFLAC feeds MD5: each sample little-endian in `depth` rounded up to
 // bytes, the channels interleaved.
-void summed(Md5& sum, std::span<const std::vector<std::int64_t>> channels, std::size_t count, std::uint16_t depth, Bytes& buffer) {
+void summed(checksums::Checksums& sum, std::span<const std::vector<std::int64_t>> channels, std::size_t count, std::uint16_t depth, Bytes& buffer) {
     const std::size_t width = (depth + 7u) / 8u;
 
     buffer.resize(count * channels.size() * width);
@@ -167,7 +159,7 @@ std::optional<Info> info_of(std::span<const std::byte> block) {
 // The decoding of FLAC frames with what they add up to: the samples, the MD5 and the loudness.
 class Decoding {
 public:
-    explicit Decoding(const Info& info) : info_(info), frames_(info.format), meter_(info.format.rate, info.format.channels) {}
+    explicit Decoding(const Info& info) : info_(info), frames_(info.format), meter_(info.format.rate, info.format.channels), sum_(md5_only) {}
 
     // The frame at the start of `bytes`, taken in when whole.
     Frame decoded(std::span<const std::byte> bytes) {
@@ -190,7 +182,10 @@ public:
 
     // The verdict on top of `check`: damaged frames, then the MD5 against STREAMINFO.
     void judged(Check& check) {
-        const std::array<std::byte, 16> made = sum_.done();
+        const Bytes summed = sum_.done().front();
+        std::array<std::byte, 16> made{};
+
+        std::copy_n(summed.begin(), made.size(), made.begin());
 
         check.samples = samples_;
         check.md5 = made;
@@ -205,7 +200,7 @@ private:
     Info info_;
     FlacFrames frames_;
     Meter meter_;
-    Md5 sum_;
+    checksums::Checksums sum_;
     Bytes buffer_;
     std::uint64_t samples_ = 0;
 };
@@ -220,89 +215,6 @@ void harmed(Check& check, std::uint64_t at, std::uint64_t samples, std::uint32_t
 
     check.damaged_at = at;
     check.damaged_when = lasting(samples, rate);
-}
-
-// Feeds `bytes` to the sum, a block of 64 at a time.
-void Md5::feed(std::span<const std::byte> bytes) {
-    length_ += bytes.size();
-
-    while (!bytes.empty()) {
-        const std::size_t taken = std::min(bytes.size(), pending_.size() - filled_);
-
-        std::copy_n(bytes.begin(), taken, pending_.begin() + static_cast<std::ptrdiff_t>(filled_));
-        filled_ += taken;
-        bytes = bytes.subspan(taken);
-
-        if (filled_ < pending_.size()) break;
-
-        block(pending_.data());
-        filled_ = 0;
-    }
-}
-
-// The sum of all that was fed: a one bit, zeros up to 56 bytes of the last block, the length in
-// bits little-endian.
-std::array<std::byte, 16> Md5::done() {
-    const std::uint64_t bits = length_ * 8;
-    std::array<std::byte, 72> tail{};
-    const std::size_t padding = filled_ < 56 ? 56 - filled_ : 120 - filled_;
-
-    tail[0] = std::byte{0x80};
-
-    for (std::size_t one = 0; one < 8; ++one) tail[padding + one] = static_cast<std::byte>((bits >> (8 * one)) & 0xFFu);
-
-    feed(std::span<const std::byte>{tail}.first(padding + 8));
-
-    std::array<std::byte, 16> made{};
-
-    for (std::size_t word = 0; word < 4; ++word)
-        for (std::size_t one = 0; one < 4; ++one) made[4 * word + one] = static_cast<std::byte>((state_[word] >> (8 * one)) & 0xFFu);
-
-    return made;
-}
-
-// One block of 64 bytes through the four rounds.
-void Md5::block(const std::byte* bytes) {
-    std::array<std::uint32_t, 16> words{};
-
-    for (std::size_t word = 0; word < 16; ++word)
-        for (std::size_t one = 0; one < 4; ++one) words[word] |= std::to_integer<std::uint32_t>(bytes[4 * word + one]) << (8 * one);
-
-    std::uint32_t a = state_[0];
-    std::uint32_t b = state_[1];
-    std::uint32_t c = state_[2];
-    std::uint32_t d = state_[3];
-
-    for (std::size_t step = 0; step < 64; ++step) {
-        std::uint32_t mixed = 0;
-        std::size_t which = 0;
-
-        if (step < 16) {
-            mixed = (b & c) | (~b & d);
-            which = step;
-        } else if (step < 32) {
-            mixed = (d & b) | (~d & c);
-            which = (5 * step + 1) % 16;
-        } else if (step < 48) {
-            mixed = b ^ c ^ d;
-            which = (3 * step + 5) % 16;
-        } else {
-            mixed = c ^ (b | ~d);
-            which = (7 * step) % 16;
-        }
-
-        const std::uint32_t moved = d;
-
-        d = c;
-        c = b;
-        b += std::rotl(a + mixed + sines[step] + words[which], static_cast<int>(turns[step]));
-        a = moved;
-    }
-
-    state_[0] += a;
-    state_[1] += b;
-    state_[2] += c;
-    state_[3] += d;
 }
 
 // A source over `from` from `begin` to `end`, whose progress expects those bytes.

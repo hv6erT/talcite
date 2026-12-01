@@ -48,21 +48,6 @@ private:
 
 [[nodiscard]] std::uint32_t crc32_ogg(std::span<const std::byte> bytes, std::uint32_t crc);
 
-class Md5 {
-public:
-    void feed(std::span<const std::byte> bytes);
-
-    [[nodiscard]] std::array<std::byte, 16> done();
-
-private:
-    void block(const std::byte* bytes);
-
-    std::array<std::uint32_t, 4> state_{0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u};
-    std::array<std::byte, 64> pending_{};
-    std::size_t filled_ = 0;
-    std::uint64_t length_ = 0;
-};
-
 class Meter {
 public:
     Meter(std::uint32_t rate, std::uint16_t channels);

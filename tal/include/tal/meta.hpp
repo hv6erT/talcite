@@ -271,6 +271,14 @@ struct Edit {
     std::optional<std::string> release_id;
     std::optional<std::string> release_group_id;
     std::optional<std::string> album_artist_id;
+    std::optional<std::string> composer;
+    std::optional<std::string> label;
+    std::optional<std::string> catalog;
+    std::optional<std::string> isrc;
+    std::optional<std::string> track_gain;
+    std::optional<std::string> track_peak;
+    std::optional<std::string> album_gain;
+    std::optional<std::string> album_peak;
     std::optional<std::optional<Cover>> cover;
 
     friend bool operator==(const Edit&, const Edit&) = default;
