@@ -1795,8 +1795,9 @@ TRIAL("Meta: MP3 with ID3v2.4 — fields in file order, multiple values, a pictu
                         });
     OUGHT(got.pictures == std::vector<meta::Picture>{{meta::Role::front, "image/png", "Przód", 69}});
 
-    // Three MPEG 2.5 frames of 576 samples each at 8 kHz.
-    OUGHT(got.properties.duration == std::chrono::milliseconds{216});
+    // Three MPEG 2.5 frames of 576 samples each at 8 kHz, less the delay (576) and the padding
+    // (672) that the LAME tag of ffmpeg tells: 480 samples, as many as ffmpeg decodes.
+    OUGHT(got.properties.duration == std::chrono::milliseconds{60});
     OUGHT(got.properties.rate == 8000u);
     OUGHT(got.properties.channels == std::uint16_t{1});
     OUGHT(!got.properties.depth);
@@ -2320,7 +2321,7 @@ TRIAL("Meta: ID3v2 and APE pictures in one list, Lyrics3v2 does not hide APE") {
     OUGHT(got.fields.back() == text(Scheme::id3v1, "title", "Koniec"));
     OUGHT(pictured(lump(mp3_both), 0).bytes == lump(dot));
     OUGHT(pictured(lump(mp3_both), 1).bytes == lump("89504e470d0a1a0a"));
-    OUGHT(got.properties.duration == std::chrono::milliseconds{216});
+    OUGHT(got.properties.duration == std::chrono::milliseconds{60});
 }
 
 // mp3_both with the APE cover promising 255 bytes, more than the tag holds: the tags at the end of

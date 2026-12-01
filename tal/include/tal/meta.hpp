@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -14,6 +15,7 @@
 #include "tal/fs.hpp"
 #include "tal/path.hpp"
 #include "tal/port.hpp"
+#include "tal/progress.hpp"
 #include "tal/task.hpp"
 
 namespace tal::meta {
@@ -103,6 +105,35 @@ struct DolbyVision {
     friend bool operator==(const DolbyVision&, const DolbyVision&) = default;
 };
 
+struct Blocking {
+    std::uint16_t shortest = 0;
+    std::uint16_t longest = 0;
+    std::uint32_t smallest = 0;
+    std::uint32_t largest = 0;
+
+    friend bool operator==(const Blocking&, const Blocking&) = default;
+};
+
+struct Mpeg {
+    enum class Version : std::uint8_t { one, two, two_half };
+    enum class Mode : std::uint8_t { stereo, joint, dual, mono };
+
+    Version version = Version::one;
+    std::uint8_t layer = 3;
+    Mode mode = Mode::stereo;
+    std::uint8_t emphasis = 0;
+    bool guarded = false;
+    bool copyrighted = false;
+    bool original = false;
+    std::optional<std::uint16_t> delay;
+    std::optional<std::uint16_t> padding;
+    std::optional<double> track_gain;
+    std::optional<double> album_gain;
+    std::optional<double> peak;
+
+    friend bool operator==(const Mpeg&, const Mpeg&) = default;
+};
+
 struct Stream {
     enum class Kind : std::uint8_t { video, audio, subtitle };
 
@@ -140,6 +171,10 @@ struct Stream {
     std::string settings;
     std::optional<DolbyVision> dolby_vision;
     std::string codec_id;
+    std::optional<std::uint64_t> samples;
+    std::optional<std::array<std::byte, 16>> md5;
+    std::optional<Blocking> blocking;
+    std::optional<Mpeg> mpeg;
 
     friend bool operator==(const Stream&, const Stream&) = default;
 };
@@ -275,6 +310,29 @@ struct Description {
     friend bool operator==(const Description&, const Description&) = default;
 };
 
+struct Loudness {
+    std::optional<double> integrated;
+    double peak = 0;
+    std::vector<std::uint32_t> histogram;
+
+    friend bool operator==(const Loudness&, const Loudness&) = default;
+};
+
+struct Check {
+    enum class Verdict : std::uint8_t { sound, damaged, unproven, unsupported };
+
+    Verdict verdict = Verdict::unsupported;
+    std::uint64_t frames = 0;
+    std::uint64_t damaged = 0;
+    std::optional<std::uint64_t> damaged_at;
+    std::optional<std::chrono::milliseconds> damaged_when;
+    std::optional<std::uint64_t> samples;
+    std::optional<std::array<std::byte, 16>> md5;
+    std::optional<Loudness> loudness;
+
+    friend bool operator==(const Check&, const Check&) = default;
+};
+
 struct TrackRevision {
     std::uint32_t number = 0;
     std::optional<std::string> name;
@@ -335,5 +393,11 @@ private:
 [[nodiscard]] Task<void> written(Path where, Edit edit, std::vector<Change> changes = {}, Port<fs::Files> files = {});
 
 [[nodiscard]] Task<void> revised(Path where, Revision revision, Port<fs::Files> files = {});
+
+[[nodiscard]] Task<Check> checked(Reader& from, Progress& progress);
+
+[[nodiscard]] Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files = {});
+
+[[nodiscard]] Loudness together(std::span<const Loudness> parts);
 
 }

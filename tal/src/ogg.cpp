@@ -16,10 +16,10 @@
 // Vorbis comments; FLAC in Ogg has ordinary FLAC metadata blocks after its header, each in a
 // separate packet.
 //
-// The duration comes from the granule position of the last page of the stream: in samples for
-// Vorbis and FLAC, in 48 kHz samples for Opus, minus the pre-skip. The last page starts at most
-// 65,307 bytes before the end of the file, which is the size of the largest possible page, so only
-// the tail is read.
+// The duration and the number of samples come from the granule position of the last page of the
+// stream: in samples for Vorbis and FLAC, in 48 kHz samples for Opus, minus the pre-skip. The last
+// page starts at most 65,307 bytes before the end of the file, which is the size of the largest
+// possible page, so only the tail is read.
 namespace tal::meta::tagging {
 
 namespace {
@@ -288,6 +288,7 @@ Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out) {
     if (granule && *granule > skipped) {
         const std::uint64_t ms = (*granule - skipped) * 1000 / rate;
 
+        out.lone.samples = *granule - skipped;
         out.into.properties.duration = std::chrono::milliseconds{static_cast<std::int64_t>(ms)};
 
         if (codec == Codec::vorbis && nominal > 0 && nominal < 0x80000000u) {

@@ -195,7 +195,7 @@ endfunction()
 # (tal::drawing): paths, strokes, paints and clips rasterized into pixels by our own rasterizer,
 # and text from fonts read by our own reader of TrueType; DejaVu Sans built in (fonts/, its own
 # object, linked only into programs that use it).
-add_library(tal-media STATIC src/pixels.cpp src/gif.cpp src/png.cpp src/jpeg.cpp src/preview.cpp src/thumbnail.cpp src/meta.cpp src/walk.cpp src/id3.cpp src/ape.cpp src/mpeg.cpp src/flac.cpp src/ogg.cpp src/wavpack.cpp src/mp4.cpp src/matroska.cpp src/avi.cpp src/mpegts.cpp src/sounds.cpp src/sequences.cpp src/revising.cpp src/pdfsyntax.cpp src/pdf.cpp src/docs.cpp src/charsets.cpp src/htmltext.cpp src/pdftext.cpp src/rendering.cpp src/exif.cpp src/xmp.cpp src/iptc.cpp src/photo.cpp src/tagwrite.cpp src/photonames.cpp src/exifwrite.cpp src/paths.cpp src/flattening.cpp src/stroking.cpp src/rasterizing.cpp src/raster.cpp src/recording.cpp src/fonts.cpp src/dejavu.cpp)
+add_library(tal-media STATIC src/pixels.cpp src/gif.cpp src/png.cpp src/jpeg.cpp src/preview.cpp src/thumbnail.cpp src/meta.cpp src/checking.cpp src/flacframes.cpp src/loudness.cpp src/walk.cpp src/id3.cpp src/ape.cpp src/mpeg.cpp src/flac.cpp src/ogg.cpp src/wavpack.cpp src/mp4.cpp src/matroska.cpp src/avi.cpp src/mpegts.cpp src/sounds.cpp src/sequences.cpp src/revising.cpp src/pdfsyntax.cpp src/pdf.cpp src/docs.cpp src/charsets.cpp src/htmltext.cpp src/pdftext.cpp src/rendering.cpp src/exif.cpp src/xmp.cpp src/iptc.cpp src/photo.cpp src/tagwrite.cpp src/photonames.cpp src/exifwrite.cpp src/paths.cpp src/flattening.cpp src/stroking.cpp src/rasterizing.cpp src/raster.cpp src/recording.cpp src/fonts.cpp src/dejavu.cpp)
 target_link_libraries(tal-media PUBLIC tal-core)
 tal_embedded(tal-media fonts_of fonts/DejaVuSans.ttf)
 
@@ -499,6 +499,10 @@ if(TALCITE_TESTS)
   # The documents of the trials of the text version of PDF and the texts they are to give.
   tal_embedded(tal-test documents_of test/documents/lmodern.pdf test/documents/ot1.pdf test/documents/bitmap.pdf)
   tal_embedded(tal-test expected_of test/documents/lmodern.txt test/documents/ot1.txt test/documents/bitmap.txt)
+  # The sound files of the trials of checking sound, made by ffmpeg.
+  tal_embedded(tal-test sounds_of test/sounds/silence.flac test/sounds/noise.flac test/sounds/fixed.flac test/sounds/leftside.flac test/sounds/rightside.flac test/sounds/wasted.flac
+    test/sounds/stereo.flac test/sounds/surround.flac test/sounds/mono.flac test/sounds/deep.flac test/sounds/tone.flac
+    test/sounds/flac.oga test/sounds/vorbis.ogg test/sounds/opus.opus test/sounds/vbr.mp3 test/sounds/cbr.mp3)
 
   if(TAL_PDFIUM)
     # The trials of PDFium run tal-render-pdfium beside them.

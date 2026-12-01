@@ -1,6 +1,7 @@
 #include "tagging.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -66,14 +67,24 @@ Task<void> encoded_picture(Walk& value, bool block, Gathered& out) {
 
 }
 
-// The FLAC STREAMINFO block (34 bytes), shared with FLAC in Ogg. The caller computes the bitrate,
-// because only it knows where the metadata ends.
+// The FLAC STREAMINFO block (34 bytes), shared with FLAC in Ogg: the shortest and the longest
+// block in samples, the smallest and the largest frame in bytes (zero when the encoder did not
+// know), the rate, channels, depth, the number of samples (zero when unknown) and the MD5 of the
+// decoded sound (zeros when the encoder did not compute it). FLAC is lossless, and its bitrate
+// varies with the sound. The caller computes the bitrate, because only it knows where the
+// metadata ends.
 Task<void> streaminfo(Walk& block, Gathered& out) {
-    co_await block.need(10 + 8);
+    co_await block.need(34);
 
-    block.skip(10);
+    Blocking blocking;
+
+    blocking.shortest = block.be16();
+    blocking.longest = block.be16();
+    blocking.smallest = block.be24();
+    blocking.largest = block.be24();
 
     const std::uint64_t packed = block.be64();
+    const Bytes md5 = block.bytes(16);
 
     if (block.spoiled()) co_return out.damaged();
 
@@ -87,17 +98,42 @@ Task<void> streaminfo(Walk& block, Gathered& out) {
     out.into.properties.rate = rate;
     out.into.properties.channels = channels;
     out.into.properties.depth = depth;
+    out.lone.blocking = blocking;
+    out.lone.lossless = true;
+    out.lone.bitrate_mode = BitrateMode::variable;
 
-    if (samples > 0) out.into.properties.duration = std::chrono::milliseconds{static_cast<std::int64_t>(samples * 1000 / rate)};
+    if (std::any_of(md5.begin(), md5.end(), [](std::byte one) { return one != std::byte{0}; })) {
+        std::array<std::byte, 16> sum{};
+
+        std::copy(md5.begin(), md5.end(), sum.begin());
+        out.lone.md5 = sum;
+    }
+
+    if (samples > 0) {
+        out.lone.samples = samples;
+        out.into.properties.duration = std::chrono::milliseconds{static_cast<std::int64_t>(samples * 1000 / rate)};
+    }
 }
 
 // Vorbis comments (FLAC, Ogg Vorbis, Opus, FLAC in Ogg), starting at the vendor string length.
+// The vendor string names the library that wrote the stream ("reference libFLAC 1.4.3 20230623"),
+// so it is the encoder, unless one was found before it.
 Task<void> vorbis(Walk& block, Gathered& out) {
     co_await block.need(4);
 
     const std::uint32_t vendor = block.le32();
 
-    block.skip(vendor);
+    if (vendor <= most_text) {
+        co_await block.need(vendor);
+
+        std::string named = block.chars(vendor);
+
+        while (!named.empty() && (named.back() == ' ' || named.back() == '\0')) named.pop_back();
+
+        if (!block.spoiled() && out.lone.encoder.empty()) out.lone.encoder = std::move(named);
+    } else {
+        block.skip(vendor);
+    }
 
     co_await block.need(4);
 

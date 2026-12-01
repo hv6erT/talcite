@@ -530,7 +530,7 @@ void mastering_read(Walk& one, Track& track) {
             }
         } else if (inner->type == "dfLa") {
             // FLAC in MP4: ordinary FLAC blocks after the full atom header, the first one being
-            // STREAMINFO, which loads its own bytes.
+            // STREAMINFO, which loads its own bytes and tells what FLAC tells of its sound.
             Walk& flac = inner->body;
 
             flac.skip(4 + 4);
@@ -541,6 +541,10 @@ void mastering_read(Walk& one, Track& track) {
             co_await streaminfo(flac, aside);
 
             if (seen.properties.depth) track.sound.depth = seen.properties.depth;
+
+            track.stream.lossless = aside.lone.lossless;
+            track.stream.blocking = aside.lone.blocking;
+            track.stream.md5 = aside.lone.md5;
         }
     }
 }

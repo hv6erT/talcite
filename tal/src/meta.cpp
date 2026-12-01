@@ -11,6 +11,7 @@
 #include "tal/executor.hpp"
 #include "tal/trouble.hpp"
 
+#include "checking.hpp"
 #include "tagging.hpp"
 
 // Embedded metadata, ported from talcite-adapters' tags: the readers are our own, in tal-media,
@@ -88,6 +89,48 @@ Task<std::uint64_t> trailing(Reader& from, std::uint64_t size, tagging::Gathered
     if (last.damaged) out.damaged();
 
     co_return made;
+}
+
+// Whether `head`, the start of the content after the tags, is a format other than MPEG audio, which
+// has no signature of its own: then no frames are sought in it.
+bool foreign(const Bytes& head) {
+    return starts(head, "\xFF\xD8\xFF") || starts(head, "\x89PNG") || starts(head, "RIFF") || starts(head, "ftyp", 4) || starts(head, "\x1A\x45\xDF\xA3") ||
+           starts(head, "%PDF") || starts(head, "wvpk") || starts(head, "MAC ") || starts(head, "MPCK") || starts(head, "MP+") ||
+           starts(head, std::string_view{"II*\0", 4}) || starts(head, std::string_view{"MM\0*", 4});
+}
+
+// The check of the sound of `from`, by its format: FLAC after the tags before it, Ogg from the
+// start, MPEG audio between the tags before and after it; anything else is not supported. The tags
+// are read aside only to find where the sound starts and ends.
+Task<Check> checking_of(Reader& from, Progress& progress) {
+    tagging::Walk walk = co_await tagging::Walk::over(from);
+    const std::uint64_t size = walk.size();
+    Description aside;
+    tagging::Gathered out{aside};
+
+    out.spent->size = size;
+
+    const bool tagged = co_await tagging::id3v2_at(walk);
+
+    (void)co_await tagging::id3v2(walk, out);
+
+    const std::uint64_t audio = co_await tagging::ape_ahead(walk, out);
+    const Bytes head = co_await from.read(audio, 12);
+
+    if (!tagged && starts(head, "OggS")) {
+        checking::Source source{from, 0, size, progress};
+
+        co_return co_await checking::ogg_checked(source);
+    }
+
+    if (!tagged && foreign(head)) co_return Check{};
+
+    const std::uint64_t end = co_await trailing(from, size, out);
+    checking::Source source{from, audio, end, progress};
+
+    if (starts(head, "fLaC")) co_return co_await checking::flac_checked(source);
+
+    co_return co_await checking::mpeg_checked(source);
 }
 
 // The description with what a file of one sound lacks: it has no list of tracks, so its one stream
@@ -366,6 +409,39 @@ Task<Bytes> pictured(Path where, std::size_t which, Port<fs::Files> files) {
     fs::File file = co_await files->open(where);
     Opened from{std::move(file)};
     Bytes made = co_await pictured(from, which);
+
+    co_return made;
+}
+
+// The check of the sound of `from` read whole, on the pool, `progress` counting the bytes read: the
+// verdict, the frames and the damage, the samples, and for FLAC the MD5 and the loudness. A file
+// that is not FLAC, Ogg or MPEG audio is not supported. The reader's own trouble passes on, and so
+// does the cancellation of the task.
+Task<Check> checked(Reader& from, Progress& progress) {
+    Executor& back = co_await detail::Here{};
+    Check made;
+    std::exception_ptr failed;
+
+    co_await to(pool());
+
+    try {
+        made = co_await checking_of(from, progress);
+    } catch (...) {
+        failed = std::current_exception();
+    }
+
+    co_await to(back);
+
+    if (failed) std::rethrow_exception(failed);
+
+    co_return made;
+}
+
+// The check of the sound of the file `where`, opened through `files`.
+Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files) {
+    fs::File file = co_await files->open(where);
+    Opened from{std::move(file)};
+    Check made = co_await checked(from, progress);
 
     co_return made;
 }
