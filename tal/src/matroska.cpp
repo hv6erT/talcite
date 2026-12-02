@@ -461,7 +461,7 @@ struct Seen {
 // the codes of ITU-T H.273 (primaries, transfer, matrix), the range (1 limited, 2 full), the light
 // levels (MaxCLL, MaxFALL) and the mastering display; the chroma subsampling from the
 // subsampling of the two axes (the codec's own configuration, read after, has the last word).
-// None of the colours when the element says none of them.
+// The colours prevail over the stream's (`coloured`); none when the element says none of them.
 [[nodiscard]] Task<void> colour_read(Walk& body, Stream& made, Gathered& out) {
     Colour said;
     std::optional<std::uint64_t> across;
@@ -512,7 +512,7 @@ struct Seen {
 
     if (across && down && *across <= 1 && *down <= 1) made.chroma = *across == 0 ? "4:4:4" : *down == 1 ? "4:2:0" : "4:2:2";
 
-    if (!(said == Colour{})) made.colour = said;
+    coloured(said, made, true);
 }
 
 // The Video element of a track entry: the size, the display size (each side the picture's own
@@ -718,7 +718,7 @@ struct Seen {
 
     if (made.kind == Stream::Kind::video) profiled(made.codec, data, made);
 
-    if (made.kind == Stream::Kind::video) configured_encoder(data, made);
+    if (made.kind == Stream::Kind::video) configuration_read(data, made);
 
     if (made.codec == "h264" && data.size() > 4) entry.length_size = (std::to_integer<unsigned>(data[4]) & 3u) + 1;
     else if (made.codec == "hevc" && data.size() > 21) entry.length_size = (std::to_integer<unsigned>(data[21]) & 3u) + 1;
@@ -813,9 +813,45 @@ struct Seen {
     }
 }
 
-// One Tag of the Tags: the statistics mkvmerge writes for a track (BPS, NUMBER_OF_FRAMES,
-// NUMBER_OF_BYTES, in decimal), given to the stream whose UID its Targets name. Other tags are
-// passed.
+// A duration as the tags of Matroska write it, "HH:MM:SS.nnnnnnnnn" (the fraction of a second of
+// any length, or none), to the nearest millisecond; none for one written otherwise.
+[[nodiscard]] std::optional<std::chrono::milliseconds> clocked_tag(std::string_view text) {
+    std::uint64_t parts[3]{};
+    std::size_t at = 0;
+
+    for (std::size_t part = 0; part < 3; ++part) {
+        const auto [end, fault] = std::from_chars(text.data() + at, text.data() + text.size(), parts[part]);
+
+        if (fault != std::errc{} || end == text.data() + at) return std::nullopt;
+
+        at = static_cast<std::size_t>(end - text.data());
+
+        if (part < 2 && (at >= text.size() || text[at++] != ':')) return std::nullopt;
+    }
+
+    if (parts[1] >= 60 || parts[2] >= 60 || parts[0] > 1'000'000) return std::nullopt;
+
+    std::uint64_t nanoseconds = 0;
+
+    if (at < text.size()) {
+        if (text[at++] != '.' || at == text.size()) return std::nullopt;
+
+        std::uint64_t scale = 100'000'000;
+
+        for (; at < text.size(); ++at, scale /= 10) {
+            if (text[at] < '0' || text[at] > '9') return std::nullopt;
+
+            nanoseconds += static_cast<std::uint64_t>(text[at] - '0') * scale;
+        }
+    }
+
+    return std::chrono::milliseconds{static_cast<std::int64_t>(((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 1000 + (nanoseconds + 500'000) / 1'000'000)};
+}
+
+// One Tag of the Tags, given to the stream whose UID its Targets name: the statistics mkvmerge
+// writes for a track (BPS, NUMBER_OF_FRAMES, NUMBER_OF_BYTES, in decimal), the duration ffmpeg and
+// mkvmerge write (DURATION, `clocked_tag`), and the encoder ffmpeg writes (ENCODER) of a sound or
+// subtitles, a picture's coming from its SEI. Other tags are passed.
 [[nodiscard]] Task<void> statistics_read(Walk& body, Seen& seen, Gathered& out) {
     std::optional<std::uint64_t> uid;
     std::vector<std::pair<std::string, std::string>> said;
@@ -861,6 +897,9 @@ struct Seen {
     Stream& stream = out.into.streams[found->second];
 
     for (const auto& [name, value] : said) {
+        if (name == "DURATION") stream.duration = clocked_tag(value);
+        else if (name == "ENCODER" && stream.kind != Stream::Kind::video && !value.empty()) stream.encoder = value;
+
         std::uint64_t number = 0;
         const auto [end, fault] = std::from_chars(value.data(), value.data() + value.size(), number);
 

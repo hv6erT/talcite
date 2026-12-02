@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <variant>
 
 #include "tal/bytes.hpp"
 #include "tal/crypto.hpp"
@@ -28,6 +32,35 @@ namespace {
 // header (type, description, dimensions, data length) fits with room to spare; the whole value is
 // decoded only for the picture whose bytes are asked for.
 constexpr std::size_t glimpsed = 64 * 1024;
+
+// The layout of `channels` channels of FLAC in their default order (RFC 9639, 9.1.3), as MediaInfo
+// names it; none past eight.
+std::string flac_layout(unsigned channels) {
+    static constexpr std::array<std::string_view, 8> layouts{"M", "L R", "L R C", "L R Ls Rs", "L R C Ls Rs", "L R C LFE Ls Rs", "L R C LFE Cb Ls Rs", "L R C LFE Lb Rb Ls Rs"};
+
+    return channels >= 1 && channels <= layouts.size() ? std::string{layouts[channels - 1]} : std::string{};
+}
+
+// The layout a WAVEFORMATEXTENSIBLE_CHANNEL_MASK names, hexadecimal or decimal: its speakers in the
+// order of their bits, as MediaInfo names them; none for a value that is no mask or names none.
+std::string masked_layout(std::string_view value) {
+    static constexpr std::array<std::string_view, 18> speakers{"L", "R", "C", "LFE", "Lb", "Rb", "Lc", "Rc", "Cb", "Ls", "Rs", "Tc", "Tfl", "Tfc", "Tfr", "Tbl", "Tbc", "Tbr"};
+    const bool hex = value.starts_with("0x") || value.starts_with("0X");
+    std::uint32_t mask = 0;
+
+    if (hex) value.remove_prefix(2);
+
+    const auto [end, fault] = std::from_chars(value.data(), value.data() + value.size(), mask, hex ? 16 : 10);
+
+    if (fault != std::errc{} || end != value.data() + value.size()) return {};
+
+    std::string made;
+
+    for (std::size_t bit = 0; bit < speakers.size(); ++bit)
+        if ((mask >> bit & 1u) != 0) made += (made.empty() ? "" : " ") + std::string{speakers[bit]};
+
+    return made;
+}
 
 // A picture embedded in a comment in base64: a PICTURE block or, for COVERART, bare picture bytes.
 Task<void> encoded_picture(Walk& value, bool block, Gathered& out) {
@@ -67,12 +100,12 @@ Task<void> encoded_picture(Walk& value, bool block, Gathered& out) {
 
 }
 
-// The FLAC STREAMINFO block (34 bytes), shared with FLAC in Ogg: the shortest and the longest
-// block in samples, the smallest and the largest frame in bytes (zero when the encoder did not
-// know), the rate, channels, depth, the number of samples (zero when unknown) and the MD5 of the
-// decoded sound (zeros when the encoder did not compute it). FLAC is lossless, and its bitrate
-// varies with the sound. The caller computes the bitrate, because only it knows where the
-// metadata ends.
+// The FLAC STREAMINFO block (34 bytes), shared with FLAC in Ogg: the shortest and the longest block
+// in samples, the smallest and the largest frame in bytes (zero when the encoder did not know), the
+// rate, channels (laid out as FLAC lays them out by default, `flac_layout`), depth, the number of
+// samples (zero when unknown) and the MD5 of the decoded sound (zeros when the encoder did not
+// compute it). FLAC is lossless, and its bitrate varies with the sound. The caller computes the
+// bitrate, because only it knows where the metadata ends.
 Task<void> streaminfo(Walk& block, Gathered& out) {
     co_await block.need(34);
 
@@ -98,6 +131,7 @@ Task<void> streaminfo(Walk& block, Gathered& out) {
     out.into.properties.rate = rate;
     out.into.properties.channels = channels;
     out.into.properties.depth = depth;
+    out.lone.layout = flac_layout(channels);
     out.lone.blocking = blocking;
     out.lone.lossless = true;
     out.lone.bitrate_mode = BitrateMode::variable;
@@ -227,7 +261,8 @@ Task<void> picture_block(Walk& block, Gathered& out) {
     if (block.spoiled()) out.damaged();
 }
 
-// Native FLAC, starting at "fLaC".
+// Native FLAC, starting at "fLaC"; the layout of its channels the one its comment
+// WAVEFORMATEXTENSIBLE_CHANNEL_MASK names (`masked_layout`), when it names one.
 Task<void> flac(Walk& walk, Gathered& out) {
     walk.skip(4);
 
@@ -261,6 +296,11 @@ Task<void> flac(Walk& walk, Gathered& out) {
     }
 
     if (walk.spoiled()) out.damaged();
+
+    for (const Field& one : out.into.fields)
+        if (one.key == "WAVEFORMATEXTENSIBLE_CHANNEL_MASK")
+            if (const std::string* said = std::get_if<std::string>(&one.value))
+                if (std::string layout = masked_layout(*said); !layout.empty()) out.lone.layout = std::move(layout);
 
     const std::optional<std::chrono::milliseconds> lasting = out.into.properties.duration;
 

@@ -19,9 +19,9 @@
 // ISO-BMFF (m4a, m4b, mp4, mov), ported from talcite-adapters' tags. The file is a tree of atoms
 // (size, four-character type, content). The fields sit in moov/udta/meta/ilst: each atom there is
 // one field with a four-character key ("©nam", "aART", "trkn"), and a program's own field is "----"
-// with a namespace and a name, which are joined into a key like
-// "----:com.apple.iTunes:MusicBrainz Album Id". The values are carried by one or more "data" atoms
-// with a type: UTF-8 and UTF-16 text, signed and unsigned numbers, pictures (JPEG, PNG, BMP).
+// with a namespace and a name, which are joined into a key like "----:com.apple.iTunes:MusicBrainz
+// Album Id". The values are carried by one or more "data" atoms with a type: UTF-8 and UTF-16 text,
+// signed and unsigned numbers, pictures (JPEG, PNG, BMP).
 //
 // The number/total pair in "trkn" and "disk" is two numbers in one atom; it is given as the string
 // "5/12" in the spelling of ID3 TRCK, so that the caller parses one notation for both formats.
@@ -32,22 +32,25 @@
 // AAC entry is a nominal value, not a depth. A video track makes the file a video; without one it
 // is audio.
 //
-// Streams: every picture, sound and subtitle track, with its number and whether it is enabled (on
-// by default) from tkhd, its codec from the sample entry, its language from mdhd, a picture's size
-// from the sample entry, its bit depth, profile and chroma subsampling from hvcC, avcC and av1C,
-// its colours from colr, mdcv and clli, its display aspect from pasp, its frame rate from stts, a
-// sound's properties as above; the average bitrate from btrt or esds, else from the bytes of the
-// samples (stsz) over the track's duration, and the count of the samples. A sound's profile and
-// layout come from AAC's AudioSpecificConfig (esds) or Opus's dOps, and from the header of its
-// first sample (read where stco puts it, `sounded`); its delay after the picture from the edit
-// lists. A picture's encoder comes from the SEI of its first sample or of its hvcC, its Dolby
-// Vision from dvcC, dvvC or dvwC. A QuickTime text track counts as subtitles only when it is
-// enabled: disabled ones carry chapters, read from the track a tref names as chapters, else from
-// Nero's chpl.  The container: MPEG-4, its version the major brand of ftyp, the date of mvhd and
-// the application of the "©too" field.  The moov atom often comes after mdat, that is at the end of
-// a file of several hundred megabytes, so the content of atoms that do not matter here is skipped
-// instead of read. An atom that fits in the window is loaded together with its header; a larger one
-// (mdat, often moov) is read piece by piece, each structure loading the bytes it reads.
+// Streams: every picture, sound and subtitle track, with its number, whether it is enabled (on by
+// default) and the duration it presents from tkhd, its codec from the sample entry, its language
+// from mdhd, a picture's size from the sample entry, its bit depth, profile and chroma subsampling
+// from hvcC, avcC and av1C, its colours from colr, mdcv and clli (over those of the SPS's VUI and
+// the SEI of HDR10 in its configuration or first sample), whether it is CABAC and its frames of
+// reference from avcC, its display aspect from pasp, its frame rate from stts, a sound's properties
+// as above; the average bitrate from btrt or esds, else from the bytes of the samples (stsz) over
+// the track's duration, and the count of the samples. A sound's profile and layout come from AAC's
+// AudioSpecificConfig (esds) or Opus's dOps, and from the header of its first sample (read where
+// stco puts it, `sounded`); its delay after the picture from the edit lists. A picture's encoder
+// comes from the SEI of its first sample or of its hvcC, its Dolby Vision from dvcC, dvvC or dvwC.
+// A QuickTime text track counts as subtitles only when it is enabled: disabled ones carry chapters,
+// read from the track a tref names as chapters, else from Nero's chpl.  The container: MPEG-4, its
+// version the major brand of ftyp, its brands (the major one, then the compatible ones), the date
+// of mvhd and the application of the "©too" field.  The moov atom often comes after mdat, that is
+// at the end of a file of several hundred megabytes, so the content of atoms that do not matter
+// here is skipped instead of read. An atom that fits in the window is loaded together with its
+// header; a larger one (mdat, often moov) is read piece by piece, each structure loading the bytes
+// it reads.
 namespace tal::meta::tagging {
 
 namespace {
@@ -78,6 +81,9 @@ constexpr std::uint32_t most_edits = 8;
 // The bytes of a track's first sample read for its frame header, and of a decoder configuration
 // (hvcC, avcC, av1C), whose parameter sets may carry the encoder's SEI.
 constexpr std::uint64_t most_frame = 64 * 1024;
+
+// The most compatible brands of ftyp kept.
+constexpr std::size_t most_brands = 16;
 
 }
 
@@ -116,6 +122,9 @@ Task<std::optional<Box>> boxed(Walk& parent, Gathered& out) {
 }
 
 namespace {
+
+// A brand of ftyp without the spaces that pad it to four characters ("qt  ": "qt").
+[[nodiscard]] std::string trimmed_brand(const std::string& brand) { return brand.substr(0, brand.find_last_not_of(' ') + 1); }
 
 // The duration from an mvhd or mdhd atom: a 32-bit time scale and a duration that is 32-bit in
 // version 0 and 64-bit in version 1. None when the atom is truncated, the scale is zero or the
@@ -244,6 +253,7 @@ struct Marks {
 struct Track {
     std::string handler;
     bool enabled = true;
+    std::optional<std::uint64_t> presented;
     std::optional<std::chrono::milliseconds> duration;
     std::uint32_t scale = 0;
     std::optional<std::uint32_t> delta;
@@ -377,7 +387,7 @@ void mastering_read(Walk& one, Track& track) {
             if (const std::optional<std::uint16_t> depth = depth_in(codec, record)) track.stream.depth = depth;
 
             profiled(codec, record, track.stream);
-            configured_encoder(record, track.stream);
+            configuration_read(record, track.stream);
 
             if (codec == "h264" && record.size() > 4) track.length_size = (std::to_integer<unsigned>(record[4]) & 3u) + 1;
             else if (codec == "hevc" && record.size() > 21) track.length_size = (std::to_integer<unsigned>(record[21]) & 3u) + 1;
@@ -702,11 +712,12 @@ void timings_read(Walk& body, Track& track) {
 // Reads a trak atom into `track`, descending through mdia, minf and stbl, each inside the one
 // before as the standard nests them (`level` counts the steps taken), so that a file of atoms
 // nested a million deep, eight bytes each, is not followed: the number and whether it is enabled
-// from tkhd, the duration, the time scale and the language from mdhd, the handler ("soun", "vide",
-// "sbtl"…) from hdlr, from the first sample entry in stsd the codec (its type kept as the codec's
-// id) and, for a sound or a picture, what its entry tells, the durations of the samples from stts
-// and their count and bytes from stsz, where the first sample lies from stco or co64, and the edits
-// of edts; the tracks its tref names as chapters, and of a text track its tables of samples.
+// from tkhd with the duration it presents, the duration, the time scale and the language from mdhd,
+// the handler ("soun", "vide", "sbtl"…) from hdlr, from the first sample entry in stsd the codec
+// (its type kept as the codec's id) and, for a sound or a picture, what its entry tells, the
+// durations of the samples from stts and their count and bytes from stsz, where the first sample
+// lies from stco or co64, and the edits of edts; the tracks its tref names as chapters, and of a
+// text track its tables of samples.
 [[nodiscard]] Task<void> track_read(Walk& body, Track& track, Gathered& out, std::size_t level = 0) {
     constexpr std::array<std::string_view, 3> nested{"mdia", "minf", "stbl"};
 
@@ -734,7 +745,7 @@ void timings_read(Walk& body, Track& track) {
                 while (inner->body.left() >= 4 && track.chaptered.size() < most_named) track.chaptered.push_back(inner->body.be32());
             }
         } else if (box->type == "tkhd") {
-            co_await box->body.need(1 + 3 + 8 + 8 + 4);
+            co_await box->body.need(1 + 3 + 8 + 8 + 4 + 4 + 8);
 
             const std::uint8_t version = box->body.u8();
             const std::uint32_t flags = box->body.be24();
@@ -747,6 +758,12 @@ void timings_read(Walk& body, Track& track) {
             const std::uint32_t number = box->body.be32();
 
             if (!box->body.spoiled() && number > 0) track.stream.number = number;
+
+            box->body.skip(4);
+
+            const std::uint64_t presented = version == 1 ? box->body.be64() : box->body.be32();
+
+            if (!box->body.spoiled() && presented != ~std::uint64_t{0} && presented != 0xFFFFFFFFull) track.presented = presented;
         } else if (box->type == "mdhd") {
             co_await box->body.need(4 + 8 + 8 + 4 + 8 + 2);
 
@@ -795,9 +812,12 @@ void timings_read(Walk& body, Track& track) {
 // one, the samples over the duration of a varying one), a sound (with the properties of its
 // entry) or subtitles; none for other tracks (hints, time codes, metadata) and for a disabled
 // QuickTime text track, which carries chapters. The bitrate, where nothing gave it, is the bytes of
-// the samples over the duration of the track.
-[[nodiscard]] std::optional<Stream> streamed(Track track) {
+// the samples over the duration of the track. The duration of the stream is the one tkhd presents,
+// in the units of the movie (`movie_scale`), after its edits.
+[[nodiscard]] std::optional<Stream> streamed(Track track, std::uint32_t movie_scale) {
     Stream made = std::move(track.stream);
+
+    if (track.presented && movie_scale > 0) made.duration = std::chrono::milliseconds{static_cast<std::int64_t>(*track.presented * 1000 / movie_scale)};
 
     made.by_default = track.enabled;
 
@@ -810,7 +830,7 @@ void timings_read(Walk& body, Track& track) {
     if (track.handler == "vide") {
         made.kind = Stream::Kind::video;
 
-        if (!(track.colour == Colour{})) made.colour = track.colour;
+        coloured(track.colour, made, true);
 
         if (made.width && made.height) {
             const Ratio pixel = track.pixel.value_or(Ratio{1, 1});
@@ -1070,7 +1090,7 @@ void timings_read(Walk& body, Track& track) {
     co_return made;
 }
 
-// Parses an ISO-BMFF file of `size` bytes: the brand from ftyp, then the first moov with the
+// Parses an ISO-BMFF file of `size` bytes: the brands from ftyp, then the first moov with the
 // duration and the date (mvhd), the tracks and the metadata (meta in udta or directly in moov).
 // Sets the type (video with a video track, audio/mp4 with a sound track or an "M4" brand), the
 // properties of the first sound track, a bitrate averaged over the file size when the codec gives
@@ -1080,6 +1100,7 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
     Walk file{from, size, 0, size};
 
     std::string brand;
+    std::vector<std::string> brands;
     bool moov = false;
     bool video = false;
     std::optional<std::chrono::milliseconds> whole;
@@ -1097,8 +1118,13 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
         if (!top) break;
 
         if (top->type == "ftyp") {
-            co_await top->body.need(4);
+            co_await top->body.need(4 + 4 + 4 * most_brands);
             brand = top->body.chars(4);
+            top->body.skip(4);
+
+            brands = {brand};
+
+            while (top->body.left() >= 4 && brands.size() <= most_brands && !top->body.spoiled()) brands.push_back(top->body.chars(4));
 
             continue;
         }
@@ -1126,7 +1152,7 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
 
                 const std::size_t before = out.into.streams.size();
 
-                if (std::optional<Stream> stream = streamed(track)) out.stream(std::move(*stream));
+                if (std::optional<Stream> stream = streamed(track, movie_scale)) out.stream(std::move(*stream));
 
                 if (out.into.streams.size() > before) listed.emplace_back(track, before);
 
@@ -1182,7 +1208,9 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
 
     for (Chapter& one : chapters) out.chapter(std::move(one));
 
-    Container container{.format = "MPEG-4", .version = brand.substr(0, brand.find_last_not_of(' ') + 1), .made = made_at};
+    Container container{.format = "MPEG-4", .version = trimmed_brand(brand), .made = made_at};
+
+    for (const std::string& one : brands) container.brands.push_back(trimmed_brand(one));
 
     for (const Field& one : out.into.fields)
         if (one.scheme == Scheme::itunes && one.key == "©too")

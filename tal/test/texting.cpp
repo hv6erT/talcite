@@ -13,6 +13,8 @@
 
 #include "tal/testing.hpp"
 
+#include "unicode_of.hpp"
+
 // Text of tal::core: UTF-8 by the one rule of Table 3-7, wide strings for Windows, the cells and
 // clusters a terminal draws, wrapping, letter case, the order of languages and the rules by which
 // languages write numbers, sizes, dates and plurals.
@@ -509,6 +511,61 @@ TRIAL("Text: unmarked() gives the base letters") {
     SAME(text::unmarked("ß æ × 1 Ж"), std::string{"ß æ × 1 Ж"});
     SAME(text::unmarked("a\xff" "ą"), std::string{"a\xff" "a"});
     SAME(text::unmarked(""), std::string{});
+}
+
+// The normal form NFC (UAX #15): marks composed onto their letters, a singleton (Ångström, Ohm)
+// into the letter it stands for, marks reordered by their classes before they compose, one
+// blocked by a mark of its class left apart, an excluded composite left decomposed, Hangul built
+// from its jamo (U+11A7, before the trailing ones, left apart); ASCII and broken bytes as they
+// are. Then every case of the file Python made: the characters with a canonical decomposition,
+// whole and decomposed, Hangul and random marks.
+TRIAL("Text: composed() gives the normal form NFC") {
+    SAME(text::composed("Zaz\u0307o\u0301\u0142c\u0301 ge\u0328s\u0301la\u0328"), std::string{"Zażółć gęślą"});
+    SAME(text::composed("\u212B \u2126"), std::string{"\u00C5 \u03A9"});
+    SAME(text::composed("a\u0323\u0302"), std::string{"\u1EAD"});
+    SAME(text::composed("a\u0302\u0323"), std::string{"\u1EAD"});
+    SAME(text::composed("a\u0301\u0301"), std::string{"\u00E1\u0301"});
+    SAME(text::composed("\u0915\u093C"), std::string{"\u0915\u093C"});
+    SAME(text::composed("\u1100\u1161\u11A8"), std::string{"\uAC01"});
+    SAME(text::composed("\u1100\u1161\u11A7"), std::string{"\uAC00\u11A7"});
+    SAME(text::composed("Kraków"), std::string{"Kraków"});
+    SAME(text::composed("plain"), std::string{"plain"});
+    SAME(text::composed("a\xff" "e\u0301"), std::string{"a\xff" "e\u0301"});
+
+    std::size_t cases = 0;
+    std::size_t wrong = 0;
+
+    const std::string_view file = unicode_of::composed;
+
+    for (std::size_t from = 0; from < file.size();) {
+        const std::size_t end = std::min(file.find('\n', from), file.size());
+        const std::string_view line = file.substr(from, end - from);
+
+        from = end + 1;
+
+        if (line.empty() || line.front() == '#') continue;
+
+        const std::size_t parted = line.find(';');
+        const auto points = [](std::string_view hex) {
+            std::string made;
+
+            for (std::size_t at = 0; at < hex.size();) {
+                const std::size_t end = std::min(hex.find(' ', at), hex.size());
+
+                text::encoded(made, static_cast<char32_t>(std::stoul(std::string{hex.substr(at, end - at)}, nullptr, 16)));
+                at = end + 1;
+            }
+
+            return made;
+        };
+
+        ++cases;
+
+        if (text::composed(points(line.substr(0, parted))) != points(line.substr(parted + 1))) ++wrong;
+    }
+
+    SAME(wrong, std::size_t{0});
+    OUGHT(cases > 5000);
 }
 
 // The common order: a letter with marks stands with its base and after it when the rest is equal,

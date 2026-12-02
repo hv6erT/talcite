@@ -57,6 +57,8 @@ enum class Transfer : std::uint8_t { standard, pq, hlg };
 
 enum class BitrateMode : std::uint8_t { constant, variable };
 
+enum class Scan : std::uint8_t { progressive, interlaced, mbaff };
+
 struct Ratio {
     std::uint32_t numerator = 0;
     std::uint32_t denominator = 1;
@@ -130,6 +132,8 @@ struct Mpeg {
     std::optional<double> track_gain;
     std::optional<double> album_gain;
     std::optional<double> peak;
+    bool mid_side = false;
+    bool intensity = false;
 
     friend bool operator==(const Mpeg&, const Mpeg&) = default;
 };
@@ -175,6 +179,10 @@ struct Stream {
     std::optional<std::array<std::byte, 16>> md5;
     std::optional<Blocking> blocking;
     std::optional<Mpeg> mpeg;
+    std::optional<std::chrono::milliseconds> duration;
+    std::optional<bool> cabac;
+    std::optional<std::uint8_t> references;
+    std::optional<Scan> scan;
 
     friend bool operator==(const Stream&, const Stream&) = default;
 };
@@ -186,6 +194,7 @@ struct Container {
     std::string application;
     std::string library;
     std::optional<std::chrono::system_clock::time_point> made;
+    std::vector<std::string> brands;
 
     friend bool operator==(const Container&, const Container&) = default;
 };

@@ -2,9 +2,11 @@
 #include <bit>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -24,6 +26,8 @@
 #include "tal/testing.hpp"
 
 #include "failing.hpp"
+#include "media_of.hpp"
+#include "sounds_of.hpp"
 #include "tagging.hpp"
 
 // Trials of our metadata readers. The sample files were written by other people's tools (audio and
@@ -2482,8 +2486,9 @@ TRIAL("Meta: AVI — the duration from the header of the video stream") {
 
 // The streams of a Matroska file, from its track entries: the picture with its size, the depth from
 // Colour and the transfer (PQ is HDR10), the sounds with channels, rate and language, one named,
-// and what their first frames and configurations say; the subtitles. A lossy sound has no depth,
-// although ffmpeg writes the decoder's 32 bits.
+// and what their first frames and configurations say; the subtitles; each track's duration and the
+// encoder of each sound and subtitles from the tags ffmpeg writes, the picture progressive by its
+// hvcC. A lossy sound has no depth, although ffmpeg writes the decoder's 32 bits.
 TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track entries") {
     using Kind = meta::Stream::Kind;
 
@@ -2504,6 +2509,8 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     picture.constant_rate = true;
     picture.aspect = meta::Ratio{1, 1};
     picture.colour = meta::Colour{.primaries = 9, .transfer = 16, .matrix = 9, .full_range = false};
+    picture.duration = std::chrono::milliseconds{100};
+    picture.scan = meta::Scan::progressive;
 
     meta::Stream lector = stream(Kind::audio, "ac3", "pol");
     lector.codec_id = "A_AC3";
@@ -2519,6 +2526,8 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     lector.lossless = false;
     lector.bitrate = 96000;
     lector.delay = std::chrono::milliseconds{0};
+    lector.duration = std::chrono::milliseconds{100};
+    lector.encoder = "Lavc ac3";
 
     meta::Stream english = stream(Kind::audio, "aac", "eng");
     english.codec_id = "A_AAC";
@@ -2531,12 +2540,16 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     english.layout = "M";
     english.lossless = false;
     english.delay = std::chrono::milliseconds{0};
+    english.duration = std::chrono::milliseconds{228};
+    english.encoder = "Lavc aac";
 
     meta::Stream words = stream(Kind::subtitle, "srt", "pol");
     words.codec_id = "S_TEXT/UTF8";
     words.number = 4;
     words.by_default = false;
     words.forced = false;
+    words.duration = std::chrono::milliseconds{100};
+    words.encoder = "Lavc srt";
 
     SAME(got.type, std::string{"video/x-matroska"});
     OUGHT(got.streams == (std::vector<meta::Stream>{picture, lector, english, words}));
@@ -2799,21 +2812,26 @@ TRIAL("Meta: Matroska colour — H.273 codes, the range, the light levels and th
 }
 
 // The profile, the level and the tier, and the chroma subsampling, from the CodecPrivate of a
-// picture (hvcC, avcC, av1C), whose word on the chroma outweighs the Colour's.
+// picture (hvcC, avcC, av1C), whose word on the chroma outweighs the Colour's; of hvcC the scan its
+// flags of the source say (neither: not known).
 TRIAL("Meta: Matroska profiles — hvcC, avcC and av1C in CodecPrivate") {
     const std::string hevc = "0121" + std::string(20, '0') + "7b" + "000000" + "fe" + std::string(12, '0');
     const std::string high = "01640029ffe1000467640029010002" "68ee" "fef8f800";
     const std::string baseline = "0142401effe000";
     const std::string av1 = "81080c00";
+    const std::string interlaced = "0121" + std::string(8, '0') + "40" + std::string(10, '0') + "7b" + "000000" + "fe" + std::string(12, '0');
+    const std::string progressive = "0121" + std::string(8, '0') + "80" + std::string(10, '0') + "7b" + "000000" + "fe" + std::string(12, '0');
     const std::string subsampled = element("e0", element("55b0", element("55b3", "01") + element("55b4", "01")));
     const meta::Description got = described(mkv_of(tracks_of(track_of(1, 1, "V_MPEGH/ISO/HEVC", element("63a2", hevc) + subsampled) +
                                                              track_of(2, 1, "V_MPEG4/ISO/AVC", element("63a2", high)) +
                                                              track_of(3, 1, "V_MPEG4/ISO/AVC", element("63a2", baseline)) +
-                                                             track_of(4, 1, "V_AV1", element("63a2", av1)))));
+                                                             track_of(4, 1, "V_AV1", element("63a2", av1)) +
+                                                             track_of(5, 1, "V_MPEGH/ISO/HEVC", element("63a2", interlaced)) +
+                                                             track_of(6, 1, "V_MPEGH/ISO/HEVC", element("63a2", progressive)))));
 
-    OUGHT(got.streams.size() == 4);
+    OUGHT(got.streams.size() == 6);
 
-    if (got.streams.size() != 4) return;
+    if (got.streams.size() != 6) return;
 
     SAME(got.streams[0].profile, std::string{"Main@L4.1@High"});
     SAME(got.streams[0].chroma, std::string{"4:2:2"});
@@ -2823,10 +2841,15 @@ TRIAL("Meta: Matroska profiles — hvcC, avcC and av1C in CodecPrivate") {
     SAME(got.streams[2].chroma, std::string{"4:2:0"});
     SAME(got.streams[3].profile, std::string{"Main@L4@Main"});
     SAME(got.streams[3].chroma, std::string{"4:2:0"});
+    OUGHT(!got.streams[0].scan);
+    OUGHT(got.streams[4].scan == meta::Scan::interlaced);
+    OUGHT(got.streams[5].scan == meta::Scan::progressive);
+    SAME(got.streams[4].profile, std::string{"Main@L4.1@High"});
 }
 
 // The statistics mkvmerge writes into the Tags, found where the SeekHead says: the bitrate, the
-// frames and the bytes of the track whose UID the Targets name. Values that are no numbers, a
+// frames, the bytes and the duration (to the nearest millisecond) of the track whose UID the
+// Targets name; a duration written otherwise says nothing. Values that are no numbers, a
 // bitrate of nothing or over 32 bits, a UID of no track and a Tag without Targets are passed; a
 // SeekHead that points past the file or at something else gives nothing, and the file is whole.
 TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
@@ -2835,7 +2858,8 @@ TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
                                          track_of(3, 17, "S_TEXT/UTF8"));
     const std::string tags =
         element("1254c367", tag_of(0x1234, {{"BPS", "47300000"}, {"NUMBER_OF_FRAMES", "223000"}, {"NUMBER_OF_BYTES", "55000000000"}, {"DURATION", "02:35:00"}}) +
-                                tag_of(0x5678, {{"BPS", "4612x"}, {"NUMBER_OF_FRAMES", "-1"}, {"NUMBER_OF_BYTES", ""}}) + tag_of(0x9999, {{"BPS", "1"}}) +
+                                tag_of(0x5678, {{"BPS", "4612x"}, {"NUMBER_OF_FRAMES", "-1"}, {"NUMBER_OF_BYTES", ""}, {"DURATION", "00:00:01.0215"}}) +
+                                tag_of(0x9999, {{"BPS", "1"}}) +
                                 tag_of(0, {{"BPS", "2"}}));
     const std::size_t at = (seek_head_of("1254c367", 0).size() + info.size() + tracks.size()) / 2;
     const meta::Description got = described(mkv_of(seek_head_of("1254c367", at) + info + tracks + tags));
@@ -2846,7 +2870,9 @@ TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
         OUGHT(got.streams[0].bitrate == 47300000u);
         OUGHT(got.streams[0].frames == 223000u);
         OUGHT(got.streams[0].bytes == 55000000000u);
+        OUGHT(got.streams[0].duration == std::chrono::milliseconds{9'300'000});
         OUGHT(!got.streams[1].bitrate && !got.streams[1].frames && !got.streams[1].bytes);
+        OUGHT(got.streams[1].duration == std::chrono::milliseconds{1022});
         OUGHT(!got.streams[2].bitrate);
     }
 
@@ -2856,6 +2882,13 @@ TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
     const meta::Description nothing = described(mkv_of(seek_head_of("1254c367", at) + info + tracks + odd));
 
     OUGHT(nothing.streams.size() == 3 && !nothing.streams[0].bitrate && !nothing.streams[1].bitrate);
+
+    for (const std::string_view wrong : {"00:61:00", "00:00:01.", "1:2", "00:00:01.5x", "", "a:00:00"}) {
+        const std::string said = element("1254c367", tag_of(0x1234, {{"DURATION", std::string{wrong}}}));
+        const meta::Description unclocked = described(mkv_of(seek_head_of("1254c367", at) + info + tracks + said));
+
+        OUGHT(unclocked.streams.size() == 3 && !unclocked.streams[0].duration);
+    }
 
     for (const std::uint64_t wrong : {std::uint64_t{0xFFFF}, at - tracks.size() / 2}) {
         const meta::Description away = described(mkv_of(seek_head_of("1254c367", wrong) + info + tracks + tags));
@@ -2869,12 +2902,14 @@ TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
     OUGHT(other.streams.size() == 3 && !other.streams[0].bitrate);
 }
 
-// The streams of an MP4 file, one per track, each numbered and on by default (tkhd), with the
-// count and the bytes of its samples (stsz): the picture with its size from the sample entry, the
-// depth, profile and chroma from hvcC, the colours from colr (HLG), the frame rate from stts and
-// the bitrate from btrt; the sound with its properties, the language from mdhd and the bitrate
-// from esds; the timed text, with the bitrate of its bytes. An esds of MPEG-1 audio makes the
-// sound MP3. The container is MPEG-4 of the brand isom.
+// The streams of an MP4 file, one per track, each numbered and on by default (tkhd), with the count
+// and the bytes of its samples (stsz) and the duration tkhd presents: the picture with its size
+// from the sample entry, progressive by hvcC, the depth, profile and chroma from hvcC, the colours
+// from colr (HLG), the frame rate from stts and the bitrate from btrt; the sound with its
+// properties, the language from mdhd and the bitrate from esds; the timed text, with the bitrate of
+// its bytes. An esds of MPEG-1 audio makes the sound MP3. The container is MPEG-4 of the brand isom
+// (and of the brands isom, iso2, mp41). The duration of tkhd counts in the timescale of mvhd, and
+// the colours of colr prevail over those of the SPS.
 TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the languages") {
     using Kind = meta::Stream::Kind;
 
@@ -2897,6 +2932,8 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     picture.colour = meta::Colour{.primaries = 9, .transfer = 18, .matrix = 9, .full_range = false};
     picture.frames = 1;
     picture.bytes = 23;
+    picture.duration = std::chrono::milliseconds{100};
+    picture.scan = meta::Scan::progressive;
 
     meta::Stream sound = stream(Kind::audio, "aac", "pol");
     sound.codec_id = "mp4a";
@@ -2911,6 +2948,7 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     sound.layout = "M";
     sound.lossless = false;
     sound.delay = std::chrono::milliseconds{0};
+    sound.duration = std::chrono::milliseconds{100};
 
     meta::Stream words = stream(Kind::subtitle, "mov_text", "eng");
     words.codec_id = "tx3g";
@@ -2919,15 +2957,24 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     words.frames = 2;
     words.bytes = 5;
     words.bitrate = 400;
+    words.duration = std::chrono::milliseconds{100};
 
     SAME(got.type, std::string{"video/mp4"});
     OUGHT(got.streams == (std::vector<meta::Stream>{picture, sound, words}));
-    OUGHT(got.container == (meta::Container{.format = "MPEG-4", .version = "isom"}));
+    OUGHT(got.container == (meta::Container{.format = "MPEG-4", .version = "isom", .brands = {"isom", "isom", "iso2", "mp41"}}));
     OUGHT(!got.damaged);
 
     const meta::Description layer = described(patched(mp4_rich, "048080801740", "04808080176b"));
 
     OUGHT(layer.streams.size() == 3 && layer.streams[1].codec == "mp3");
+
+    const meta::Description slower = described(patched(mp4_rich, "6d766864" + std::string(24, '0') + "000003e8", "6d766864" + std::string(24, '0') + "00000258"));
+
+    OUGHT(!slower.streams.empty() && slower.streams[0].duration == std::chrono::milliseconds{166});
+
+    const meta::Description other = described(patched(mp4_rich, "636f6c726e636c780009", "636f6c726e636c780001"));
+
+    OUGHT(!other.streams.empty() && other.streams[0].colour && other.streams[0].colour->primaries == 1 && other.streams[0].colour->transfer == 18);
 }
 
 namespace {
@@ -2979,9 +3026,10 @@ namespace {
 
 }
 
-// The container of an MP4 file: its version is the major brand (without the padding of
-// QuickTime's "qt  "), its date the creation of mvhd in seconds since 1904 (in 64 bits in
-// version 1; zero says nothing), its application the "©too" field.
+// The container of an MP4 file: its version is the major brand (without the padding of QuickTime's
+// "qt  "), its brands the major one and then the compatible ones, its date the creation of mvhd in
+// seconds since 1904 (in 64 bits in version 1; zero says nothing), its application the "©too"
+// field.
 TRIAL("Meta: MP4 container — the brand, the date of mvhd and the application of ©too") {
     using namespace std::chrono;
 
@@ -2991,7 +3039,7 @@ TRIAL("Meta: MP4 container — the brand, the date of mvhd and the application o
     const meta::Description got = described(mp4_of("isom", movie + user));
 
     const meta::Container written{.format = "MPEG-4", .version = "isom", .application = "Lavf60.3.100",
-                                  .made = sys_days{year{2022} / 1 / 12} + hours{8} + minutes{14} + seconds{27}};
+                                  .made = sys_days{year{2022} / 1 / 12} + hours{8} + minutes{14} + seconds{27}, .brands = {"isom", "isom"}};
 
     OUGHT(got.container == written);
     OUGHT(got.properties.duration == milliseconds{5000});
@@ -3000,11 +3048,11 @@ TRIAL("Meta: MP4 container — the brand, the date of mvhd and the application o
     const std::string wide = box_of("mvhd", "0100000000000000de043e630000000000000000000003e80000000000001388" + std::string(160, '0'));
     const meta::Description quick = described(mp4_of("qt  ", wide));
 
-    OUGHT(quick.container == (meta::Container{.format = "MPEG-4", .version = "qt", .made = written.made}));
+    OUGHT(quick.container == (meta::Container{.format = "MPEG-4", .version = "qt", .made = written.made, .brands = {"qt", "qt"}}));
 
     const meta::Description plain = described(mp4_of("mp42", box_of("mvhd", "00000000" + std::string(16, '0') + "000003e800001388" + std::string(160, '0'))));
 
-    OUGHT(plain.container == (meta::Container{.format = "MPEG-4", .version = "mp42"}));
+    OUGHT(plain.container == (meta::Container{.format = "MPEG-4", .version = "mp42", .brands = {"mp42", "mp42"}}));
 }
 
 // The tracks of an MP4 file: the number and whether it is on by default from tkhd (of version 0 or
@@ -3818,7 +3866,8 @@ namespace {
 // The encoder and its settings from the SEI message x264 and x265 write into the first frame, as
 // MediaInfo writes them: in Matroska from the first block (its NAL units after lengths) or from
 // the parameter sets of CodecPrivate, in MP4 from the first sample or from the parameter sets of
-// hvcC, where ffmpeg keeps x265's, in TS from the first PES packets.
+// hvcC, where ffmpeg keeps x265's, in TS from the first PES packets (with CAVLC from the PPS and
+// the frames of reference from the SPS).
 TRIAL("Meta: the encoder from SEI — x264 and x265 in Matroska, MP4 and TS") {
     const meta::Description mkv = described(mkv_encoded);
 
@@ -3845,6 +3894,7 @@ TRIAL("Meta: the encoder from SEI — x264 and x265 in Matroska, MP4 and TS") {
     const meta::Description ts = described(ts_encoded);
 
     OUGHT(ts.streams.size() == 1 && ts.streams[0].encoder == "x264 core 164 r3108 31e19f9");
+    OUGHT(ts.streams.size() == 1 && ts.streams[0].cabac == false && ts.streams[0].references == 1);
 
     const std::string other = patched(ts_encoded, text_hex("x264 - core"), text_hex("x999 - core"));
 
@@ -4819,5 +4869,174 @@ TRIAL("Meta: tags of sound cut off while written leave the file as it was") {
             OUGHT(tal::wait(loop, tal::fs::read(file)) == raw);
             SAME(tal::wait(loop, tal::fs::list(folder)).size(), std::size_t{1});
         }
+    }
+}
+
+// What a picture's own stream says under its container (W6): HEVC whose colours are only in the VUI
+// of its SPS and HDR10 only in its SEI (the mastering display of Display P3, MaxCLL 1000 and
+// MaxFALL 400), progressive by its hvcC; each track's duration and the encoder of its sound from
+// the tags ffmpeg writes, the picture's encoder from its SEI.
+TRIAL("Meta: Matroska — the colours of the VUI, HDR10 of the SEI, and the tags of the tracks") {
+    const meta::Description got = described(tal::bytes(media_of::hdr));
+
+    if (got.streams.size() != 2) {
+        OUGHT(false);
+
+        return;
+    }
+
+    const meta::Stream& picture = got.streams[0];
+    const meta::Stream& sound = got.streams[1];
+
+    OUGHT(picture.colour && picture.colour->primaries == 9 && picture.colour->transfer == 16 && picture.colour->matrix == 9 && picture.colour->full_range == false);
+    OUGHT(picture.transfer == meta::Transfer::pq);
+    OUGHT(picture.colour && picture.colour->brightest_content == 1000 && picture.colour->brightest_frame == 400);
+
+    const std::optional<meta::Mastering> display = picture.colour ? picture.colour->mastering : std::nullopt;
+
+    OUGHT(display.has_value());
+
+    if (display) {
+        OUGHT(std::abs(display->primaries[0].x - 0.68) < 1e-9 && std::abs(display->primaries[0].y - 0.32) < 1e-9);
+        OUGHT(std::abs(display->primaries[1].x - 0.265) < 1e-9 && std::abs(display->primaries[1].y - 0.69) < 1e-9);
+        OUGHT(std::abs(display->primaries[2].x - 0.15) < 1e-9 && std::abs(display->primaries[2].y - 0.06) < 1e-9);
+        OUGHT(std::abs(display->white.x - 0.3127) < 1e-9 && std::abs(display->white.y - 0.329) < 1e-9);
+        OUGHT(std::abs(display->brightest - 1000) < 1e-9 && std::abs(display->darkest - 0.005) < 1e-9);
+    }
+
+    OUGHT(picture.scan == meta::Scan::progressive);
+    OUGHT(picture.duration == std::chrono::milliseconds{80});
+    OUGHT(picture.encoder.starts_with("x265 3.5+1-"));
+    OUGHT(sound.duration == std::chrono::milliseconds{103});
+    SAME(sound.encoder, std::string{"Lavc aac"});
+}
+
+// The colours of a container prevail over those of its stream, field by field, and a stream's fill
+// in only what the container leaves unsaid; the transfer of the stream follows the one that stays.
+// So in Matroska: the light levels of the Colour over those of the SEI in hvcC, which fill in a
+// track whose Colour tells none.
+TRIAL("Meta: the colours of a container over those of its stream") {
+    meta::Stream made;
+    const meta::Colour container{.primaries = 1, .full_range = true};
+    const meta::Colour stream{.primaries = 9, .transfer = 16, .matrix = 9, .full_range = false, .brightest_content = 1000};
+
+    meta::tagging::coloured(container, made, true);
+    meta::tagging::coloured(stream, made, false);
+
+    OUGHT(made.colour == (meta::Colour{.primaries = 1, .transfer = 16, .matrix = 9, .full_range = true, .brightest_content = 1000}));
+    OUGHT(made.transfer == meta::Transfer::pq);
+
+    meta::tagging::coloured(meta::Colour{.transfer = 18}, made, true);
+    meta::tagging::coloured(meta::Colour{.transfer = 1, .matrix = 1}, made, false);
+
+    OUGHT(made.colour && made.colour->transfer == 18 && made.colour->matrix == 9 && made.transfer == meta::Transfer::hlg);
+
+    meta::Stream plain;
+
+    meta::tagging::coloured(meta::Colour{}, plain, false);
+
+    OUGHT(!plain.colour && !plain.transfer);
+
+    const std::string lit = "0121" + std::string(20, '0') + "7b" + "000000" + "fd" + std::string(10, '0') + "01" + "27" + "0001" + "0009" + "4e01" + "9004" + "03eb00f1" + "80";
+    const std::string levels = element("e0", element("55b0", element("55bc", "03e8") + element("55bd", "0190")));
+    const meta::Description got = described(mkv_of(tracks_of(track_of(1, 1, "V_MPEGH/ISO/HEVC", element("63a2", lit) + levels) + track_of(2, 1, "V_MPEGH/ISO/HEVC", element("63a2", lit)))));
+
+    OUGHT(got.streams.size() == 2);
+
+    if (got.streams.size() != 2) return;
+
+    OUGHT(got.streams[0].colour && got.streams[0].colour->brightest_content == 1000 && got.streams[0].colour->brightest_frame == 400);
+    OUGHT(got.streams[1].colour && got.streams[1].colour->brightest_content == 1003 && got.streams[1].colour->brightest_frame == 241);
+}
+
+// H.264 as MediaInfo tells it: CABAC from the PPS, the frames of reference and the scan from the
+// SPS of avcC (MBAFF of an interlaced High, progressive of a Constrained Baseline), the depth of
+// eight bits a profile without it gives; an MP4's brands, the major one first, then the compatible
+// ones; each track's duration as tkhd presents it.
+TRIAL("Meta: H.264 — CABAC, the frames of reference, the scan; the brands of an MP4") {
+    const meta::Description mbaff = described(tal::bytes(media_of::interlaced));
+    const meta::Description baseline = described(tal::bytes(media_of::baseline));
+
+    if (mbaff.streams.size() != 1 || baseline.streams.size() != 1) {
+        OUGHT(false);
+
+        return;
+    }
+
+    OUGHT(mbaff.streams[0].cabac == true && mbaff.streams[0].references == 4 && mbaff.streams[0].scan == meta::Scan::mbaff && mbaff.streams[0].depth == 8);
+    OUGHT(mbaff.streams[0].duration == std::chrono::milliseconds{80});
+    OUGHT(mbaff.container && mbaff.container->brands == (std::vector<std::string>{"isom", "isom", "iso2", "avc1", "mp41"}));
+    OUGHT(baseline.streams[0].cabac == false && baseline.streams[0].references == 1 && baseline.streams[0].scan == meta::Scan::progressive && baseline.streams[0].depth == 8);
+}
+
+namespace {
+
+// The bytes of joint.mp3 (an ID3v2 tag of 20 bytes, the Info frame, then thirteen frames of sound
+// at 64 kb/s and 44.1 kHz) with the mode and its extension of each frame of sound, counted from
+// 1, as `moded` makes them of `frame` (the mode in bits 3–2, the extension in bits 1–0).
+template <typename Moded>
+[[nodiscard]] Bytes remoded(Moded moded) {
+    Bytes made = tal::bytes(sounds_of::joint);
+
+    for (std::size_t at = 20, frame = 0; at + 4 <= made.size(); ++frame) {
+        const unsigned padding = std::to_integer<unsigned>(made[at + 2]) >> 1 & 1u;
+
+        if (frame > 0) made[at + 3] = static_cast<std::byte>((std::to_integer<unsigned>(made[at + 3]) & 0x0Fu) | moded(frame) << 4);
+
+        at += 144'000 * 64 / 44'100 + padding;
+    }
+
+    return made;
+}
+
+}
+
+// The mode of MPEG audio: joint stereo with mid/side stereo by the extension of its mode, not with
+// intensity stereo; a stereo one is neither. The extensions of all frames of sound in joint stereo
+// count, the first ones quiet too: mid/side in the last frame only, intensity in one; a frame in
+// stereo says nothing by the bits of its extension.
+TRIAL("Meta: MP3 — mid/side and intensity stereo in joint stereo") {
+    const meta::Description joint = described(tal::bytes(sounds_of::joint));
+    const meta::Description plain = described(tal::bytes(sounds_of::cbr));
+
+    if (joint.streams.size() != 1 || plain.streams.size() != 1 || !joint.streams[0].mpeg || !plain.streams[0].mpeg) {
+        OUGHT(false);
+
+        return;
+    }
+
+    OUGHT(joint.streams[0].mpeg->mode == meta::Mpeg::Mode::joint && joint.streams[0].mpeg->mid_side && !joint.streams[0].mpeg->intensity);
+    OUGHT(plain.streams[0].mpeg->mode != meta::Mpeg::Mode::joint && !plain.streams[0].mpeg->mid_side && !plain.streams[0].mpeg->intensity);
+
+    const auto judged = [](const Bytes& bytes) {
+        const meta::Description got = described(bytes);
+
+        return got.streams.size() == 1 && got.streams[0].mpeg ? std::optional{std::pair{got.streams[0].mpeg->mid_side, got.streams[0].mpeg->intensity}} : std::nullopt;
+    };
+
+    OUGHT(judged(remoded([](std::size_t frame) { return frame == 13 ? 0b0110u : 0b0100u; })) == std::pair{true, false});
+    OUGHT(judged(remoded([](std::size_t frame) { return frame == 5 ? 0b0101u : 0b0100u; })) == std::pair{false, true});
+    OUGHT(judged(remoded([](std::size_t frame) { return frame == 2 ? 0b0011u : 0b0100u; })) == std::pair{false, false});
+}
+
+// The layout of FLAC's channels: as WAVEFORMATEXTENSIBLE_CHANNEL_MASK names it (5.1 of ffmpeg,
+// 0x3f), else as FLAC lays out its count by default: one, two, and the stereo file told by its
+// STREAMINFO (byte 20, bits 3–1) to hold from three to eight.
+TRIAL("Meta: FLAC — the layout of the channels by their mask or by default") {
+    SAME(described(tal::bytes(sounds_of::surround)).streams.at(0).layout, std::string{"L R C LFE Lb Rb"});
+    SAME(described(tal::bytes(sounds_of::stereo)).streams.at(0).layout, std::string{"L R"});
+    SAME(described(tal::bytes(sounds_of::mono)).streams.at(0).layout, std::string{"M"});
+
+    const std::vector<std::string> layouts{"L R C", "L R Ls Rs", "L R C Ls Rs", "L R C LFE Ls Rs", "L R C LFE Cb Ls Rs", "L R C LFE Lb Rb Ls Rs"};
+
+    for (unsigned channels = 3; channels <= 8; ++channels) {
+        Bytes bytes = tal::bytes(sounds_of::stereo);
+
+        bytes[20] = static_cast<std::byte>((std::to_integer<unsigned>(bytes[20]) & 0xF1u) | (channels - 1) << 1);
+
+        const meta::Description got = described(bytes);
+
+        OUGHT(got.streams.size() == 1 && got.streams[0].channels == channels);
+        SAME(got.streams.at(0).layout, layouts[channels - 3]);
     }
 }

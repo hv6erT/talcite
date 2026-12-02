@@ -16,7 +16,8 @@
 // Xing or Info header (LAME, variable bitrate), from a VBRI header (Fraunhofer), and without them
 // from the stream size at a constant bitrate, because that is all that is known without walking the
 // whole file. The header also gives the bitrate's mode (Xing and VBRI variable, Info and none
-// constant), and the LAME tag after Xing or Info the encoder and its settings (`lame`).
+// constant), the LAME tag after Xing or Info the encoder and its settings (`lame`), and the frames
+// of the first `glanced` bytes of sound whether joint stereo is mid/side or intensity stereo.
 //
 // A first frame is accepted only when a second one of the same version, layer and sample rate
 // follows it: the bytes FF Ex occur in garbage before the stream, in pictures embedded without a
@@ -28,6 +29,10 @@ namespace {
 // How many bytes from the start of the stream are searched for the first frame: enough to cover the
 // garbage that programs leave before the stream.
 constexpr std::size_t searched = 64 * 1024;
+
+// The bytes of the first frames of sound whose modes say whether joint stereo is mid/side or
+// intensity stereo.
+constexpr std::size_t glanced = 64 * 1024;
 
 constexpr std::array<std::array<std::uint16_t, 15>, 3> first{{
     {0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448},
@@ -154,6 +159,7 @@ struct Header {
     std::uint32_t samples = 0;
     std::uint32_t length = 0;
     std::uint32_t mode = 0;
+    std::uint32_t extension = 0;
     bool guarded = false;
     bool copyrighted = false;
     bool original = false;
@@ -184,6 +190,7 @@ struct Header {
                                 : later[made.layer == 1 ? 0 : 1][bitrate_bits];
     made.rate = rates[static_cast<std::size_t>(version)][rate_bits];
     made.mode = (word >> 6) & 3u;
+    made.extension = (word >> 4) & 3u;
     made.mono = made.mode == 3;
     made.guarded = ((word >> 16) & 1u) == 0;
     made.copyrighted = ((word >> 3) & 1u) != 0;
@@ -323,14 +330,28 @@ Task<bool> mpeg(Walk& walk, Gathered& out) {
     const Info info = info_of(frame, one, out.lone);
 
     // The flags of the sound are those of its first frame of sound: the encoder writes the Info
-    // frame with its own (LAME and ffmpeg as stereo, not joint, and not as the original).
+    // frame with its own (LAME and ffmpeg as stereo, not joint, and not as the original). Of Layer
+    // III in joint stereo, the extensions of the modes of the frames of sound in the first
+    // `glanced` bytes say whether it is mid/side or intensity stereo: an encoder turns them on
+    // frame by frame, often not in the first ones, which are quiet.
+    const std::uint64_t sound_at = info.xing ? start + one.length : start;
     Header sounding = one;
+    std::uint32_t extensions = 0;
 
-    if (info.xing && start + one.length + 4 <= end) {
-        const Bytes four = co_await from.read(start + one.length, 4);
-        const std::optional<Header> next = header(be32_of(four, 0));
+    if (sound_at + 4 <= end) {
+        const Bytes glance = co_await from.read(sound_at, static_cast<std::size_t>(std::min<std::uint64_t>(end - sound_at, glanced)));
 
-        if (next && fellow(one, *next)) sounding = *next;
+        for (std::size_t at = 0; at + 4 <= glance.size();) {
+            const std::optional<Header> next = header(be32_of(glance, at));
+
+            if (!next || !fellow(one, *next) || next->length == 0) break;
+
+            if (at == 0) sounding = *next;
+
+            if (next->mode == 1) extensions |= next->extension;
+
+            at += next->length;
+        }
     }
 
     Mpeg mpeg;
@@ -338,6 +359,8 @@ Task<bool> mpeg(Walk& walk, Gathered& out) {
     mpeg.version = one.version == 0 ? Mpeg::Version::one : one.version == 1 ? Mpeg::Version::two : Mpeg::Version::two_half;
     mpeg.layer = static_cast<std::uint8_t>(one.layer);
     mpeg.mode = static_cast<Mpeg::Mode>(sounding.mode);
+    mpeg.mid_side = one.layer == 3 && mpeg.mode == Mpeg::Mode::joint && (extensions & 2u) != 0;
+    mpeg.intensity = one.layer == 3 && mpeg.mode == Mpeg::Mode::joint && (extensions & 1u) != 0;
     mpeg.emphasis = sounding.emphasis;
     mpeg.guarded = sounding.guarded;
     mpeg.copyrighted = sounding.copyrighted;

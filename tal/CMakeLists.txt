@@ -21,7 +21,7 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(tal-core STATIC src/archive.cpp src/basics.cpp src/checksums.cpp src/crypto.cpp src/executor.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/task.cpp
-  src/collate.cpp src/json.cpp src/language.cpp src/mending.cpp src/settings.cpp src/text.cpp src/texts.cpp src/unicode.cpp src/wording.cpp src/xml.cpp src/zip.cpp
+  src/collate.cpp src/composing.cpp src/json.cpp src/language.cpp src/mending.cpp src/settings.cpp src/text.cpp src/texts.cpp src/unicode.cpp src/wording.cpp src/xml.cpp src/zip.cpp
   src/platform/bell.cpp src/platform/child_core.cpp src/platform/cipher_core.cpp src/platform/crypto_core.cpp src/platform/copy_core.cpp src/platform/disk.cpp src/platform/disk_core.cpp src/platform/file_core.cpp
   src/platform/language_core.cpp
   src/platform/trash_core.cpp src/platform/watch_core.cpp src/simulation.cpp)
@@ -496,13 +496,18 @@ if(TALCITE_TESTS)
   # The files of those texts travel inside the binary, which the trials on Windows run far from
   # the sources.
   tal_embedded(tal-test texts_of test/texts/en-US.json test/texts/pl-PL.json)
+  # The normal forms NFC of Unicode 15.1 that Python gives, for the trial of `text::composed`.
+  tal_embedded(tal-test unicode_of test/unicode/composed.txt)
   # The documents of the trials of the text version of PDF and the texts they are to give.
   tal_embedded(tal-test documents_of test/documents/lmodern.pdf test/documents/ot1.pdf test/documents/bitmap.pdf)
   tal_embedded(tal-test expected_of test/documents/lmodern.txt test/documents/ot1.txt test/documents/bitmap.txt)
   # The sound files of the trials of checking sound, made by ffmpeg.
   tal_embedded(tal-test sounds_of test/sounds/silence.flac test/sounds/noise.flac test/sounds/fixed.flac test/sounds/leftside.flac test/sounds/rightside.flac test/sounds/wasted.flac
     test/sounds/stereo.flac test/sounds/surround.flac test/sounds/mono.flac test/sounds/deep.flac test/sounds/tone.flac
-    test/sounds/flac.oga test/sounds/vorbis.ogg test/sounds/opus.opus test/sounds/vbr.mp3 test/sounds/cbr.mp3)
+    test/sounds/flac.oga test/sounds/vorbis.ogg test/sounds/opus.opus test/sounds/vbr.mp3 test/sounds/cbr.mp3 test/sounds/joint.mp3)
+  # Pictures made by ffmpeg whose streams say what their containers do not: HEVC with the SEI of
+  # HDR10 and the colours only in its VUI, H.264 in MBAFF and in Constrained Baseline.
+  tal_embedded(tal-test media_of test/media/hdr.mkv test/media/interlaced.mp4 test/media/baseline.mkv)
 
   if(TAL_PDFIUM)
     # The trials of PDFium run tal-render-pdfium beside them.

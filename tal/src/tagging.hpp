@@ -215,6 +215,8 @@ struct Box {
 
 [[nodiscard]] Transfer transfer_of(std::uint64_t code);
 
+void coloured(const Colour& said, Stream& made, bool prevail);
+
 void profiled(std::string_view codec, std::span<const std::byte> data, Stream& made);
 
 [[nodiscard]] std::string avc_named(unsigned profile, unsigned constraints, unsigned level);
@@ -233,7 +235,7 @@ void sequenced(std::span<const std::byte> elementary, Stream& made);
 
 void encoded(std::span<const std::byte> frame, unsigned length_size, Stream& made);
 
-void configured_encoder(std::span<const std::byte> record, Stream& made);
+void configuration_read(std::span<const std::byte> record, Stream& made);
 
 [[nodiscard]] std::optional<DolbyVision> dolby_vision_of(std::span<const std::byte> record);
 

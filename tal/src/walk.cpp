@@ -639,8 +639,9 @@ namespace {
 }
 
 // HEVC's decoder configuration (hvcC): the profile of general_profile_idc, the level of
-// general_level_idc (thirty to a level, three to a tenth), the tier of general_tier_flag, and the
-// chroma subsampling of chroma_format_idc.
+// general_level_idc (thirty to a level, three to a tenth), the tier of general_tier_flag, the
+// chroma subsampling of chroma_format_idc, and the scan by general_progressive_source_flag and
+// general_interlaced_source_flag (neither: not known).
 void hevc_profiled(std::span<const std::byte> data, Stream& made) {
     if (data.size() < 17 || byte_at(data, 0) != 1) return;
 
@@ -651,6 +652,9 @@ void hevc_profiled(std::span<const std::byte> data, Stream& made) {
     if (std::string name = hevc_named(profile, high, level); !name.empty()) made.profile = std::move(name);
 
     made.chroma = chroma_of(byte_at(data, 16));
+
+    if ((byte_at(data, 6) & 0x80u) != 0) made.scan = Scan::progressive;
+    else if ((byte_at(data, 6) & 0x40u) != 0) made.scan = Scan::interlaced;
 }
 
 // AVC's decoder configuration (avcC): the profile of AVCProfileIndication (Baseline under
@@ -857,6 +861,29 @@ std::optional<Ratio> frame_rate_of(double per_second) {
     if (thousands >= 1 && std::abs(thousands * 1000 / 1001 - per_second) <= near) return reduced(static_cast<std::uint64_t>(thousands) * 1000, 1001);
 
     return reduced(static_cast<std::uint64_t>(std::llround(per_second * 1000)), 1000);
+}
+
+// The colours `said` put into the colours of `made`: each one `said` tells over the one `made` has
+// when they `prevail` (a container's over its stream's), else only where `made` tells none (a
+// stream's under its container's); the transfer of `made` follows a transfer put. Nothing for
+// colours that tell nothing.
+void coloured(const Colour& said, Stream& made, bool prevail) {
+    if (said == Colour{}) return;
+
+    Colour& held = made.colour ? *made.colour : made.colour.emplace();
+    const auto put = [prevail](auto& to, const auto& from) {
+        if (from && (prevail || !to)) to = from;
+    };
+
+    if (said.transfer && (prevail || !held.transfer)) made.transfer = transfer_of(*said.transfer);
+
+    put(held.primaries, said.primaries);
+    put(held.transfer, said.transfer);
+    put(held.matrix, said.matrix);
+    put(held.full_range, said.full_range);
+    put(held.brightest_content, said.brightest_content);
+    put(held.brightest_frame, said.brightest_frame);
+    put(held.mastering, said.mastering);
 }
 
 // The transfer of a picture by the code of ITU-T H.273: 16 is PQ (HDR10, Dolby Vision), 18 is HLG;
