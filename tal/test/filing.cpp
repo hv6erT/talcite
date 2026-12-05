@@ -324,6 +324,7 @@ FILES_TRIAL("listing() gives the entries in portions, the same as list(); a miss
     OUGHT(desk.refused(tal::fs::Listing{}.next()) == tal::Kind::missing);
 }
 
+// Every entry of a tree under the folder that holds it, also deep in a folder of many entries.
 FILES_TRIAL("walk() gives the whole tree, each folder before what it holds", files_trial_3) {
     Desk desk;
 
@@ -340,6 +341,23 @@ FILES_TRIAL("walk() gives the whole tree, each folder before what it holds", fil
     for (int one = 0; one < 40; ++one) desk.run(desk.files.make(desk.at("/g/d" + std::to_string(one) + "/e")));
 
     SAME(desk.run(desk.files.walk(desk.at("/g"))).size(), std::size_t{80});
+
+    desk.run(desk.files.make(desk.at("/h/a/b")));
+
+    for (int one = 0; one < 40; ++one) desk.put("/h/a/b/" + std::to_string(one) + ".txt", "x");
+
+    desk.put("/h/a/z.txt", "y");
+
+    const std::vector<tal::fs::Entry> deep = desk.run(desk.files.walk(desk.at("/h")));
+
+    SAME(deep.size(), std::size_t{43});
+
+    for (const tal::fs::Entry& one : deep) {
+        const std::string name{one.where.name()};
+        const std::string folder = name == "a" ? "/h" : name == "b" || name == "z.txt" ? "/h/a" : "/h/a/b";
+
+        SAME(one.where.parent().stored(), desk.stored({folder}).front());
+    }
 }
 
 FILES_TRIAL("make() makes every missing folder; a file in the way or a missing folder refuses", files_trial_4) {

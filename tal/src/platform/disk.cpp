@@ -155,14 +155,19 @@ void not_root(const Path& given, std::string_view what) {
     if (given.root()) throw Trouble{::tal::Kind::denied, given.text() + " cannot be " + std::string{what} + ".", given.text()};
 }
 
-// Appends the entries below the folder, each folder before what it holds, links not followed.
+// Appends the entries below the folder, each folder before what it holds, links not followed. A
+// folder is gone into by a copy of its path: what it holds goes into `found` too and may move it.
 void walked(const Path& shown, const path& folder, std::vector<fs::Entry>& found) {
     for (const Entry& one : listed(folder)) {
         if (core::stopped()) throw Cancelled{};
 
         found.push_back(entered(one, shown / core::told(one.where.filename()).stored()));
 
-        if (one.kind == platform::Kind::folder) walked(found.back().where, one.where, found);
+        if (one.kind != platform::Kind::folder) continue;
+
+        const Path inside = found.back().where;
+
+        walked(inside, one.where, found);
     }
 }
 
