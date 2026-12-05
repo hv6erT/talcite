@@ -1,5 +1,7 @@
 #include "tal/process.hpp"
 
+#include "platform/core.hpp"
+
 #include "tal/trouble.hpp"
 
 // Processes of tal::core: the handle a program works with, the free way to run one to its end,
@@ -308,6 +310,23 @@ Task<Process> Scripted::start(Command what) {
 
         co_return Process{acting, our_input, our_output, command.merged ? ended_stream() : our_errors};
     }(state_, std::move(what));
+}
+
+// The program `name` beside our own (with ".exe" on Windows), as a whole path: never one looked for
+// in PATH, where anyone could put one of that name. Empty when the system cannot tell where our own
+// program is. Whether it is there is for the caller to ask.
+Path beside_us(std::string_view name) {
+    try {
+        platform::path made = platform::core::own_program().parent_path() / platform::path{std::string{name}};
+
+#ifdef _WIN32
+        made += ".exe";
+#endif
+
+        return platform::core::told(made);
+    } catch (const Trouble&) {
+        return {};
+    }
 }
 
 }

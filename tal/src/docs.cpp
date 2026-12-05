@@ -305,21 +305,6 @@ bool pdf_head(std::span<const std::byte> head) {
     return text.find("%PDF-") != std::string_view::npos;
 }
 
-// The program `name` beside our own, as a whole path: never one looked for in PATH, where anyone
-// could put one of that name. Empty when the system cannot tell where our own program is.
-Path beside_us(std::string_view name) {
-    try {
-        platform::path made = platform::core::own_program().parent_path() / platform::path{std::string{name}};
-
-#ifdef _WIN32
-        made += ".exe";
-#endif
-
-        return platform::core::told(made);
-    } catch (const Trouble&) {
-        return {};
-    }
-}
 
 class Engine : public std::enable_shared_from_this<Engine> {
 public:

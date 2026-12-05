@@ -179,4 +179,6 @@ private:
     std::shared_ptr<State> state_;
 };
 
+[[nodiscard]] Path beside_us(std::string_view name);
+
 }
