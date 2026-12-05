@@ -83,6 +83,8 @@ public:
 
     [[nodiscard]] int joined() const;
 
+    [[nodiscard]] int spaced() const;
+
     [[nodiscard]] const std::string& named() const;
 
     [[nodiscard]] int version() const;

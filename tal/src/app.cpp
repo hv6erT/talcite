@@ -536,15 +536,19 @@ Blocks blocked(const Capabilities& compat, const Setup& wish) {
     return want < most ? want : most;
 }
 
-// How this terminal draws emoji sequences, from the probe's widths: a programmer (woman, ZWJ,
-// laptop) two columns wide means it joins the sequence, a red heart with the emoji selector two
-// columns wide means the selector widens. Without an answer the rendering stays tal's usual one.
+// How this terminal draws emoji sequences and spacing marks, from the probe's widths: a programmer
+// (woman, ZWJ, laptop) two columns wide means it joins the sequence, a red heart with the emoji
+// selector two columns wide means the selector widens, a Thai letter with its spacing vowel two
+// columns wide means the vowel takes a cell of its own. Without an answer the rendering stays tal's
+// usual one.
 text::Rendering drawn(const Capabilities& compat) {
     text::Rendering made;
 
     if (compat.joined() > 0) made.joined = compat.joined() <= 2;
 
     if (compat.varied() > 0) made.presented = compat.varied() >= 2;
+
+    if (compat.spaced() > 0) made.spaced = compat.spaced() >= 2;
 
     return made;
 }

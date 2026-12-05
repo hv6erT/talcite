@@ -235,6 +235,22 @@ TRIAL("Scene: the document gets the scene's colors, Unicode and rendering") {
     SAME(styled.more(), std::string_view{">"});
 }
 
+// On a terminal that joins a spacing vowel to its letter, a Thai word takes the cells of its letters
+// and what follows it stays in place; on one that does not, the vowel takes a cell of its own.
+TRIAL("Scene: a spacing vowel takes a cell only where the terminal gives it one") {
+    for (const bool spaced : {false, true}) {
+        Scene scene{{.screen = {8, 1}, .rendering = tal::text::Rendering{true, true, spaced}}};
+        Document document{scene.time()};
+        Worded& worded = document.children().add<Worded>();
+
+        worded.text = "\xe0\xb8\x81\xe0\xb8\xb3|";
+        scene.show(document);
+
+        SAME(scene.at({0, 0}).cluster, spaced ? std::string{"\xe0\xb8\x81"} : std::string{"\xe0\xb8\x81\xe0\xb8\xb3"});
+        SAME(scene.at({spaced ? 2 : 1, 0}).cluster, std::string{"|"});
+    }
+}
+
 // Every input ends as an application's turn does: a frame when anything changed, none otherwise.
 TRIAL("Scene: keys, text and paste reach the document, and the frame follows the change") {
     Scene scene{{.screen = {10, 1}}};

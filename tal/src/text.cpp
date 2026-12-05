@@ -345,9 +345,13 @@ int alone(char32_t one) {
 }
 
 // Whether the character joins the one before it on this terminal. `pictorial` says whether the
-// cluster began with a pictograph, for the emoji after a ZWJ; `before` is the character before.
+// cluster began with a pictograph, for the emoji after a ZWJ; `before` is the character before. A
+// spacing mark (Thai ำ, Devanagari ि) joins only on a terminal that joins it as UAX #29 does
+// (`Rendering::spaced` false), where it takes no cell of its own.
 bool joining(char32_t before, char32_t one, bool pictorial, Rendering how) {
     if (unicode::control(one)) return false;
+
+    if (unicode::spacing(one)) return !how.spaced;
 
     if (unicode::modifier(one)) return how.joined;
 

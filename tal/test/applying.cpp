@@ -449,7 +449,8 @@ TRIAL("App: hovering without the mouse asks for nothing") {
 
 // The wish for block glyphs is bounded by what the terminal does not break up (here an octant
 // takes two cells, a sextant one); the rendering of emoji follows the probe's widths, two columns
-// meaning a joined sequence and a wide heart.
+// meaning a joined sequence and a wide heart; a Thai letter with its spacing vowel in one column
+// joins the vowel, in two leaves it a cell of its own.
 TRIAL("App: the blocks stay under the measured ceiling, the rendering follows the widths") {
     Rig rig;
     Setup wish;
@@ -461,6 +462,22 @@ TRIAL("App: the blocks stay under the measured ceiling, the rendering follows th
 
     OUGHT(app.abilities().blocks == tal::Blocks::sextants);
     OUGHT(app.abilities().rendering == (tal::text::Rendering{true, true}));
+
+    Rig joining;
+
+    joining.line = scripted("\x1b[1;3R\x1b[1;3R\x1b[1;3R\x1b[1;2R\x1b[1;2R\x1b[1;2R\x1b[?62;1c");
+
+    const App windows{Setup{}, joining.console(), joining.time()};
+
+    OUGHT(windows.abilities().rendering == (tal::text::Rendering{true, true, false}));
+
+    Rig apart;
+
+    apart.line = scripted("\x1b[1;3R\x1b[1;3R\x1b[1;3R\x1b[1;2R\x1b[1;2R\x1b[1;3R\x1b[?62;1c");
+
+    const App xterm{Setup{}, apart.console(), apart.time()};
+
+    OUGHT(xterm.abilities().rendering == (tal::text::Rendering{true, true, true}));
 }
 
 TRIAL("App: without wishes the mouse and the screen follow the measurement") {

@@ -96,6 +96,11 @@ std::string asking() {
     made += "\r\xf0\x9f\xac\x80\x1b[6n\r\x1b[K";
     made += "\r\xf0\x9c\xb4\x80\x1b[6n\r\x1b[K";
 
+    // A Thai letter with its spacing vowel (กำ): one cell on a terminal that joins the vowel to the
+    // letter, as UAX #29 makes them one cluster (Windows Terminal), two on one that gives the vowel
+    // a cell of its own (xterm, the old Windows console).
+    made += "\r\xe0\xb8\x81\xe0\xb8\xb3\x1b[6n\r\x1b[K";
+
     made += "\x1b[c";
 
     return made;
@@ -134,6 +139,7 @@ struct Capabilities::Held {
     int wide = 0;
     int varied = 0;
     int joined = 0;
+    int spaced = 0;
 
     Graphics graphics = Graphics::none;
 
@@ -299,6 +305,7 @@ void Capabilities::probe() const {
     if (held_->measured.size() > 2) held_->joined = held_->measured[2];
     if (held_->measured.size() > 3) held_->sextant = held_->measured[3];
     if (held_->measured.size() > 4) held_->octant = held_->measured[4];
+    if (held_->measured.size() > 5) held_->spaced = held_->measured[5];
 }
 
 namespace {
@@ -637,6 +644,14 @@ int Capabilities::joined() const {
     ready();
 
     return held_->joined;
+}
+
+// The measured width, in columns, of a Thai letter with its spacing vowel; zero when the terminal
+// did not answer.
+int Capabilities::spaced() const {
+    ready();
+
+    return held_->spaced;
 }
 
 // The terminal's name: from Secondary DA when the family is known, else from the environment.

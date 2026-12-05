@@ -421,6 +421,27 @@ TRIAL("Text: emoji sequences follow the terminal's rendering") {
     SAME(text::width(heart + selector, apart), 1);
 }
 
+// A spacing vowel (Thai ำ, Lao ຳ, Devanagari ि) takes a cell of its own on a terminal that gives
+// it one, as xterm does; on one that joins it to its letter, as Windows Terminal does, the letter
+// and the vowel are one cluster of the letter's width, and the rest of the line stays in place.
+TRIAL("Text: a spacing mark joins its letter where the terminal joins it") {
+    const std::string thai = "\xe0\xb8\x81\xe0\xb8\xb3";
+    const std::string lao = "\xe0\xba\xab\xe0\xba\xb3";
+    const std::string hindi = "\xe0\xa4\x95\xe0\xa4\xbf";
+    constexpr Rendering spaced{true, true, true};
+    constexpr Rendering unspaced{true, true, false};
+
+    SAME(parted(thai + "a", spaced), std::string{"\xe0\xb8\x81|\xe0\xb8\xb3|a"});
+    SAME(text::width(thai + lao + hindi, spaced), 6);
+    SAME(parted(thai + "a", unspaced), thai + "|a");
+    SAME(parted(lao + hindi, unspaced), lao + "|" + hindi);
+    SAME(text::width(thai + lao + hindi, unspaced), 3);
+    SAME(text::width("x" + thai + "y", unspaced), 3);
+    SAME(text::after(thai + "a", 0, unspaced), thai.size());
+    SAME(text::before(thai + "a", thai.size(), unspaced), std::size_t{0});
+    SAME(text::width("\xe0\xb8\xb3", unspaced), 1);
+}
+
 TRIAL("Text: a format character alone shows nothing, a mark alone takes a cell") {
     SAME(text::width("a\xe2\x80\x8b" "b"), 2);
     SAME(text::width(acute), 1);
@@ -428,16 +449,16 @@ TRIAL("Text: a format character alone shows nothing, a mark alone takes a cell")
 }
 
 // Walking back finds the same boundaries as walking forward, for strings mixed from every kind of
-// character, in both renderings.
+// character, in every rendering.
 TRIAL("Text: walking back agrees with walking forward") {
     const std::vector<std::string> pieces{"a", "\xc5\x82", acute, "\xcc\xa8", zwj, woman, laptop, thumb, tone,
                                           heart, selector, "\xf0\x9f\x87\xb5", "\xf0\x9f\x87\xb1", "\xe4\xbd\xa0",
                                           "\xe1\x84\x92", "\xe1\x85\xa1", "\xe1\x86\xab", "\xea\xb0\x80", "\r", "\n",
-                                          "\xe2\x80\x8b", " "};
+                                          "\xe2\x80\x8b", " ", "\xe0\xb8\x81", "\xe0\xb8\xb3", "\xe0\xa4\xbf"};
 
     std::mt19937 random{20261013};
 
-    for (const Rendering how : {joined, apart}) {
+    for (const Rendering how : {joined, apart, Rendering{true, true, false}}) {
         for (int round = 0; round < 3000; ++round) {
             std::string given;
 

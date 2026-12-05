@@ -108,6 +108,16 @@ TRIAL("Capabilities: the width measurements come back in order") {
     SAME(one.joined(), 2);
 }
 
+// The sixth measurement is a Thai letter with its spacing vowel: one column on a terminal that joins
+// them.
+TRIAL("Capabilities: the width of a spacing vowel is measured last") {
+    const Taped one{"\x1b[1;3R\x1b[1;2R\x1b[1;3R\x1b[1;2R\x1b[1;2R\x1b[1;2R\x1b[?62;1c"};
+
+    SAME(one.joined(), 2);
+    SAME(one.spaced(), 1);
+    OUGHT(one.asked().find("\r\xe0\xb8\x81\xe0\xb8\xb3\x1b[6n") != std::string::npos);
+}
+
 TRIAL("Capabilities: XTGETTCAP raises color to full") {
     const Taped one{modern};
 
@@ -151,6 +161,7 @@ TRIAL("Capabilities: a silent terminal stays at the floor") {
     SAME(one.wide(), 0);
     SAME(one.varied(), 0);
     SAME(one.joined(), 0);
+    SAME(one.spaced(), 0);
 }
 
 TRIAL("Capabilities: without a terminal not a single byte is sent") {

@@ -35,6 +35,7 @@ void encoded(std::string& into, char32_t point);
 struct Rendering {
     bool joined = true;
     bool presented = true;
+    bool spaced = true;
 
     friend bool operator==(const Rendering&, const Rendering&) = default;
 };
