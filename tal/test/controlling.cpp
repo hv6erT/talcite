@@ -340,6 +340,42 @@ TRIAL("Button: its action's text and letter, run by Enter, space and a click") {
 
     SAME(stage.scene.row(0), std::string{"[< Open >]    "});
     OUGHT(button.measured(Limits{{0, 0}, {14, 1}}) == (Size{10, 1}));
+    OUGHT(button.has_class("primary"));
+
+    button.primary = false;
+
+    OUGHT(!button.has_class("primary"));
+}
+
+// The edges of a button are the sheet's glyphs: a sheet that leaves them empty shows the text with
+// a space on each side, the primary button as wide as any other and told apart by its class.
+TRIAL("Button: its edges come from the sheet's glyphs, which may be empty") {
+    Stage stage{Size{14, 2}};
+    auto open = std::make_shared<Action>("Open", U'o');
+    auto keep = std::make_shared<Action>("Keep");
+
+    stage.document.sheet(StyleSheet::parsed(R"({"rules": [{"select": "button.primary", "style": {"ink": "#00ff00"}}],
+        "glyphs": {"button.left": "", "button.right": "", "button.primary.left": "", "button.primary.right": ""}})"));
+
+    tal::Column& column = stage.document.children().add<tal::Column>();
+    tal::Button& plain = column.children().add<tal::Button>(open);
+    tal::Button& primary = column.children().add<tal::Button>(keep);
+
+    primary.primary = true;
+    stage.shown();
+
+    SAME(stage.scene.row(0), std::string{" Open         "});
+    SAME(stage.scene.row(1), std::string{" Keep         "});
+    OUGHT(plain.measured(Limits{{0, 0}, {14, 1}}) == (Size{6, 1}));
+    OUGHT(primary.measured(Limits{{0, 0}, {14, 1}}) == (Size{6, 1}));
+    OUGHT(ink(stage.scene, {1, 1}) == (std::optional<Color>{Color{0, 255, 0}}));
+    OUGHT(!ink(stage.scene, {1, 0}).has_value());
+
+    stage.document.sheet(StyleSheet::parsed(R"({"rules": [], "glyphs": {"button.left": "|", "button.primary.left": "*"}})"));
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.row(0), std::string{"| Open ]      "});
+    SAME(stage.scene.row(1), std::string{"|* Keep >]    "});
 }
 
 // The program hears keys first: one taken before the button's default action does not run it.

@@ -351,10 +351,10 @@ std::array<std::optional<Partial>, 4> leveled(const Value& one) {
     return made;
 }
 
-// One glyph string: exactly one cluster of letters.
+// One glyph string: one cluster of letters, or none for a glyph left out.
 std::string lettered(const Value& one) {
-    if (one.kind() != json::Kind::string || text::clusters(one.string()).size() != 1)
-        refused(one, "a glyph is one character");
+    if (one.kind() != json::Kind::string || text::clusters(one.string()).size() > 1)
+        refused(one, "a glyph is one character or none");
 
     return one.string();
 }

@@ -19,6 +19,21 @@ namespace tal {
 
 namespace {
 
+// The edges of a button from the glyphs `glyph` gives: "button.left" and "button.right", within
+// them for the primary button "button.primary.left" and "button.primary.right".
+template <typename Glyphs>
+std::pair<std::string, std::string> edged(bool primary, Glyphs glyph) {
+    std::string left{glyph("button.left")};
+    std::string right{glyph("button.right")};
+
+    if (primary) {
+        left += glyph("button.primary.left");
+        right.insert(0, glyph("button.primary.right"));
+    }
+
+    return {left, right};
+}
+
 // How long a busy gauge's block stands before it moves on: the eye sees motion, and an idle program
 // wakes ten times a second, and only while something is really busy.
 constexpr std::chrono::milliseconds beat{100};
@@ -407,11 +422,18 @@ void Rule::paint(Canvas& onto) const {
 
 // A button for `one`: its text, its letter and whether it is enabled follow the action. Enter, the
 // space bar and a click run the action; they are default actions, so the program may take the
-// event before them.
+// event before them. The primary button carries the class "primary" as well.
 Button::Button(std::shared_ptr<Action> one) : action_(std::move(one)) {
     classes({"button"});
     focusable(true);
     enable(action_->enabled());
+
+    hooks_.add(on<Changed>([this](Changed& what) {
+        if (!what.of(primary)) return;
+
+        if (*primary) add_class("primary");
+        else drop_class("primary");
+    }));
 
     hooks_.add(action_->on<Altered>([this](Altered& what) {
         enable(what.action.enabled());
@@ -433,21 +455,25 @@ Button::Button(std::shared_ptr<Action> one) : action_(std::move(one)) {
     }));
 }
 
-// The text in brackets: `[ text ]`, or `[< text >]` for the primary button.
+// The text between the sheet's edges of a button with a space on each side: `[ text ]`, or
+// `[< text >]` for the primary button, with the built-in glyphs; a sheet may leave the edges empty.
 Size Button::measure(Limits room) const {
     (void)room;
 
-    return Size{text::width(action_->text(), rendering()) + (*primary ? 6 : 4), 1};
+    const auto [left, right] = edged(*primary, [this](std::string_view name) { return glyph(name); });
+
+    return Size{text::width(left, rendering()) + text::width(action_->text(), rendering()) + text::width(right, rendering()) + 2, 1};
 }
 
-// The brackets and the text, its letter in the look of the part "key".
+// The edges, the spaces and the text, its letter in the look of the part "key".
 void Button::paint(Canvas& onto) const {
     const Look plain = look();
-    int x = onto.put({0, 0}, *primary ? "[< " : "[ ", plain);
+    const auto [left, right] = edged(*primary, [this](std::string_view name) { return glyph(name); });
+    int x = onto.put({0, 0}, left + " ", plain);
 
     x += spelled(onto, {x, 0}, action_->text(), action_->letter(), plain, look("key"), rendering());
 
-    (void)onto.put({x, 0}, *primary ? " >]" : " ]", plain);
+    (void)onto.put({x, 0}, " " + right, plain);
 }
 
 // A check box for `one`, ticked when `on`: its text, letter and whether it is enabled follow the

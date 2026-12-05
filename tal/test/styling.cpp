@@ -284,7 +284,7 @@ TRIAL("Sheet: a sheet lies over the built-in one, which gives what it does not s
 }
 
 TRIAL("Sheet: glyphs by level, from the sheet, else the built-in one, else a question mark") {
-    const StyleSheet sheet = sheeted({}, R"({"dot": "*", "arrow": {"ascii": ">", "unicode": "\u25b8"}, "plain": {"ascii": "-"},
+    const StyleSheet sheet = sheeted({}, R"({"none": "", "dot": "*", "arrow": {"ascii": ">", "unicode": "\u25b8"}, "plain": {"ascii": "-"},
                                              "fancy": {"unicode": "\ud83d\ude00"}})");
 
     SAME(sheet.glyph("dot", true), std::string_view{"*"});
@@ -295,6 +295,8 @@ TRIAL("Sheet: glyphs by level, from the sheet, else the built-in one, else a que
     SAME(sheet.glyph("fancy", false), std::string_view{"?"});
     SAME(sheet.glyph("elide", true), std::string_view{"\u2026"});
     SAME(sheet.glyph("nothing.like.it", true), std::string_view{"?"});
+    SAME(sheet.glyph("none", true), std::string_view{});
+    SAME(sheet.glyph("button.left", false), std::string_view{"["});
 }
 
 TRIAL("Sheet: the lines of a frame, thin for none, from the sheet over the built-in ones") {
@@ -347,7 +349,7 @@ TRIAL("Sheet: a sheet with a mistake is refused, not read in half") {
     OUGHT(rule("knob", R"({"padding": 1.5})").ends_with("a size is a whole number from 0 to 1000"));
     OUGHT(rule("knob", R"({"border": "dotted"})").ends_with("a border is none, thin, twin or thick"));
     OUGHT(refusal(R"({"rules": [{"select": "knob"}]})").ends_with("a rule holds \"select\" and \"style\""));
-    OUGHT(refusal(R"({"glyphs": {"dot": "ab"}})").ends_with("a glyph is one character"));
+    OUGHT(refusal(R"({"glyphs": {"dot": "ab"}})").ends_with("a glyph is one character or none"));
     OUGHT(refusal(R"({"glyphs": {"dot": {"wide": "a"}}})").ends_with("a glyph holds only ascii and unicode"));
     OUGHT(refusal(R"({"styles": {}})").ends_with("unknown member \"styles\""));
     OUGHT(refusal("[]").ends_with("a style sheet is an object"));
