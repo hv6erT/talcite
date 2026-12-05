@@ -567,8 +567,9 @@ TRIAL("Choice: a choice past the end, and an empty group") {
     SAME(*none.chosen, std::size_t{0});
 }
 
-// The bar shows its fraction, rounded, after the percentage; the fraction is cut to [0, 1] and NaN
-// counts as zero. Without the percentage the bar starts at once.
+// The bar shows its fraction after the percentage, both rounded down: whole cells, then the cell
+// under way by eighths, in the ink of "done"; the fraction is cut to [0, 1] and NaN counts as zero.
+// Without the percentage the bar starts at once.
 TRIAL("Gauge: the percentage and the bar, the fraction cut to its range") {
     Stage stage{Size{20, 1}};
     Gauge& gauge = stage.document.children().add<Gauge>();
@@ -577,10 +578,21 @@ TRIAL("Gauge: the percentage and the bar, the fraction cut to its range") {
 
     stage.shown();
 
-    SAME(stage.scene.row(0), std::string{" 50% [\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88"
+    SAME(stage.scene.row(0), std::string{" 50% [\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x8c"
                                          "\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91]"});
     OUGHT(ink(stage.scene, {6, 0}) == (std::optional<Color>{Color{0, 255, 0}}));
+    OUGHT(ink(stage.scene, {12, 0}) == (std::optional<Color>{Color{0, 255, 0}}));
     OUGHT(!ink(stage.scene, {13, 0}).has_value());
+
+    gauge.done = 0.29;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.row(0).substr(0, 5), std::string{" 29% "});
+
+    gauge.done = 0.999;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.row(0).substr(0, 5), std::string{" 99% "});
     OUGHT(ink(stage.scene, {1, 0}) == (std::optional<Color>{Color{128, 128, 128}}));
     OUGHT(gauge.measured(Limits{{0, 0}, {20, 1}}) == (Size{15, 1}));
 
@@ -603,6 +615,28 @@ TRIAL("Gauge: the percentage and the bar, the fraction cut to its range") {
     SAME(stage.scene.at({19, 0}).cluster, std::string{"]"});
     SAME(stage.scene.at({1, 0}).cluster, std::string{"\xe2\x96\x91"});
     OUGHT(gauge.measured(Limits{{0, 0}, {20, 1}}) == (Size{10, 1}));
+}
+
+// On thirteen cells every percent moves the bar: a cell is eighths, a hundred and four of them.
+TRIAL("Gauge: every percent moves the bar from thirteen cells on") {
+    Stage stage{Size{15, 1}};
+    Gauge& gauge = stage.document.children().add<Gauge>();
+
+    gauge.percent = false;
+    stage.shown();
+
+    std::string was = stage.scene.row(0);
+
+    for (int percent = 1; percent <= 100; ++percent) {
+        gauge.done = percent / 100.0;
+        stage.scene.wait(0ms);
+
+        const std::string now = stage.scene.row(0);
+
+        OUGHT(now != was);
+
+        was = now;
+    }
 }
 
 // A busy gauge runs a block to and fro on the document's clock, one cell a tenth of a second, and

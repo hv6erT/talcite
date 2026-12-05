@@ -576,9 +576,10 @@ Task<void> Memory::make(const Path& folder) {
     });
 }
 
-// Moves an entry, with all it holds; a link moves itself, not what it leads to.
-Task<void> Memory::move(const Path& from, const Path& to, Conflict how) {
-    return locked(state_, [from, to, how](State& state) {
+// Moves an entry, with all it holds, at once (its progress is not counted, nor can it rest); a link
+// moves itself, not what it leads to.
+Task<void> Memory::move(const Path& from, const Path& to, Moving moving) {
+    return locked(state_, [from, to, how = moving.conflict](State& state) {
         const Path source = state.resolved(from, false);
 
         if (!state.there(source)) throw Trouble{Kind::missing, "There is no " + from.text() + ".", from.text()};

@@ -514,7 +514,7 @@ Task<void> written(Path where, Edit edit, std::vector<Change> changes, Port<fs::
 
         if (before.rights) co_await files->change(*temporary, fs::Changing{.rights = before.rights});
 
-        co_await files->move(*temporary, where, fs::Conflict::replace);
+        co_await files->move(*temporary, where, fs::Moving{fs::Conflict::replace});
     } catch (...) {
         failed = std::current_exception();
     }

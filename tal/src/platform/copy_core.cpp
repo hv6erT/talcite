@@ -1090,8 +1090,8 @@ void copy_whole(const path& from, const path& to, Progress* progress, Conflict h
 // "another medium", and only then, the entries are moved one by one (`relocated`). Every other
 // refusal is an error: a file open in a player must not end up as a 40 GB copy, present twice.
 // A folder overwritten with a folder merges with it, also entry by entry.
-void move_whole(const path& from, const path& to, Conflict how) {
-    Counted held;
+void move_whole(const path& from, const path& to, Conflict how, Progress* progress) {
+    Counted held{progress};
 
     if (kind_at(from) == Kind::none) amiss("Nothing to move.", from, ::tal::Kind::missing);
 

@@ -812,9 +812,15 @@ void halted(const std::atomic<bool>* flag) { halting = flag; }
 // matter.
 bool stopped() { return halting != nullptr && halting->load(); }
 
-// A place where long work on files may rest between pieces; false when the work is stopped. Tasks
-// are not paused, so resting only asks.
-bool rested() { return !stopped(); }
+// The pause of the work running on this thread, set around the work (`Resting`).
+thread_local const Pause* pausing = nullptr;
+
+// Lets the work on this thread rest by `one`: the pause while the work runs, none afterwards.
+void paused_by(const Pause* one) { pausing = one; }
+
+// A place where long work on files rests between pieces while its pause is held; false when the
+// work is stopped, also while it rests.
+bool rested() { return !stopped() && (pausing == nullptr || pausing->rested(halting)); }
 
 // The kind of trouble a system error is: a missing entry, refused access, an entry there already,
 // one in use, a full medium, and the rest. Windows errors are recognized by their own numbers too.

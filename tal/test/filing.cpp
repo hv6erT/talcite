@@ -8,6 +8,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -413,7 +414,7 @@ FILES_TRIAL("move() takes a folder with all it holds; into itself or onto what h
     OUGHT(!desk.there("/a"));
     SAME(desk.got("/b/a/inner/x.txt"), std::string{"x"});
     OUGHT(desk.refused(desk.files.move(desk.at("/b"), desk.at("/b/a/b"))) == tal::Kind::other);
-    OUGHT(desk.refused(desk.files.move(desk.at("/b/a/inner"), desk.at("/b/a"), Conflict::replace)) == tal::Kind::other);
+    OUGHT(desk.refused(desk.files.move(desk.at("/b/a/inner"), desk.at("/b/a"), tal::fs::Moving{Conflict::replace})) == tal::Kind::other);
     OUGHT(desk.refused(desk.files.move(desk.at("/none"), desk.at("/b/x"))) == tal::Kind::missing);
     // Only the memory's top is a root; the disk's trial folder is not one.
     if constexpr (Desk::manual) OUGHT(desk.refused(desk.files.move(desk.at("/"), desk.at("/b/x"))) == tal::Kind::denied);
@@ -423,11 +424,11 @@ FILES_TRIAL("move() takes a folder with all it holds; into itself or onto what h
 
     OUGHT(desk.refused(desk.files.move(desk.at("/c.txt"), desk.at("/b/c.txt"))) == tal::Kind::exists);
 
-    desk.run(desk.files.move(desk.at("/c.txt"), desk.at("/b/c.txt"), Conflict::rename));
+    desk.run(desk.files.move(desk.at("/c.txt"), desk.at("/b/c.txt"), tal::fs::Moving{Conflict::rename}));
     SAME(desk.got("/b/c (2).txt"), std::string{"c"});
 
     desk.put("/d.txt", "new");
-    desk.run(desk.files.move(desk.at("/d.txt"), desk.at("/b/c.txt"), Conflict::replace));
+    desk.run(desk.files.move(desk.at("/d.txt"), desk.at("/b/c.txt"), tal::fs::Moving{Conflict::replace}));
     SAME(desk.got("/b/c.txt"), std::string{"new"});
     OUGHT(!desk.there("/d.txt"));
 }
@@ -1110,6 +1111,66 @@ TRIAL("Disk: a folder on a network share works as a local one") {
 // behind the shell; trying it puts a file into the bin of whoever runs the trials, so it is tried
 // only when TAL_TRASH_TRIAL is set. Where there is no bin, in the folder on a share TAL_SHARE
 // names, a file and a folder with a file are refused as unsupported and stay whole.
+// A copy whose pause is held rests before its first piece and goes on once the pause is released,
+// the copy whole; a move rests the same way. One cancelled while it rests stops at once and takes
+// its half-made target away.
+TRIAL("Disk: a copy rests while its pause is held, goes on once released, and stops when cancelled") {
+    DiskDesk desk;
+    const std::string whole(24 * 1024 * 1024, 'p');
+
+    desk.put("/big.bin", whole);
+
+    tal::Progress progress;
+    tal::Pause pause;
+    std::atomic<bool> done{false};
+
+    pause.hold();
+
+    {
+        tal::Scope scope{desk.loop};
+
+        scope.run([](tal::fs::Files& files, Path from, Path to, tal::fs::Copying how, std::atomic<bool>& ended) -> tal::Task<void> {
+            co_await files.copy(from, to, how);
+            ended = true;
+        }(desk.files, desk.at("/big.bin"), desk.at("/copy.bin"), tal::fs::Copying{Conflict::fail, &progress, &pause}, done));
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        QUIETED(desk.loop);
+
+        OUGHT(!done.load());
+        OUGHT(progress.done() < whole.size());
+
+        pause.release();
+
+        UNTIL(desk.loop, done.load());
+    }
+
+    SAME(desk.got("/copy.bin").size(), whole.size());
+    SAME(progress.done(), static_cast<std::uint64_t>(whole.size()));
+
+    pause.hold();
+
+    {
+        tal::Scope scope{desk.loop};
+
+        scope.run([](tal::fs::Files& files, Path from, Path to, tal::fs::Copying how) -> tal::Task<void> {
+            co_await files.copy(from, to, how);
+        }(desk.files, desk.at("/big.bin"), desk.at("/second.bin"), tal::fs::Copying{Conflict::fail, nullptr, &pause}));
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        scope.cancel();
+
+        UNTIL(desk.loop, !scope.busy());
+    }
+
+    OUGHT(desk.refused(desk.files.look(desk.at("/second.bin"))) == tal::Kind::missing);
+
+    pause.release();
+    desk.run(desk.files.move(desk.at("/copy.bin"), desk.at("/moved.bin"), tal::fs::Moving{Conflict::fail, &progress, &pause}));
+
+    SAME(desk.got("/moved.bin").size(), whole.size());
+}
+
 TRIAL("Disk: remove() into the trash keeps the entry there and tells where it was") {
     DiskDesk desk;
 

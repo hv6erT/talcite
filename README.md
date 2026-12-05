@@ -22,8 +22,9 @@ Each part is a CMake target of its own; a program links the ones it uses.
 - `Task<T>` and coroutines (`co_await`, `co_return`) owned by a `Scope`, which cancels what it
   started when it goes; `first`, `all`, timeouts. Executors: `Loop`, one event loop per thread,
   and a pool; a clock, `ManualClock` for exact trials.
-- Files through the port `Files`: reading, writing, listing, walking, copying, moving, the trash,
-  watching folders, known folders, network shares; `fs::Memory`, files in memory for trials.
+- Files through the port `Files`: reading, writing, listing, walking, copying and moving (their
+  bytes counted in a `Progress`, the work resting while its `Pause` is held), the trash, watching
+  folders, known folders, network shares; `fs::Memory`, files in memory for trials.
 - Processes through the port `Processes`, with a scripted adapter for trials; paths, streams,
   JSON, XML, zip and tar archives (plain or through gzip, with our own inflate).
 - Text: UTF-8, terminal cells, letter case, collation and the rules of languages; the texts of a

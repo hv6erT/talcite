@@ -38,7 +38,7 @@ public:
 
     tal::Task<void> change(const tal::Path& what, tal::fs::Changing how) override;
 
-    tal::Task<void> move(const tal::Path& from, const tal::Path& to, tal::fs::Conflict how) override;
+    tal::Task<void> move(const tal::Path& from, const tal::Path& to, tal::fs::Moving how) override;
 
 private:
     At at_;

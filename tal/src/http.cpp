@@ -1052,7 +1052,7 @@ Task<Response> downloading(Kept held, Request request, Path into, Progress* prog
     spill.file.close();
     aside.file.close();
 
-    co_await fs::move(aside.where, into, fs::Conflict::replace);
+    co_await fs::move(aside.where, into, fs::Moving{fs::Conflict::replace});
 
     aside.done = true;
 

@@ -167,7 +167,7 @@ void untrashed_at(const path& kept);
 
 void copy_whole(const path& from, const path& to, Progress* progress, Conflict how);
 
-void move_whole(const path& from, const path& to, Conflict how);
+void move_whole(const path& from, const path& to, Conflict how, Progress* progress = nullptr);
 
 void erase_whole(const path& where);
 
@@ -303,6 +303,18 @@ void stamp_at(const path& where, Instant when);
 [[nodiscard]] bool stopped();
 
 [[nodiscard]] bool rested();
+
+void paused_by(const Pause* one);
+
+// The pause the work on this thread rests by while it lives (`rested`), none afterwards.
+struct Resting {
+    explicit Resting(const Pause* one) { paused_by(one); }
+
+    ~Resting() { paused_by(nullptr); }
+
+    Resting(const Resting&) = delete;
+    Resting& operator=(const Resting&) = delete;
+};
 
 [[nodiscard]] std::vector<Entry> walk_at(const path& where);
 

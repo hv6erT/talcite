@@ -62,6 +62,13 @@ struct Writing {
 struct Copying {
     Conflict conflict = Conflict::fail;
     Progress* progress = nullptr;
+    Pause* pause = nullptr;
+};
+
+struct Moving {
+    Conflict conflict = Conflict::fail;
+    Progress* progress = nullptr;
+    Pause* pause = nullptr;
 };
 
 struct Removing {
@@ -245,7 +252,7 @@ public:
 
     [[nodiscard]] virtual Task<void> make(const Path& folder) = 0;
 
-    [[nodiscard]] virtual Task<void> move(const Path& from, const Path& to, Conflict how = Conflict::fail) = 0;
+    [[nodiscard]] virtual Task<void> move(const Path& from, const Path& to, Moving how = {}) = 0;
 
     [[nodiscard]] virtual Task<void> copy(const Path& from, const Path& to, Copying how = {}) = 0;
 
@@ -296,7 +303,7 @@ public:
 
 [[nodiscard]] Task<void> make(const Path& folder);
 
-[[nodiscard]] Task<void> move(const Path& from, const Path& to, Conflict how = Conflict::fail);
+[[nodiscard]] Task<void> move(const Path& from, const Path& to, Moving how = {});
 
 [[nodiscard]] Task<void> copy(const Path& from, const Path& to, Copying how = {});
 
@@ -340,7 +347,7 @@ public:
 
     [[nodiscard]] Task<void> make(const Path& folder) override;
 
-    [[nodiscard]] Task<void> move(const Path& from, const Path& to, Conflict how = Conflict::fail) override;
+    [[nodiscard]] Task<void> move(const Path& from, const Path& to, Moving how = {}) override;
 
     [[nodiscard]] Task<void> copy(const Path& from, const Path& to, Copying how = {}) override;
 

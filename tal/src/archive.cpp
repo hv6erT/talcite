@@ -526,7 +526,7 @@ Task<void> written(const Member& member, Pump& pump, Path to, fs::Conflict how, 
         pump.finished();
         co_await file.flush();
         file.close();
-        co_await fs::move(beside, *where, how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail);
+        co_await fs::move(beside, *where, fs::Moving{how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail});
     } catch (...) {
         failed = std::current_exception();
     }

@@ -366,9 +366,11 @@ public:
         return offloaded([folder] { core::make_folder_at(absolute(folder)); });
     }
 
-    // Moves an entry with all it holds; across media entry by entry.
-    Task<void> move(const Path& from, const Path& to, fs::Conflict how) override {
-        return offloaded([from, to, how] {
+    // Moves an entry with all it holds; across media entry by entry, counting bytes in the progress
+    // and resting while the pause is held.
+    Task<void> move(const Path& from, const Path& to, fs::Moving moving) override {
+        return offloaded([from, to, how = moving.conflict, progress = moving.progress, pause = moving.pause] {
+            const core::Resting resting{pause};
             const path source = absolute(from);
             const path target = absolute(to);
 
@@ -387,13 +389,15 @@ public:
 
             const auto [into, left] = settled(source, target, how);
 
-            if (into) core::move_whole(source, *into, left);
+            if (into) core::move_whole(source, *into, left, progress);
         });
     }
 
-    // Copies an entry with all it holds, counting bytes in the progress.
+    // Copies an entry with all it holds, counting bytes in the progress and resting while the
+    // pause is held.
     Task<void> copy(const Path& from, const Path& to, fs::Copying how) override {
         return offloaded([from, to, how] {
+            const core::Resting resting{how.pause};
             const path source = absolute(from);
             const path target = absolute(to);
 

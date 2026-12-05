@@ -387,7 +387,7 @@ Task<void> make(const Path& folder) {
 }
 
 // Moves an entry through the default adapter.
-Task<void> move(const Path& from, const Path& to, Conflict how) {
+Task<void> move(const Path& from, const Path& to, Moving how) {
     return through([from, to, how](Files& files) { return files.move(from, to, how); });
 }
 

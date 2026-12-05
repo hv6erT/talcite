@@ -71,7 +71,7 @@ tal::Task<void> Failing::change(const tal::Path& what, tal::fs::Changing how) {
 }
 
 // Moves as memory does, or is full.
-tal::Task<void> Failing::move(const tal::Path& from, const tal::Path& to, tal::fs::Conflict how) {
+tal::Task<void> Failing::move(const tal::Path& from, const tal::Path& to, tal::fs::Moving how) {
     if (at_ == At::moving) throw tal::Trouble{tal::Kind::full, "The disk is full."};
 
     co_await Memory::move(from, to, how);

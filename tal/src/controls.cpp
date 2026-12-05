@@ -721,21 +721,25 @@ Gauge::Gauge() {
 // At least ten cells for the bar with its brackets, and five before it for the percentage.
 Size Gauge::measure(Limits room) const { return Size{std::max(room.least.wide, (*percent ? 5 : 0) + 10), 1}; }
 
-// The percentage, then the bar in the sheet's glyphs: done cells in the look of the part "done",
-// the rest in the gauge's look. A busy gauge shows a block running to and fro instead, and no
-// number. The fraction is cut to [0, 1]; the inverted test also takes NaN, which is neither, as
-// zero.
+// The percentage, whole percents rounded down, so that 100% means done; then the bar in the sheet's
+// glyphs: done cells in the look of the part "done", the cell under way an eighth at a time
+// (`gauge.eighth.1` to `.7`, in the ink of "done" on the gauge's paper; a sheet without them
+// leaves it as the rest), the rest in the gauge's look, so that the bar moves every percent from
+// thirteen cells on. A busy gauge shows a block running to and fro instead, and no number. The
+// fraction is cut to [0, 1]; the inverted test also takes NaN, which is neither, as zero.
 void Gauge::paint(Canvas& onto) const {
     const Look plain = look();
     const Look filled = look("done");
     const double part = !(*done >= 0.0) ? 0.0 : std::min(*done, 1.0);
+    // A hair over the product, so that a fraction such as 0.29 is not taken for 28.99… percent.
+    const double nudge = 1e-9;
     int x = 0;
 
     if (*percent) {
         std::string shown(5, ' ');
 
         if (!*busy) {
-            const std::string number = std::to_string(std::lround(part * 100.0));
+            const std::string number = std::to_string(static_cast<int>(std::floor(part * 100.0 + nudge)));
 
             shown = std::string(3 - number.size(), ' ') + number + "% ";
         }
@@ -750,8 +754,10 @@ void Gauge::paint(Canvas& onto) const {
     const int inner = bar - 2;
     const std::string_view done_glyph = glyph("gauge.done");
     const std::string_view rest_glyph = glyph("gauge.rest");
+    const int eighths = static_cast<int>(std::floor(part * inner * 8 + nudge));
     int from = 0;
-    int upto = static_cast<int>(std::lround(part * inner));
+    int upto = eighths / 8;
+    const int under_way = *busy ? 0 : eighths % 8;
 
     if (*busy) {
         const int block = std::max(1, inner / 5);
@@ -768,6 +774,16 @@ void Gauge::paint(Canvas& onto) const {
 
     for (int cell = 0; cell < inner; ++cell) {
         const bool lit = cell >= from && cell < upto;
+        const std::string_view eighth = cell == upto && under_way > 0 ? glyph("gauge.eighth." + std::to_string(under_way)) : std::string_view{};
+
+        if (!eighth.empty()) {
+            Look partly = plain;
+
+            partly.ink = filled.ink;
+            (void)onto.put({x + 1 + cell, 0}, eighth, partly);
+
+            continue;
+        }
 
         (void)onto.put({x + 1 + cell, 0}, lit ? done_glyph : rest_glyph, lit ? filled : plain);
     }
