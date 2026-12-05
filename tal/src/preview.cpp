@@ -140,7 +140,8 @@ Task<Pixels> previewed(Path where, Size most, Port<fs::Files> files) {
 
     Bytes all = co_await files->read(where);
     const std::optional<Size> size = decoding->sized(all);
-    const Pixels made = co_await decoded(std::move(all), size ? fitted(*size, box) : Size{}, Optional<Decoding>{decoding}, 1);
+    const Size wanted = size ? fitted(*size, box) : Size{};
+    const Pixels made = co_await decoded(std::move(all), wanted, Optional<Decoding>{decoding}, 1);
 
     co_return (size ? made : made.scaled(fitted(made.size(), box))).oriented(orientation);
 }
