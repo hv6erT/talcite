@@ -10,7 +10,6 @@
 
 #include "tal/bytes.hpp"
 #include "tal/clipboard.hpp"
-#include "tal/docs.hpp"
 #include "tal/editing.hpp"
 #include "tal/event.hpp"
 #include "tal/fs.hpp"
@@ -50,8 +49,6 @@ struct Written {
     std::string text;
     std::vector<Stretch> marks;
 };
-
-[[nodiscard]] Written written(const docs::Plain& plain);
 
 struct Unread : Event {
     explicit Unread(Trouble given) : why(std::move(given)) {}

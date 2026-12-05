@@ -41,23 +41,34 @@ Each part is a CMake target of its own; a program links the ones it uses.
 - What connects users: STUN, a beacon in the local network, ports opened on the router, key
   agreements (X25519, CPace for pairing by a password) and the channel of sealed messages they open.
 
-`tal-media`
+`tal-image`
 - Images as RGBA frames, scaled in linear light and decoded through the port `Decoding` (our own
-  PNG, JPEG and GIF); the tags and properties of sound and video files; the structure of PDF.
-- Documents and web pages rendered by a process of their own through the ports `Renderer` and
-  `Browser` (see `tal/RENDERING.md`); PDFium, WebKitGTK and WebView2 only on the programmer's word.
+  PNG, JPEG and GIF).
 - Drawing as on a canvas (`tal::drawing`): paths, strokes, gradients, patterns, clips and images on
   a raster through a `Pen`, rasterized by our own code, and text from TrueType fonts, DejaVu Sans
   built in. The same pen draws into a `Recording`, which plays again on any pen at any scale and
   writes itself as SVG (`svg`), its curves and text kept as curves; images, rasters among them,
   encode as PNG (`media::encoded`).
 
-`tal-plotting`
+`tal-meta` (over `tal-image`)
+- What files say of themselves (`tal::meta`): the tags and properties of sound and video files and
+  of their containers, the checks of their frames, loudness, the metadata of photos (EXIF, XMP,
+  IPTC), the structure of PDF; tags written in place; previews and thumbnails of what a file
+  carries.
+
+`tal-docs` (over `tal-meta`)
+- Documents and web pages rendered by a process of their own through the ports `Renderer` and
+  `Browser` (see `tal/RENDERING.md`); PDFium, WebKitGTK and WebView2 only on the programmer's word.
+  The text versions of PDF and HTML.
+
+`tal-media` links the three together with `tal-ui-docs`, for a program that wants all the media.
+
+`tal-plotting` (over `tal-image`)
 - Plots drawn with a pen: scales straight and logarithmic with their ticks and labels, series as
   lines, marks, bars and steps, histograms, heat maps with their bar of colors, contours,
   palettes mixed in Oklab, the readout under the cursor, and traces of samples in time.
 
-`tal-ui`
+`tal-ui` (over `tal-image`)
 - `App` shows a `Document` in the terminal: it probes what the terminal can do (colors, the mouse,
   the alternate screen, sixel and kitty graphics) and reads input in every form terminals send it.
 - The document is a tree of nodes (`Node`), laid out by `Row`, `Column`, `Grid`, `Align` and
@@ -66,9 +77,13 @@ Each part is a CMake target of its own; a program links the ones it uses.
   from node to node (`dragged`, `DragOver`, `Dropped`).
 - Widgets: labels, buttons, ticks, choices, selects, gauges, fields with history, lists, tables,
   trees, scrolling, windows with their layers, messages, forms and a palette of actions found by
-  their letters, menus with a menu bar, a key bar and tabs (also in the edge of a frame), a text editor, a diff, images, the pages of documents (`Leaves`), web pages
-  (`Webview`), a terminal emulator, and `Drawing` with `Simulation` for pictures that move; a
-  drawing records a frame of what it shows (`Drawing::recorded`), for SVG or a larger PNG.
+  their letters, menus with a menu bar, a key bar and tabs (also in the edge of a frame), a text
+  editor, a diff, images, a terminal emulator, and `Drawing` with `Simulation` for pictures that
+  move; a drawing records a frame of what it shows (`Drawing::recorded`), for SVG or a larger PNG.
+
+`tal-ui-docs` (over `tal-ui` and `tal-docs`)
+- The views of documents: their pages (`Leaves`), their text version when they have none
+  (`previewed`, `transcript`, `written`), and web pages (`Webview`).
 
 `tal-testing`, `tal-scene`
 - The runner of the trials, with a watch that writes the stacks of a hung run, and a document

@@ -19,6 +19,7 @@
 #include "tal/geometry.hpp"
 #include "tal/image.hpp"
 #include "tal/node.hpp"
+#include "tal/pages.hpp"
 #include "tal/pixels.hpp"
 #include "tal/surface.hpp"
 #include "tal/task.hpp"
@@ -188,6 +189,8 @@ private:
     Timer refresh_;
     Hooks hooks_;
 };
+
+[[nodiscard]] Written written(const docs::Plain& plain);
 
 [[nodiscard]] std::shared_ptr<Node> transcript(const docs::Plain& plain, std::string why);
 

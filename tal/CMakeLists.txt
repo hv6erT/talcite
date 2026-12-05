@@ -186,24 +186,37 @@ function(tal_embedded target space)
   target_include_directories(${target} PRIVATE "${out}")
 endfunction()
 
-# tal::media of talcite.next: images as RGBA frames, their format and size read from the header,
-# scaling in linear light, and decoding frame by frame through the port `Decoding`, whose default
-# is a chain of our own PNG, JPEG and GIF; and the metadata of sound and video files, the tags and
-# the properties (tal::meta), and the structure of PDF documents, read by our own readers.
-# Documents and pages rendered by another process (tal::docs): the ports `Renderer` and
-# `Browser`, their chains, and their adapters on any program that speaks tal's protocol. Drawing
-# (tal::drawing): paths, strokes, paints and clips rasterized into pixels by our own rasterizer,
-# and text from fonts read by our own reader of TrueType; DejaVu Sans built in (fonts/, its own
-# object, linked only into programs that use it).
-add_library(tal-media STATIC src/pixels.cpp src/gif.cpp src/png.cpp src/jpeg.cpp src/preview.cpp src/thumbnail.cpp src/meta.cpp src/checking.cpp src/flacframes.cpp src/loudness.cpp src/walk.cpp src/id3.cpp src/ape.cpp src/mpeg.cpp src/flac.cpp src/ogg.cpp src/wavpack.cpp src/mp4.cpp src/matroska.cpp src/avi.cpp src/mpegts.cpp src/sounds.cpp src/sequences.cpp src/revising.cpp src/pdfsyntax.cpp src/pdf.cpp src/docs.cpp src/charsets.cpp src/htmltext.cpp src/pdftext.cpp src/rendering.cpp src/exif.cpp src/xmp.cpp src/iptc.cpp src/photo.cpp src/tagwrite.cpp src/photonames.cpp src/exifwrite.cpp src/paths.cpp src/flattening.cpp src/stroking.cpp src/rasterizing.cpp src/raster.cpp src/recording.cpp src/fonts.cpp src/dejavu.cpp)
-target_link_libraries(tal-media PUBLIC tal-core)
-tal_embedded(tal-media fonts_of fonts/DejaVuSans.ttf)
+# The media of talcite.next, in three libraries, each over the one before it, so that a program
+# compiles only what it uses (the linker leaves out what it does not call either way).
+#
+# tal-image: images as RGBA frames, their format and size read from the header, scaling in linear
+# light, and decoding frame by frame through the port `Decoding`, whose default is a chain of our
+# own PNG, JPEG and GIF. Drawing (tal::drawing): paths, strokes, paints and clips
+# rasterized into pixels by our own rasterizer, and text from fonts read by our own reader of
+# TrueType; DejaVu Sans built in (fonts/, its own object, linked only into programs that use it).
+add_library(tal-image STATIC src/pixels.cpp src/gif.cpp src/png.cpp src/jpeg.cpp src/paths.cpp src/flattening.cpp src/stroking.cpp src/rasterizing.cpp src/raster.cpp src/recording.cpp src/fonts.cpp src/dejavu.cpp)
+target_link_libraries(tal-image PUBLIC tal-core)
+tal_embedded(tal-image fonts_of fonts/DejaVuSans.ttf)
 
-# tal::plotting, a module of its own over the drawing of tal-media: scales, ticks and their labels,
+# tal-meta: what files say of themselves (tal::meta), read by our own readers: the tags and the
+# properties of sound and video files and their containers, the checks of their frames, loudness,
+# the metadata of photos (EXIF, XMP, IPTC) and the structure of PDF documents; tags written in
+# place; previews and thumbnails of what a file carries (`media::previewed`, `media::thumbnailed`,
+# declared with the pixels but made here, from what the file holds).
+add_library(tal-meta STATIC src/meta.cpp src/checking.cpp src/flacframes.cpp src/loudness.cpp src/walk.cpp src/id3.cpp src/ape.cpp src/mpeg.cpp src/flac.cpp src/ogg.cpp src/wavpack.cpp src/mp4.cpp src/matroska.cpp src/avi.cpp src/mpegts.cpp src/sounds.cpp src/sequences.cpp src/revising.cpp src/pdfsyntax.cpp src/pdf.cpp src/exif.cpp src/xmp.cpp src/iptc.cpp src/photo.cpp src/tagwrite.cpp src/photonames.cpp src/exifwrite.cpp src/preview.cpp src/thumbnail.cpp)
+target_link_libraries(tal-meta PUBLIC tal-image)
+
+# tal-docs: documents and pages rendered by another process (tal::docs): the ports `Renderer` and
+# `Browser`, their chains, and their adapters on any program that speaks tal's protocol; the text
+# versions of PDF and HTML.
+add_library(tal-docs STATIC src/docs.cpp src/charsets.cpp src/htmltext.cpp src/pdftext.cpp src/rendering.cpp)
+target_link_libraries(tal-docs PUBLIC tal-meta)
+
+# tal::plotting, a module of its own over the drawing of tal-image: scales, ticks and their labels,
 # the layout of a plot, its series as lines, marks, bars and steps drawn with the pen on anything
 # that has one, histograms of values, the readout under the cursor, and traces of samples in time.
 add_library(tal-plotting STATIC src/plotting.cpp)
-target_link_libraries(tal-plotting PUBLIC tal-media)
+target_link_libraries(tal-plotting PUBLIC tal-image)
 
 # PDF rendered by PDFium (tal-render-pdfium), only on the programmer's word: configuring it fetches
 # PDFium, the build of bblanchon/pdfium-binaries without V8 (so no JavaScript or XFA in PDF), and
@@ -299,7 +312,7 @@ if(TAL_PDFIUM)
   file(COPY_FILE "${pdfium_licenses}.new" "${pdfium_licenses}" ONLY_IF_DIFFERENT)
 
   add_executable(tal-render-pdfium engines/pdfium.cpp)
-  target_link_libraries(tal-render-pdfium PRIVATE tal-media)
+  target_link_libraries(tal-render-pdfium PRIVATE tal-docs)
   target_include_directories(tal-render-pdfium PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${pdfium_home}/include")
   target_compile_definitions(tal-render-pdfium PRIVATE TAL_PDFIUM_VERSION="${pdfium_version}")
   tal_embedded(tal-render-pdfium licenses_of "${pdfium_licenses}")
@@ -326,7 +339,7 @@ if(TAL_PDFIUM)
                        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${pdfium_library}" "$<TARGET_FILE_DIR:tal-render-pdfium>")
   endif()
 
-  target_compile_definitions(tal-media PRIVATE TAL_PDFIUM)
+  target_compile_definitions(tal-docs PRIVATE TAL_PDFIUM)
 endif()
 
 # Web pages shown by WebKitGTK 6 (tal-render-gtk) on Linux, only on the programmer's word: it
@@ -337,10 +350,10 @@ if(TAL_WEBKITGTK)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(TAL_WEBKIT REQUIRED IMPORTED_TARGET webkitgtk-6.0 gtk4)
   add_executable(tal-render-gtk engines/gtk.cpp)
-  target_link_libraries(tal-render-gtk PRIVATE tal-media PkgConfig::TAL_WEBKIT)
+  target_link_libraries(tal-render-gtk PRIVATE tal-docs PkgConfig::TAL_WEBKIT)
   target_include_directories(tal-render-gtk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   tal_embedded(tal-render-gtk helper_of engines/helper.js)
-  target_compile_definitions(tal-media PRIVATE TAL_WEBKITGTK)
+  target_compile_definitions(tal-docs PRIVATE TAL_WEBKITGTK)
 endif()
 
 # Web pages shown by WebView2 (tal-render-webview2) on Windows, only on the programmer's word. Its
@@ -378,7 +391,7 @@ if(TAL_WEBVIEW2)
   endif()
 
   add_executable(tal-render-webview2 engines/webview2.cpp)
-  target_link_libraries(tal-render-webview2 PRIVATE tal-media "${webview2_home}/build/native/x64/WebView2Loader.dll.lib" ole32 shlwapi user32)
+  target_link_libraries(tal-render-webview2 PRIVATE tal-docs "${webview2_home}/build/native/x64/WebView2Loader.dll.lib" ole32 shlwapi user32)
   target_include_directories(tal-render-webview2 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${webview2_home}/build/native/include")
 
   if(NOT MSVC)
@@ -389,18 +402,18 @@ if(TAL_WEBVIEW2)
   add_custom_command(TARGET tal-render-webview2 POST_BUILD
                      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${webview2_home}/build/native/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:tal-render-webview2>"
                      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${webview2_home}/LICENSE.txt" "$<TARGET_FILE_DIR:tal-render-webview2>/licenses/webview2/LICENSE.txt")
-  target_compile_definitions(tal-media PRIVATE TAL_WEBVIEW2)
+  target_compile_definitions(tal-docs PRIVATE TAL_WEBVIEW2)
 endif()
 
 # tal::ui of talcite.next: the geometry of cells, looks and style sheets with their selectors
 # and the built-in sheet, the surface of cells a frame is painted on, keys and events, and the
 # tree of nodes with its document, which delivers events, keeps the focus and the timers, and
-# styles, lays out and paints what changed. Pictures come from tal-media: drawn in characters, or
+# styles, lays out and paints what changed. Pictures come from tal-image: drawn in characters, or
 # sent to the terminal as sixel or kitty pixels.
 add_library(tal-ui STATIC src/action.cpp src/app.cpp src/capabilities.cpp src/clipboard.cpp src/desktop.cpp src/desktops.cpp src/conhost.cpp src/locating.cpp src/telling.cpp src/console.cpp src/damage.cpp src/decoder.cpp src/diff.cpp src/document.cpp src/emulator.cpp src/terminal.cpp src/editing.cpp src/event.cpp src/fields.cpp
-  src/controls.cpp src/geometry.cpp src/key.cpp src/layout.cpp src/menu.cpp src/model.cpp src/pages.cpp src/editor.cpp src/lining.cpp src/dropping.cpp src/spooling.cpp src/image.cpp src/drawn.cpp src/leaves.cpp src/previewed.cpp src/webview.cpp src/written.cpp src/mosaic.cpp src/node.cpp src/sixel.cpp src/style.cpp src/surface.cpp src/undo.cpp src/views.cpp src/vt.cpp src/window.cpp
+  src/controls.cpp src/geometry.cpp src/key.cpp src/layout.cpp src/menu.cpp src/model.cpp src/pages.cpp src/editor.cpp src/lining.cpp src/dropping.cpp src/spooling.cpp src/image.cpp src/drawn.cpp src/mosaic.cpp src/node.cpp src/sixel.cpp src/style.cpp src/surface.cpp src/undo.cpp src/views.cpp src/vt.cpp src/window.cpp
   src/platform/console_core.cpp)
-target_link_libraries(tal-ui PUBLIC tal-media)
+target_link_libraries(tal-ui PUBLIC tal-image)
 
 # Windows: the double-click time (user32), NormalizeString (normaliz), which composes a letter
 # with its marks for the console without VT, whose cell holds one UTF-16 unit, and the programs of
@@ -408,6 +421,17 @@ target_link_libraries(tal-ui PUBLIC tal-media)
 if(WIN32)
   target_link_libraries(tal-ui PUBLIC user32 normaliz shlwapi)
 endif()
+
+# tal-ui-docs: the views of documents over tal-ui and tal-docs: the pages of a document (`Leaves`),
+# its text version when it has none (`previewed`, `transcript`, `written`) and a page of the web
+# (`Webview`).
+add_library(tal-ui-docs STATIC src/leaves.cpp src/previewed.cpp src/webview.cpp src/written.cpp)
+target_link_libraries(tal-ui-docs PUBLIC tal-ui tal-docs)
+
+# tal-media: all the media at once, for a program that wants them all (images, what files say,
+# documents and their views).
+add_library(tal-media INTERFACE)
+target_link_libraries(tal-media INTERFACE tal-image tal-meta tal-docs tal-ui-docs)
 
 # The program that shows a simulation (E7e), among the demos: a double pendulum drawn in the
 # terminal, its bodies dragged with the mouse, beside plots of its energy, angles and phase (E8),
