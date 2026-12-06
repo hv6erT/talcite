@@ -111,11 +111,54 @@ private:
     Hooks hooks_;
 };
 
-// A row of a menu holding a line across, in the kind of the menu's frame and the look of its part
-// "frame"; the menu draws the joints on its frame and gives it its row.
+// A row of a menu holding a line between groups of positions, in the kind of the menu's frame and
+// the look of its part "line", a column short of each side of the inside.
 class Menu::Separator : public Node {
 protected:
     void paint(Canvas& onto) const override;
+};
+
+// A button of the strip of a menu (`Menu::strip`), in the classes "menu" and "strip": the icon of
+// its action alone, in its middle. It is enabled as its action is; the mouse over it gives it the
+// focus, a click, Enter or the space bar runs its action, ← and → go to the enabled buttons beside
+// it (round the ends).
+class Menu::Tile : public Node {
+public:
+    explicit Tile(std::shared_ptr<Action> one);
+
+    std::shared_ptr<Action> action;
+
+protected:
+    [[nodiscard]] Size measure(Limits room) const override;
+
+    void paint(Canvas& onto) const override;
+
+private:
+    Hooks hooks_;
+};
+
+// The strip of a menu: a line, then its buttons (`Tile`) sharing the inside but two columns on each
+// side evenly, a column apart, the columns left over going to the first ones.
+class Menu::Strip : public Node {
+public:
+    explicit Strip(std::vector<std::shared_ptr<Action>> actions);
+
+    // Whether a button of it may take the focus.
+    [[nodiscard]] bool reachable() const;
+
+    void entered();
+
+    void stepped(Tile& from, int by);
+
+protected:
+    [[nodiscard]] Size measure(Limits room) const override;
+
+    void arrange(Area inside) override;
+
+    void paint(Canvas& onto) const override;
+
+private:
+    Tile* last_ = nullptr;
 };
 
 // The position for `one` (an action) or, without one, for the submenu `sub` shown as `text` with
@@ -165,46 +208,208 @@ bool Menu::Item::marking() const {
     return false;
 }
 
-// The text between a column on each side, and the hint two columns further; in a menu with an
-// action that is on or off or has an icon, two columns more before the text for its mark
-// (`marking`).
+// The text between two columns on each side, and the hint four columns further; in a menu with an
+// action that is on or off or has an icon, four columns more before the text: its mark and three
+// spaces (`marking`).
 Size Menu::Item::measure(Limits room) const {
     (void)room;
 
     const std::string aside = hint();
-    const int wide = text::width(shown(), rendering()) + 2 + (marking() ? 2 : 0);
+    const int wide = text::width(shown(), rendering()) + 4 + (marking() ? 4 : 0);
 
-    return Size{aside.empty() ? wide : wide + 2 + text::width(aside, rendering()), 1};
+    return Size{aside.empty() ? wide : wide + 4 + text::width(aside, rendering()), 1};
 }
 
-// The text one column in, its letter in the look of the part "key" (none when disabled, since it
-// picks nothing), and the hint against the right edge, a column in. In a menu with an action that
-// is on or off or has an icon the text stands two columns further, and the first of them holds the
-// glyph `choice.dot` for an action that is on, else the action's icon, in the look of the part
-// "icon" (of the part "danger" for a destructive action; plain while disabled).
+// The text two columns in, its letter in the look of the part "key" (none when disabled, since it
+// picks nothing), and the hint against the right edge, two columns in, in the look of the part
+// "hint" (plain while disabled). In a menu with an action that is on or off or has an icon the text
+// stands four columns further, and the first of them holds the glyph `choice.dot` for an action
+// that is on, else the action's icon, in the look of the part "icon" (of the part "danger" for a
+// destructive action; plain while disabled).
 void Menu::Item::paint(Canvas& onto) const {
     const Look plain = look();
     const std::string aside = hint();
     const bool marks = marking();
 
     if (marks && action != nullptr) {
-        if (action->checked().value_or(false)) (void)onto.put({1, 0}, glyph("choice.dot"), plain);
-        else if (action->icon()) (void)onto.put({1, 0}, glyph(*action->icon()), enabled() ? look(action->destructive() ? "danger" : "icon") : plain);
+        if (action->checked().value_or(false)) (void)onto.put({2, 0}, glyph("choice.dot"), plain);
+        else if (action->icon()) (void)onto.put({2, 0}, glyph(*action->icon()), enabled() ? look(action->destructive() ? "danger" : "icon") : plain);
     }
 
-    (void)spelled(onto, {marks ? 3 : 1, 0}, shown(), enabled() ? letter() : std::nullopt, plain, look("key"), rendering());
+    (void)spelled(onto, {marks ? 6 : 2, 0}, shown(), enabled() ? letter() : std::nullopt, plain, look("key"), rendering());
 
-    if (!aside.empty()) (void)onto.put({onto.size().wide - 1 - text::width(aside, rendering()), 0}, aside, plain);
+    if (!aside.empty()) (void)onto.put({onto.size().wide - 2 - text::width(aside, rendering()), 0}, aside, enabled() ? look("hint") : plain);
 }
 
-// The line across the whole row.
+// The line across the row but its first and last column.
 void Menu::Separator::paint(Canvas& onto) const {
     const auto* menu = dynamic_cast<const Menu*>(parent());
     const Border kind = menu != nullptr ? menu->bordered() : Border::none;
     const std::string_view across = glyph("line." + std::string{lined(kind)} + ".across");
-    const Look edge = menu != nullptr ? menu->framed() : look();
+    const Look edge = menu != nullptr ? menu->ruled() : look();
 
-    for (int x = 0; x < onto.size().wide; ++x) (void)onto.put({x, 0}, across, edge);
+    for (int x = 1; x + 1 < onto.size().wide; ++x) (void)onto.put({x, 0}, across, edge);
+}
+
+// The button of `one`.
+Menu::Tile::Tile(std::shared_ptr<Action> one) : action(std::move(one)) {
+    classes({"menu", "strip"});
+    focusable(true);
+    enable(action->enabled());
+
+    hooks_.add(action->on<Altered>([this](Altered& what) {
+        enable(what.action.enabled());
+        repaint();
+    }));
+
+    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
+        const Key key = what.key;
+        auto* strip = dynamic_cast<Strip*>(parent());
+        auto* menu = strip != nullptr ? dynamic_cast<Menu*>(strip->parent()) : nullptr;
+
+        if (strip == nullptr || menu == nullptr) return;
+
+        if (key.mods() == Mods{} && (key.code() == Code::left || key.code() == Code::right)) {
+            what.take();
+            strip->stepped(*this, key.code() == Code::right ? 1 : -1);
+
+            return;
+        }
+
+        if (!pressing(key)) return;
+
+        what.take();
+        menu->ran(action);
+    }));
+
+    hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
+        if (what.press == Press::move) {
+            if (!focused()) focus();
+
+            return;
+        }
+
+        if (!clicking(what)) return;
+
+        what.take();
+
+        if (auto* strip = dynamic_cast<Strip*>(parent()))
+            if (auto* menu = dynamic_cast<Menu*>(strip->parent())) menu->ran(action);
+    }));
+}
+
+// The icon with a column on each side, at least.
+Size Menu::Tile::measure(Limits room) const {
+    (void)room;
+
+    return Size{action->icon() ? text::width(glyph(*action->icon()), rendering()) + 2 : 3, 1};
+}
+
+// Its ground, and the icon in the middle.
+void Menu::Tile::paint(Canvas& onto) const {
+    const Look plain = look();
+
+    onto.fill(Area{{0, 0}, onto.size()}, plain);
+
+    if (!action->icon()) return;
+
+    const std::string_view icon = glyph(*action->icon());
+
+    (void)onto.put({(onto.size().wide - text::width(icon, rendering())) / 2, 0}, icon, plain);
+}
+
+// A strip of the buttons of `actions`.
+Menu::Strip::Strip(std::vector<std::shared_ptr<Action>> actions) {
+    for (std::shared_ptr<Action>& one : actions) (void)children().add<Tile>(std::move(one));
+}
+
+// Whether a button of it is enabled.
+bool Menu::Strip::reachable() const {
+    for (const Node& one : children())
+        if (one.enabled()) return true;
+
+    return false;
+}
+
+// The focus comes in: to the button that had it last, while it is enabled, else to the first
+// enabled one.
+void Menu::Strip::entered() {
+    if (last_ != nullptr && last_->enabled()) {
+        last_->focus();
+
+        return;
+    }
+
+    for (Node& one : children())
+        if (one.enabled()) {
+            one.focus();
+
+            return;
+        }
+}
+
+// Gives the focus to the enabled button `by` (1 or -1) away from `from`, round the ends.
+void Menu::Strip::stepped(Tile& from, int by) {
+    std::vector<Tile*> tiles;
+
+    for (Node& one : children())
+        if (auto* tile = dynamic_cast<Tile*>(&one); tile != nullptr && tile->enabled()) tiles.push_back(tile);
+
+    if (tiles.empty()) return;
+
+    const std::size_t many = tiles.size();
+    const auto found = std::find(tiles.begin(), tiles.end(), &from);
+    const std::size_t here = found == tiles.end() ? 0 : static_cast<std::size_t>(found - tiles.begin());
+    Tile* next = tiles[by > 0 ? (here + 1) % many : (here + many - 1) % many];
+
+    last_ = next;
+    next->focus();
+}
+
+// The line and the row of buttons: as wide as the buttons, a column apart, with two columns on
+// each side.
+Size Menu::Strip::measure(Limits room) const {
+    int wide = 4;
+    bool first = true;
+
+    for (Node& one : children()) {
+        wide += one.measured(Limits{{0, 0}, room.most}).wide + (first ? 0 : 1);
+        first = false;
+    }
+
+    return Size{wide, 2};
+}
+
+// The buttons in the second row, sharing the inside but two columns on each side evenly, a column
+// apart; the columns that do not divide go to the first buttons.
+void Menu::Strip::arrange(Area inside) {
+    const auto many = static_cast<int>(children().size());
+
+    if (many == 0) return;
+
+    const int room = std::max(inside.size.wide - 4 - (many - 1), 0);
+    const int each = room / many;
+    int extra = room - each * many;
+    int x = inside.at.x + 2;
+
+    for (Node& one : children()) {
+        const int wide = each + (extra > 0 ? 1 : 0);
+
+        if (extra > 0) --extra;
+
+        one.placed(Area{{x, inside.at.y + 1}, {wide, inside.size.high > 1 ? 1 : 0}});
+        x += wide + 1;
+    }
+}
+
+// The line over the buttons, as a separator draws it.
+void Menu::Strip::paint(Canvas& onto) const {
+    const auto* menu = dynamic_cast<const Menu*>(parent());
+    const Border kind = menu != nullptr ? menu->bordered() : Border::none;
+    const std::string_view across = glyph("line." + std::string{lined(kind)} + ".across");
+    const Look edge = menu != nullptr ? menu->ruled() : look();
+
+    for (int x = 1; x + 1 < onto.size().wide; ++x) (void)onto.put({x, 0}, across, edge);
 }
 
 // An empty menu, in the classes "menu" and "box": the sheet gives the box its frame. The box is
@@ -225,7 +430,7 @@ Menu::Menu() {
 
             if (code == Code::up || code == Code::down || code == Code::home || code == Code::end) {
                 what.take();
-                stepped(item, code == Code::down || code == Code::end ? 1 : -1, code == Code::home || code == Code::end);
+                stepped(what.target(), code == Code::down || code == Code::end ? 1 : -1, code == Code::home || code == Code::end);
 
                 return;
             }
@@ -262,7 +467,7 @@ Menu::Menu() {
 void Menu::add(std::shared_ptr<Action> one) {
     if (one == nullptr) throw std::invalid_argument{"tal::Menu::add: no action"};
 
-    (void)children().add<Item>(std::move(one), std::string{}, std::nullopt, nullptr);
+    (void)kept(std::make_shared<Item>(std::move(one), std::string{}, std::nullopt, nullptr));
 }
 
 // Adds a position shown as `text` with `letter` that opens a submenu beside it, and gives the
@@ -272,59 +477,79 @@ Menu& Menu::sub(std::string text, std::optional<char32_t> letter) {
 
     made->bar_ = bar_;
 
-    (void)children().add<Item>(nullptr, std::move(text), letter, made);
+    (void)kept(std::make_shared<Item>(nullptr, std::move(text), letter, made));
 
     return *made;
 }
 
 // Adds a line between the positions above and below.
-void Menu::separator() { (void)children().add<Separator>(); }
+void Menu::separator() { (void)kept(std::make_shared<Separator>()); }
 
-// As wide as its widest row and a row for each position and line.
+// Puts the buttons of `actions` at the foot of the menu, in a strip of their own under a line, each
+// its action's icon alone (the strip there was goes; none for no actions). ↓ from the last position
+// goes into the strip and ↑ out of it; the positions added later stand above it.
+void Menu::strip(std::vector<std::shared_ptr<Action>> actions) {
+    if (strip_ != nullptr) {
+        const std::shared_ptr<Node> gone = children().remove(*strip_);
+
+        strip_ = nullptr;
+    }
+
+    for (const std::shared_ptr<Action>& one : actions)
+        if (one == nullptr) throw std::invalid_argument{"tal::Menu::strip: no action"};
+
+    if (!actions.empty()) strip_ = &children().add<Strip>(std::move(actions));
+}
+
+// Adds `one` at the end, but above the strip, and gives it.
+Node& Menu::kept(std::shared_ptr<Node> one) {
+    if (strip_ == nullptr) return children().add(std::move(one));
+
+    return children().insert(children().size() - 1, std::move(one));
+}
+
+// As wide as its widest row and as high as its rows: one for each position and line, two for the
+// strip.
 Size Menu::measure(Limits room) const {
     int wide = 0;
     int high = 0;
 
     for (Node& one : children()) {
-        wide = std::max(wide, one.measured(Limits{{0, 0}, room.most}).wide);
-        ++high;
+        const Size wanted = one.measured(Limits{{0, 0}, room.most});
+
+        wide = std::max(wide, wanted.wide);
+        high += std::max(wanted.high, 1);
     }
 
     return Size{wide, high};
 }
 
-// The rows one under another, each across the whole inside; those below its end get no room.
+// The rows one under another, each across the whole inside, as high as it is; those below its end
+// get no room.
 void Menu::arrange(Area inside) {
     int y = inside.at.y;
 
     for (Node& one : children()) {
-        const bool room = y < inside.at.y + inside.size.high;
+        const int high = std::max(one.measured(Limits{{0, 0}, inside.size}).high, 1);
+        const bool room = y + high <= inside.at.y + inside.size.high;
 
-        one.placed(Area{{inside.at.x, y}, {inside.size.wide, room ? 1 : 0}});
+        one.placed(Area{{inside.at.x, y}, {inside.size.wide, room ? high : 0}});
 
-        if (room) ++y;
+        if (room) y += high;
     }
 }
 
-// The frame again in the look of the part "frame", and the joints of its lines on it.
+// The frame again in the look of the part "frame".
 void Menu::outline(Canvas& box) const {
     if (style().border == Border::none) return;
 
     const std::string stem = "line." + std::string{lined(style().border)} + ".";
     const auto line = [this, &stem](std::string_view rest) { return glyph(stem + std::string{rest}); };
     const Look edge = look("frame");
-    const int wide = box.size().wide;
 
     box.frame(Area{{0, 0}, box.size()}, Lines{line("upper.left"), line("upper.right"), line("lower.left"), line("lower.right"),
                                              line("across"), line("upright"), line("left.joint"), line("right.joint")},
               edge);
-
-    for (Node& one : children()) {
-        if (dynamic_cast<Separator*>(&one) == nullptr || one.area().size.high == 0) continue;
-
-        (void)box.put({0, one.area().at.y}, line("left.joint"), edge);
-        (void)box.put({wide - 1, one.area().at.y}, line("right.joint"), edge);
-    }
 }
 
 // Picks `one`: a submenu opens beside it; an action closes every open menu of the bar first and
@@ -336,34 +561,51 @@ void Menu::picked(Item& one) {
         return;
     }
 
-    const std::shared_ptr<Action> action = one.action;
+    ran(one.action);
+}
+
+// Runs `one` once every open menu of the bar is closed, so that a window it opens stands over the
+// screen, not under a menu.
+void Menu::ran(const std::shared_ptr<Action>& one) {
+    const std::shared_ptr<Action> held = one;
 
     if (bar_ != nullptr) bar_->close();
 
-    action->run();
+    held->run();
 }
 
-// Gives the focus to the enabled position `by` (1 or -1) away from `from`, round the ends, or with
-// `ends` to the last (1) or the first (-1).
-void Menu::stepped(Item* from, int by, bool ends) {
-    std::vector<Item*> items;
+// Gives the focus to the enabled row `by` (1 or -1) away from the one `from` stands in (a position,
+// or the strip, which counts as one row below the positions), round the ends, or with `ends` to the
+// last position (1) or the first (-1).
+void Menu::stepped(Node& from, int by, bool ends) {
+    std::vector<Node*> rows;
 
     for (Node& one : children())
-        if (auto* item = dynamic_cast<Item*>(&one); item != nullptr && item->focusable()) items.push_back(item);
+        if (auto* item = dynamic_cast<Item*>(&one); item != nullptr && item->focusable()) rows.push_back(item);
 
-    if (items.empty()) return;
+    const std::size_t items = rows.size();
 
-    const std::size_t many = items.size();
+    if (strip_ != nullptr && strip_->reachable()) rows.push_back(strip_);
+
+    if (rows.empty()) return;
+
+    const std::size_t many = rows.size();
+    const auto focus_on = [](Node* one) {
+        if (auto* strip = dynamic_cast<Strip*>(one)) strip->entered();
+        else one->focus();
+    };
 
     if (ends) {
-        items[by > 0 ? many - 1 : 0]->focus();
+        if (items > 0) rows[by > 0 ? items - 1 : 0]->focus();
 
         return;
     }
 
-    const auto here = static_cast<std::size_t>(std::find(items.begin(), items.end(), from) - items.begin());
+    Node* here = from.parent() == strip_ && strip_ != nullptr ? static_cast<Node*>(strip_) : &from;
+    const auto found = std::find(rows.begin(), rows.end(), here);
+    const std::size_t at = found == rows.end() ? 0 : static_cast<std::size_t>(found - rows.begin());
 
-    items[by > 0 ? (here + 1) % many : (here + many - 1) % many]->focus();
+    focus_on(rows[by > 0 ? (at + 1) % many : (at + many - 1) % many]);
 }
 
 // The border of the menu's frame, which its separators take up. (Here, not in `Separator`: MSVC
@@ -371,8 +613,11 @@ void Menu::stepped(Item* from, int by, bool ends) {
 // as the standard does.)
 Border Menu::bordered() const { return style().border; }
 
-// The look of the menu's frame, which its separators take, for the same reason here.
+// The look of the menu's frame, for the same reason here.
 Look Menu::framed() const { return look("frame"); }
+
+// The look of the lines between groups of positions, its part "line", for the same reason here.
+Look Menu::ruled() const { return look("line"); }
 
 // The title of a menu in the bar, in the class "menubar": the text between two spaces, its letter
 // in the look of the part "key". While its menu is open it is lit with the state `focus`, though

@@ -101,6 +101,7 @@ struct Program {
     Window* screen = nullptr;
     MenuBar* bar = nullptr;
     Menu* recent = nullptr;
+    Menu* file = nullptr;
     tal::Button* button = nullptr;
     KeyBar* keys = nullptr;
     std::vector<std::string> ran;
@@ -131,15 +132,16 @@ struct Program {
 
         bar = &column.children().add<MenuBar>();
 
-        Menu& file = bar->add("File", U'F');
+        Menu& file_menu = bar->add("File", U'F');
 
-        file.add(open);
-        file.add(save);
-        file.separator();
-        recent = &file.sub("Recent", U'R');
+        file = &file_menu;
+        file_menu.add(open);
+        file_menu.add(save);
+        file_menu.separator();
+        recent = &file_menu.sub("Recent", U'R');
         recent->add(one);
         recent->add(two);
-        file.add(quit);
+        file_menu.add(quit);
 
         Menu& edit = bar->add("Edit", U'E');
 
@@ -194,7 +196,7 @@ TRIAL("MenuBar: a menu opens under its title with the focus in it, and Esc close
     SAME(program.focused(), 2);
     OUGHT(program.scene.at({2, 0}).look.reverse);
     OUGHT(!program.scene.at({8, 0}).look.reverse);
-    OUGHT(program.scene.at({3, 2}).look.reverse);
+    OUGHT(program.scene.at({4, 2}).look.reverse);
 
     program.scene.press(Key{Code::escape});
 
@@ -206,24 +208,28 @@ TRIAL("MenuBar: a menu opens under its title with the focus in it, and Esc close
     OUGHT(program.ran.empty());
 }
 
-// The list stands in a thin frame: the text a column in, the shortcut or the submenu's arrow
-// against the right edge, a line joined to the frame, and the shadow of the window it stands in.
-TRIAL("Menu: a frame, hints on the right, a joined line and a shadow") {
+// The list stands in a thin frame: the text two columns in, the shortcut (in the look of the part
+// "hint") or the submenu's arrow against the right edge, two columns in, at least four after the
+// text; a line between groups a column short of each side, not joined to the frame; the shadow of
+// the window it stands in.
+TRIAL("Menu: a frame, hints on the right, a line between groups and a shadow") {
     Program program;
 
     program.opened(0);
 
-    OUGHT(begins(program.scene.row(1), "┌───────────┐ "));
-    OUGHT(begins(program.scene.row(2), "│ Open   F3 │"));
-    OUGHT(begins(program.scene.row(3), "│ Save      │"));
-    OUGHT(begins(program.scene.row(4), "├───────────┤"));
-    OUGHT(begins(program.scene.row(5), "│ Recent  ▸ │"));
-    OUGHT(begins(program.scene.row(6), "│ Quit  F10 │"));
-    OUGHT(begins(program.scene.row(7), "└───────────┘"));
-    OUGHT(program.scene.at({13, 1}).look == program.scene.at({20, 1}).look);
-    OUGHT(program.scene.at({13, 2}).look != program.scene.at({20, 2}).look);
+    OUGHT(begins(program.scene.row(1), "┌───────────────┐ "));
+    OUGHT(begins(program.scene.row(2), "│  Open     F3  │"));
+    OUGHT(begins(program.scene.row(3), "│  Save         │"));
+    OUGHT(begins(program.scene.row(4), "│ ───────────── │"));
+    OUGHT(begins(program.scene.row(5), "│  Recent    ▸  │"));
+    OUGHT(begins(program.scene.row(6), "│  Quit    F10  │"));
+    OUGHT(begins(program.scene.row(7), "└───────────────┘"));
+    OUGHT(program.scene.at({17, 1}).look == program.scene.at({20, 1}).look);
+    OUGHT(program.scene.at({17, 2}).look != program.scene.at({20, 2}).look);
     OUGHT(program.scene.at({2, 8}).look != program.scene.at({20, 8}).look);
-    OUGHT(program.scene.at({2, 3}).look.under);
+    OUGHT(program.scene.at({3, 3}).look.under);
+    OUGHT(program.scene.at({11, 6}).look.faint);
+    OUGHT(!program.scene.at({4, 6}).look.faint);
 }
 
 // The arrows go round the enabled positions, past lines and disabled ones; Home and End go to the
@@ -243,7 +249,7 @@ TRIAL("Menu: the arrows go round the enabled positions, Home and End to the ends
         SAME(program.focused(), row);
     }
 
-    OUGHT(!program.scene.at({2, 3}).look.under);
+    OUGHT(!program.scene.at({3, 3}).look.under);
 
     program.scene.press(Key{U's'});
 
@@ -314,10 +320,10 @@ TRIAL("Menu: a submenu opens beside its position, and closes alone") {
     program.scene.press(Key{U'r'});
     program.scene.wait(0ms);
 
-    OUGHT(begins(program.scene.row(4), "├───────────┤┌─────┐"));
-    OUGHT(begins(program.scene.row(5), "│ Recent  ▸ ││ One │"));
+    OUGHT(begins(program.scene.row(4), "│ ───────────── │┌───────┐"));
+    OUGHT(begins(program.scene.row(5), "│  Recent    ▸  ││  One  │"));
     SAME(program.focused(), 5);
-    OUGHT(program.document.focused() != nullptr && spot(*program.document.focused()).x == 14);
+    OUGHT(program.document.focused() != nullptr && spot(*program.document.focused()).x == 18);
 
     program.scene.press(Key{Code::escape});
 
@@ -329,7 +335,7 @@ TRIAL("Menu: a submenu opens beside its position, and closes alone") {
     program.scene.press(Key{Code::right});
     program.scene.wait(0ms);
 
-    OUGHT(spot(*program.document.focused()).x == 14);
+    OUGHT(spot(*program.document.focused()).x == 18);
 
     program.scene.press(Key{Code::left});
 
@@ -362,7 +368,7 @@ TRIAL("MenuBar: the side arrows step through the menus of the bar") {
 
     OUGHT(program.scene.at({8, 0}).look.reverse);
     OUGHT(!program.scene.at({2, 0}).look.reverse);
-    OUGHT(begins(program.scene.row(2).substr(6), "│ Undo"));
+    OUGHT(begins(program.scene.row(2).substr(6), "│  Undo"));
 
     program.scene.press(Key{Code::end});
 
@@ -387,7 +393,7 @@ TRIAL("MenuBar: the side arrows step through the menus of the bar") {
     program.scene.wait(0ms);
 
     OUGHT(program.scene.at({8, 0}).look.reverse);
-    OUGHT(begins(program.scene.row(2).substr(6), "│ Undo"));
+    OUGHT(begins(program.scene.row(2).substr(6), "│  Undo"));
     OUGHT(program.ran.empty());
 
     program.scene.press(Key{Code::escape});
@@ -460,7 +466,7 @@ TRIAL("Menu: the mouse in a menu under an open submenu closes the submenu") {
     program.scene.click({3, 5});
     program.scene.wait(0ms);
 
-    SAME(spot(*program.document.focused()).x, 14);
+    SAME(spot(*program.document.focused()).x, 18);
 
     program.scene.click({3, 4});
     program.scene.wait(0ms);
@@ -535,24 +541,24 @@ TRIAL("MenuBar: the bar takes no hover, its title does") {
 // up, over its title; a title past the end of the bar is cut. A menu beyond the last or a bar
 // outside layers throws.
 TRIAL("MenuBar: a menu moves back onto the screen at the edges, and opening wrongly throws") {
-    Program program{Size{16, 7}};
+    Program program{Size{17, 7}};
 
     auto help = program.bar->children().begin();
 
     ++help;
     ++help;
 
-    SAME((*help).area().size.wide, 4);
+    SAME((*help).area().size.wide, 5);
 
     program.opened(2);
 
-    OUGHT(begins(program.scene.row(1).substr(program.scene.row(1).find("┌")), "┌───────┐"));
-    SAME(spot(*program.document.focused()).x, 8);
+    OUGHT(begins(program.scene.row(1).substr(program.scene.row(1).find("┌")), "┌─────────┐"));
+    SAME(spot(*program.document.focused()).x, 7);
 
     program.scene.press(Key{Code::escape});
     program.opened(0);
 
-    OUGHT(begins(program.scene.row(0), "┌───────────┐"));
+    OUGHT(begins(program.scene.row(0), "┌───────────────┐"));
     SAME(program.focused(), 1);
 
     program.scene.press(Key{U'r'});
@@ -560,7 +566,7 @@ TRIAL("MenuBar: a menu moves back onto the screen at the edges, and opening wron
 
     const Spot first = spot(*program.document.focused());
 
-    SAME(first.x, 10);
+    SAME(first.x, 9);
     SAME(first.y, 4);
     OUGHT(throws<std::out_of_range>([&program] { program.bar->open(3); }));
 
@@ -572,27 +578,31 @@ TRIAL("MenuBar: a menu moves back onto the screen at the edges, and opening wron
     OUGHT(throws<std::invalid_argument>([&alone] { alone.add("Bad").add(nullptr); }));
 }
 
-// The frame and its joined lines take the look of the part "frame", the positions not; a menu
-// whose sheet gives it no frame draws its lines across the whole row, without joints.
-TRIAL("Menu: the frame in the look of its part, and lines without a frame") {
+// The frame takes the look of the part "frame", the lines between groups that of the part "line",
+// the positions neither; a menu whose sheet gives it no frame draws its lines alike.
+TRIAL("Menu: the frame and the lines in the looks of their parts, and lines without a frame") {
     Program program;
     const std::optional<tal::Color> red{tal::Color{255, 0, 0}};
+    const std::optional<tal::Color> green{tal::Color{0, 255, 0}};
 
-    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu::frame", "style": {"ink": "#ff0000"}}], "glyphs": {}})"));
+    program.document.sheet(
+        tal::StyleSheet::parsed(R"({"rules": [{"select": "menu::frame", "style": {"ink": "#ff0000"}}, {"select": "menu::line", "style": {"ink": "#00ff00"}}], "glyphs": {}})"));
     program.opened(0);
 
     OUGHT(program.scene.at({0, 1}).look.ink == red);
     OUGHT(program.scene.at({0, 2}).look.ink == red);
-    OUGHT(program.scene.at({5, 4}).look.ink == red);
-    OUGHT(program.scene.at({12, 4}).look.ink == red);
-    OUGHT(program.scene.at({4, 2}).look.ink != red);
+    OUGHT(program.scene.at({0, 4}).look.ink == red);
+    OUGHT(program.scene.at({2, 4}).look.ink == green);
+    OUGHT(program.scene.at({14, 4}).look.ink == green);
+    OUGHT(program.scene.at({1, 4}).look.ink != green);
+    OUGHT(program.scene.at({4, 2}).look.ink != red && program.scene.at({4, 2}).look.ink != green);
 
     program.scene.press(Key{Code::escape});
     program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu.box", "style": {"border": "none"}}], "glyphs": {}})"));
     program.opened(0);
 
-    OUGHT(begins(program.scene.row(1), " Open   F3  "));
-    OUGHT(begins(program.scene.row(3), "─────────── "));
+    OUGHT(begins(program.scene.row(1), "  Open     F3  "));
+    OUGHT(begins(program.scene.row(3), " ───────────── "));
     SAME(program.focused(), 1);
 }
 
@@ -635,15 +645,15 @@ TRIAL("Menu: actions on and off show a dot before the text, the others making ro
     program.scene.press(Key{U'r'});
     program.scene.wait(0ms);
 
-    OUGHT(begins(program.scene.row(5), "│ Recent  ▸ ││ • One │"));
-    OUGHT(begins(program.scene.row(6), "│ Quit  F10 ││   Two │"));
+    OUGHT(begins(program.scene.row(5), "│  Recent    ▸  ││  •   One  │"));
+    OUGHT(begins(program.scene.row(6), "│  Quit    F10  ││      Two  │"));
 
     program.one->checked(false);
     program.two->checked(true);
     program.scene.wait(0ms);
 
-    OUGHT(begins(program.scene.row(5), "│ Recent  ▸ ││   One │"));
-    OUGHT(begins(program.scene.row(6), "│ Quit  F10 ││ • Two │"));
+    OUGHT(begins(program.scene.row(5), "│  Recent    ▸  ││      One  │"));
+    OUGHT(begins(program.scene.row(6), "│  Quit    F10  ││  •   Two  │"));
 
     int told = 0;
     const tal::Hook heard = program.two->on<tal::Altered>([&told](tal::Altered&) { ++told; });
@@ -653,13 +663,13 @@ TRIAL("Menu: actions on and off show a dot before the text, the others making ro
     program.scene.wait(0ms);
 
     SAME(told, 1);
-    OUGHT(begins(program.scene.row(6), "│ Quit  F10 ││   Two │"));
+    OUGHT(begins(program.scene.row(6), "│  Quit    F10  ││      Two  │"));
 
     program.one->checked(std::nullopt);
     program.two->checked(std::nullopt);
     program.scene.wait(0ms);
 
-    OUGHT(begins(program.scene.row(5), "│ Recent  ▸ ││ One │"));
+    OUGHT(begins(program.scene.row(5), "│  Recent    ▸  ││  One  │"));
     OUGHT(!program.one->checked().has_value());
 
     program.scene.press(Key{U't'});
@@ -680,53 +690,131 @@ TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an ic
     program.quit->destructive(true);
     program.opened(0);
 
-    OUGHT(begins(program.scene.row(2), "│ ↵ Open"));
-    OUGHT(begins(program.scene.row(3), "│   Save"));
-    OUGHT(begins(program.scene.row(5), "│   Recent"));
-    OUGHT(begins(program.scene.row(6), "│ ✕ Quit"));
-    OUGHT(!program.scene.at({2, 6}).look.reverse);
-    OUGHT(program.scene.at({2, 6}).look.bold);
-    OUGHT(!program.scene.at({2, 3}).look.bold);
+    OUGHT(begins(program.scene.row(2), "│  ↵   Open"));
+    OUGHT(begins(program.scene.row(3), "│      Save"));
+    OUGHT(begins(program.scene.row(5), "│      Recent"));
+    OUGHT(begins(program.scene.row(6), "│  ✕   Quit"));
+    OUGHT(!program.scene.at({3, 6}).look.reverse);
+    OUGHT(program.scene.at({3, 6}).look.bold);
+    OUGHT(!program.scene.at({3, 3}).look.bold);
     OUGHT(program.quit->destructive());
 
     program.scene.press(Key{Code::down});
     program.scene.wait(0ms);
 
-    OUGHT(!program.scene.at({2, 2}).look.bold);
+    OUGHT(!program.scene.at({3, 2}).look.bold);
 
     program.open->checked(true);
     program.scene.wait(0ms);
 
-    OUGHT(begins(program.scene.row(2), "│ • Open"));
+    OUGHT(begins(program.scene.row(2), "│  •   Open"));
 
     program.open->checked(std::nullopt);
     program.quit->enable(false);
     program.scene.wait(0ms);
 
-    OUGHT(begins(program.scene.row(2), "│ ↵ Open"));
-    OUGHT(!program.scene.at({2, 6}).look.bold);
+    OUGHT(begins(program.scene.row(2), "│  ↵   Open"));
+    OUGHT(!program.scene.at({3, 6}).look.bold);
 
     program.scene.display(tal::Display{.screen = {40, 12}, .unicode = false});
     program.scene.wait(0ms);
 
-    SAME(program.scene.at({2, 2}).cluster, std::string{"o"});
-    SAME(program.scene.at({2, 6}).cluster, std::string{"x"});
+    SAME(program.scene.at({3, 2}).cluster, std::string{"o"});
+    SAME(program.scene.at({3, 6}).cluster, std::string{"x"});
 
     program.open->icon(std::nullopt);
     program.quit->icon(std::nullopt);
     program.scene.wait(0ms);
 
-    SAME(program.scene.at({2, 2}).cluster, std::string{"O"});
+    SAME(program.scene.at({3, 2}).cluster, std::string{"O"});
+}
+
+// A strip of buttons stands at the foot of a menu under a line: each the icon of its action alone,
+// in its middle, the buttons sharing the inside but two columns on each side evenly, a column
+// apart. ↓ from the last position goes into it (to the first enabled button, later to the one
+// left last), ← and → go round its enabled buttons, ↑ goes back to the last position; Enter or a
+// click runs a button's action and closes the menu; the mouse over a button gives it the focus.
+// A disabled button takes no focus. Positions added later stand above the strip; an empty strip
+// takes it away.
+TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and skipped") {
+    Program program;
+
+    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"i.cut": "x", "i.paste": "v", "i.undo": "u"}})"));
+    program.cut->icon("i.cut");
+    program.paste->icon("i.paste");
+    program.undo->icon("i.undo");
+    tal::Menu& file = *program.file;
+
+    file.strip({program.cut, program.paste, program.undo});
+    file.add(program.about);
+    program.opened(0);
+
+    OUGHT(begins(program.scene.row(6), "│  Quit    F10  │"));
+    OUGHT(begins(program.scene.row(7), "│  About        │"));
+    OUGHT(begins(program.scene.row(8), "│ ───────────── │"));
+    OUGHT(begins(program.scene.row(9), "│   x   v   u   │"));
+    OUGHT(begins(program.scene.row(10), "└───────────────┘"));
+    OUGHT(program.scene.at({3, 9}).look == program.scene.at({5, 9}).look);
+    OUGHT(program.scene.at({5, 9}).look != program.scene.at({6, 9}).look);
+
+    program.scene.press(Key{Code::end});
+    program.scene.press(Key{Code::down});
+
+    SAME(program.focused(), 9);
+    SAME(spot(*program.document.focused()).x, 3);
+    OUGHT(program.scene.at({4, 9}).look.reverse);
+
+    program.scene.press(Key{Code::right});
+
+    SAME(spot(*program.document.focused()).x, 11);
+
+    program.scene.press(Key{Code::right});
+
+    SAME(spot(*program.document.focused()).x, 3);
+
+    program.scene.press(Key{Code::left});
+    program.scene.press(Key{Code::up});
+
+    SAME(program.focused(), 7);
+
+    program.scene.press(Key{Code::down});
+
+    SAME(spot(*program.document.focused()).x, 11);
+
+    program.scene.press(Key{Code::enter});
+
+    OUGHT(!program.bar->opened());
+    SAME(program.ran, (std::vector<std::string>{"Undo"}));
+
+    program.opened(0);
+    program.scene.point({8, 9});
+
+    SAME(program.focused(), 2);
+
+    program.scene.point({4, 9});
+
+    SAME(program.focused(), 9);
+
+    program.scene.click({4, 9});
+
+    OUGHT(!program.bar->opened());
+    SAME(program.ran, (std::vector<std::string>{"Undo", "Cut"}));
+
+    file.strip({});
+    program.opened(0);
+
+    OUGHT(begins(program.scene.row(8), "└───────────────┘"));
+    OUGHT(throws<std::invalid_argument>([&file] { file.strip({nullptr}); }));
 }
 
 // A menu taller than the room shows the positions that fit; the others get no row and no focus.
 TRIAL("Menu: positions past the room get no row") {
-    Program program{Size{16, 5}};
+    Program program{Size{20, 5}};
 
     program.opened(0);
 
-    OUGHT(begins(program.scene.row(0), "┌───────────┐"));
-    OUGHT(begins(program.scene.row(4), "└───────────┘"));
+    OUGHT(begins(program.scene.row(0), "┌───────────────┐"));
+    OUGHT(begins(program.scene.row(4), "└───────────────┘"));
     SAME(program.focused(), 1);
 
     program.scene.press(Key{Code::end});

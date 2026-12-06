@@ -28,6 +28,8 @@ public:
 
     void separator();
 
+    void strip(std::vector<std::shared_ptr<Action>> actions);
+
 protected:
     [[nodiscard]] Size measure(Limits room) const override;
 
@@ -40,16 +42,25 @@ private:
 
     class Item;
     class Separator;
+    class Strip;
+    class Tile;
+
+    Node& kept(std::shared_ptr<Node> one);
 
     void picked(Item& one);
 
-    void stepped(Item* from, int by, bool ends);
+    void ran(const std::shared_ptr<Action>& one);
+
+    void stepped(Node& from, int by, bool ends);
 
     [[nodiscard]] Border bordered() const;
 
     [[nodiscard]] Look framed() const;
 
+    [[nodiscard]] Look ruled() const;
+
     MenuBar* bar_ = nullptr;
+    Strip* strip_ = nullptr;
     Hooks hooks_;
 };
 
