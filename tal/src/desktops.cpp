@@ -41,6 +41,10 @@ namespace {
 
 using text::trimmed;
 
+// The greatest weight of a glob read; shared-mime-info gives 0 to 100, and a line with a greater
+// one (whose digits would not fit an int) is no glob.
+constexpr int most_weight = 1000;
+
 // The lines of the text, without their line ends.
 std::vector<std::string_view> lines_of(std::string_view text) {
     std::vector<std::string_view> made;
@@ -340,7 +344,7 @@ std::vector<Glob> globs(std::string_view text) {
         int weight = 0;
 
         for (const char digit : parts[0]) {
-            if (digit < '0' || digit > '9') {
+            if (digit < '0' || digit > '9' || weight > most_weight) {
                 weight = -1;
                 break;
             }

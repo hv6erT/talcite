@@ -86,7 +86,7 @@ std::vector<std::string> ids_of(const std::vector<Application>& made) {
 }
 
 TRIAL("desktops: globs2 lines give weight, type, pattern and case") {
-    const auto made = tal::desktops::globs("# a comment\n50:text/plain:*.txt\n80:text/x-readme:README:cs\nzle\n:text/x:*.x\n10:image/png:*.png\n");
+    const auto made = tal::desktops::globs("# a comment\n50:text/plain:*.txt\n80:text/x-readme:README:cs\nzle\n:text/x:*.x\n99999999999999:text/y:*.y\n10:image/png:*.png\n");
 
     SAME(made.size(), std::size_t{3});
     SAME(made[0].weight, 50);

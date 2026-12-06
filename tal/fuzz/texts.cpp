@@ -9,9 +9,9 @@
 #include "tal/text.hpp"
 #include "tal/texts.hpp"
 #include "tal/trouble.hpp"
+#include "tal/wording.hpp"
 
 #include "generating.hpp"
-#include "wording.hpp"
 
 // English of the target, with every shape of text: plain, with values, the letter of a key and
 // a text for a number.

@@ -5,6 +5,7 @@
 #include <string>
 
 #include "tal/docs.hpp"
+#include "tal/leaves.hpp"
 #include "tal/pages.hpp"
 #include "tal/trouble.hpp"
 

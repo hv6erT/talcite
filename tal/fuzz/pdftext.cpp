@@ -5,6 +5,7 @@
 
 #include "tal/docs.hpp"
 #include "tal/executor.hpp"
+#include "tal/leaves.hpp"
 #include "tal/meta.hpp"
 #include "tal/pages.hpp"
 #include "tal/text.hpp"
