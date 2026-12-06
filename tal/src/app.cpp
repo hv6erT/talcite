@@ -451,14 +451,36 @@ bool uncertain(std::string_view cluster) {
 // The longest gap between changed cells that is rewritten rather than jumped over.
 constexpr int nearby = 4;
 
-// The end of the stretch of row `y` that starts at `x`: a space alone, or a word, the cells up to
-// the next space. The terminal joins and shapes characters only within a word.
+// Whether `cluster` parts words as a space does: a character of ASCII other than a letter or a
+// digit, or one of the punctuation, symbols, arrows, box drawing, blocks, shapes and dingbats
+// (U+2000 to U+2BFF) or of the punctuation of CJK (U+3000 to U+303F). No script joins or shapes a
+// letter with such a sign, and they stand right beside text without a space: the frame of a
+// window, the dots of a cut text, the bar of a scroll.
+bool parting(std::string_view cluster) {
+    std::size_t at = 0;
+    const std::optional<char32_t> first = text::decoded(cluster, at);
+
+    if (!first) return false;
+
+    const char32_t one = *first;
+
+    if (one < 0x80) return !text::in_word(one);
+
+    return (one >= 0x2000 && one <= 0x2BFF) || (one >= 0x3000 && one <= 0x303F);
+}
+
+// The end of the stretch of row `y` that starts at `x`: a space or a parting sign (`parting`)
+// alone, or a word, the cells up to the next space or parting sign. The terminal joins and shapes
+// characters only within a word, so a sign right after a word goes out after the jump that follows
+// the word, in its own cell whatever the terminal counted for the word.
 int worded(const Frame& made, int y, int x) {
-    if (made.at({x, y}).cluster == " ") return x + 1;
+    const std::string& first = made.at({x, y}).cluster;
+
+    if (first == " " || parting(first)) return x + 1;
 
     int end = x + 1;
 
-    while (end < made.size().wide && made.at({end, y}).cluster != " ") ++end;
+    while (end < made.size().wide && made.at({end, y}).cluster != " " && !parting(made.at({end, y}).cluster)) ++end;
 
     return end;
 }

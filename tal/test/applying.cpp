@@ -2014,6 +2014,29 @@ TRIAL("App: after a word the terminal counts otherwise, the columns stay in plac
     }
 }
 
+// A word right beside a sign, as text cut with dots or ending at the frame of a window: the sign
+// is a word of its own, so it stands in its own cell whatever the terminal counted for the word,
+// and the rest of the row after it too.
+TRIAL("App: a sign right after a word the terminal counts otherwise stays in its cell") {
+    const std::string word = "\xe0\xa4\x87\xe0\xa4\x95\xe0\xa5\x8d\xe0\xa4\x95\xe0\xa4\xbe";
+
+    for (const Counting counting : {&narrower, &wider}) {
+        Writing writing{"Heat (1995) abc"};
+        Modelled shown{counting};
+
+        shown.fed(writing.drawn("Heat (1995) abc"));
+        shown.fed(writing.drawn(word + "\xe2\x94\x82" "ab (2026)"));
+
+        SAME(shown.cells[4], std::string{"\xe2\x94\x82"});
+        SAME(shown.from(5), std::string{"ab (2026)          "});
+
+        shown.fed(writing.drawn(word + "\xe2\x80\xa6\xe2\x94\x82" "ab"));
+
+        SAME(shown.cells[4] + shown.cells[5], std::string{"\xe2\x80\xa6\xe2\x94\x82"});
+        SAME(shown.from(6), std::string{"ab                "});
+    }
+}
+
 }
 
 // A document may go before the application that shows it, as one made after the application does:
