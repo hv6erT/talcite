@@ -70,4 +70,7 @@ void Bell::ring(Event& one) const {
 // whose maker wants to know.
 void Carried::landed(bool taken) { (void)taken; }
 
+// What the document writes by the pointer while the load is carried; nothing by default.
+std::string Carried::said() const { return {}; }
+
 }

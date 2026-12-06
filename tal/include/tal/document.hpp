@@ -122,6 +122,8 @@ public:
 
     [[nodiscard]] std::shared_ptr<Carried> carried() const;
 
+    void shifted();
+
 private:
     friend class App;
     friend class Node;
@@ -175,6 +177,10 @@ private:
 
     void ended(bool dropping);
 
+    [[nodiscard]] std::optional<Area> badge() const;
+
+    void badged();
+
     void homed(Executor* home);
 
     void inspected();
@@ -220,6 +226,7 @@ private:
     };
 
     std::optional<Carrying> carrying_;
+    std::optional<Area> badge_;
     Spot pointer_;
 };
 

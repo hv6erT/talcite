@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "tal/document.hpp"
 #include "tal/event.hpp"
 #include "tal/geometry.hpp"
 #include "tal/layout.hpp"
@@ -47,6 +48,17 @@ public:
 
     virtual void top(std::size_t row) = 0;
 };
+
+struct Thumb {
+    int from = 0;
+    int length = 0;
+
+    friend bool operator==(const Thumb&, const Thumb&) = default;
+};
+
+[[nodiscard]] std::optional<Thumb> thumb_of(const Scrollable& view, int track);
+
+[[nodiscard]] std::size_t top_at(const Scrollable& view, int track, int from);
 
 class List : public Scrollable {
 public:
@@ -109,6 +121,10 @@ private:
 
     void scrolled();
 
+    void leaned(Spot screen);
+
+    void crept(Timer& self);
+
     std::shared_ptr<Model> model_;
     std::vector<std::size_t> marks_;
     std::size_t top_ = 0;
@@ -116,6 +132,9 @@ private:
     std::size_t lit_ = 0;
     std::optional<std::size_t> lifting_;
     std::optional<std::size_t> landing_;
+    int leaning_ = 0;
+    Timer crawl_;
+    bool crawling_ = false;
     Hook told_;
     Hooks hooks_;
 };
@@ -179,13 +198,6 @@ protected:
     void paint(Canvas& onto) const override;
 
 private:
-    struct Thumb {
-        int from = 0;
-        int length = 0;
-
-        friend bool operator==(const Thumb&, const Thumb&) = default;
-    };
-
     [[nodiscard]] Scrollable* view() const;
 
     [[nodiscard]] std::optional<Thumb> thumb(int high) const;

@@ -39,7 +39,8 @@ std::size_t stepped(std::size_t at, long long by) {
 // pressed and moved with the left button, the rows show as they would stand (the row carried in
 // the state `drag`) and the release tells `Reordered` with where it was and where it goes, which
 // becomes current; Alt+↑ and Alt+↓ tell it a row up or down. The list moves nothing itself: the
-// program changes the model.
+// program changes the model. Something carried (`Node::dragged`) resting on the first row shown
+// or the last, with more rows beyond it, moves the view a row that way every 100 ms (`leaned`).
 List::List(std::shared_ptr<Model> model) : model_(std::move(model)) {
     if (model_ == nullptr) throw std::invalid_argument{"tal::List: no model"};
 
@@ -146,6 +147,8 @@ List::List(std::shared_ptr<Model> model) : model_(std::move(model)) {
         current = *to;
         notified(one);
     }));
+
+    hooks_.add(on<DragOver>([this](DragOver& what) { leaned(what.screen); }));
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (what.press == Press::wheel) {
@@ -301,6 +304,48 @@ void List::paint(Canvas& onto) const {
 
 // No rows above the first: a list has no heading.
 int List::above() const { return 0; }
+
+// Something carried over the spot `screen` of the screen: on the first row shown with rows above
+// it, or on the last with rows below, the list leans that way and, unless it already does, moves
+// its view a row that way in 100 ms (`crept`); elsewhere it leans no way.
+void List::leaned(Spot screen) {
+    const std::optional<Spot> here = local(screen);
+    const std::optional<std::size_t> row = here ? under(*here) : std::nullopt;
+
+    leaning_ = 0;
+
+    if (!row) return;
+
+    if (*row == top_ && top_ > 0) leaning_ = -1;
+    else if (*row + 1 == top_ + window_ && top_ + window_ < extent()) leaning_ = 1;
+
+    Document* in = document();
+
+    if (leaning_ == 0 || crawling_ || crawl_.waiting() || in == nullptr) return;
+
+    crawl_ = in->after(std::chrono::milliseconds{100}, [this](Timer& self) { crept(self); });
+}
+
+// The time of a step came: the load is asked where it is now (`Document::shifted`), and when it
+// leans on an edge still, the view moves a row that way, the load is over the rows it shows now
+// and the next step comes in 100 ms.
+void List::crept(Timer& self) {
+    Document* in = document();
+
+    if (in == nullptr || in->carried() == nullptr) return;
+
+    crawling_ = true;
+    leaning_ = 0;
+    in->shifted();
+
+    if (leaning_ != 0) {
+        top(leaning_ < 0 ? top_ - 1 : top_ + 1);
+        in->shifted();
+        self.again(std::chrono::milliseconds{100});
+    }
+
+    crawling_ = false;
+}
 
 // The first column of the row `row` on `onto`, a canvas of the row's width.
 void List::drawn(Canvas& onto, std::size_t row, States states) const { written(onto, model_->entry(row, 0), Edge::start, states); }
@@ -802,40 +847,51 @@ void Scroll::moved() {
     repaint();
 }
 
-// Where the thumb stands in a track `high` rows long: as long as the window is to all the rows (one
-// row at least), as far down as the view is among the places it can stand. None while the view
-// shows all its rows, or is gone.
-std::optional<Scroll::Thumb> Scroll::thumb(int high) const {
+// Where the thumb of `view` stands in a track `track` rows long, or none while the view is gone
+// or shows all its rows (`thumb_of`).
+std::optional<Thumb> Scroll::thumb(int high) const {
     const Scrollable* shown = view();
 
-    if (shown == nullptr || high <= 0) return std::nullopt;
-
-    const std::size_t many = shown->extent();
-    const std::size_t window = shown->window();
-
-    if (many <= window) return std::nullopt;
-
-    const auto length = static_cast<int>(std::clamp<long long>(static_cast<long long>(high) * static_cast<long long>(window) / static_cast<long long>(many), 1, high));
-    const auto most = static_cast<long long>(many - window);
-    const auto from = static_cast<int>(static_cast<long long>(high - length) * static_cast<long long>(shown->top()) / most);
-
-    return Thumb{from, length};
+    return shown != nullptr ? thumb_of(*shown, high) : std::nullopt;
 }
 
 // The thumb dragged to start at the row `y` of the track: the view moves to the place that stands
 // for it, rounded to the nearest.
 void Scroll::dragged(int y) {
     Scrollable* shown = view();
-    const int high = track();
-    const std::optional<Thumb> made = thumb(high);
 
-    if (shown == nullptr || !made) return;
+    if (shown != nullptr) shown->top(top_at(*shown, track(), y));
+}
 
-    const auto most = static_cast<long long>(shown->extent() - shown->window());
-    const long long room = high - made->length;
-    const long long at = std::clamp<long long>(y, 0, room);
+// Where the thumb of `view` stands in a track `track` rows long: as long as the window is to all
+// the rows (one row at least), as far down as the view is among the places it can stand. None
+// while it shows all its rows, or the track has no rows.
+std::optional<Thumb> thumb_of(const Scrollable& view, int track) {
+    const std::size_t many = view.extent();
+    const std::size_t window = view.window();
 
-    shown->top(static_cast<std::size_t>((at * most + room / 2) / room));
+    if (track <= 0 || many <= window) return std::nullopt;
+
+    const auto length = static_cast<int>(std::clamp<long long>(static_cast<long long>(track) * static_cast<long long>(window) / static_cast<long long>(many), 1, track));
+    const auto most = static_cast<long long>(many - window);
+    const auto from = static_cast<int>(static_cast<long long>(track - length) * static_cast<long long>(std::min<std::size_t>(view.top(), many - window)) / most);
+
+    return Thumb{from, length};
+}
+
+// The row `view` stands at with the thumb of a track `track` rows long starting at its row `from`:
+// the place that stands for it, rounded to the nearest; where it stands now while the thumb fills
+// the track (or there is none).
+std::size_t top_at(const Scrollable& view, int track, int from) {
+    const std::optional<Thumb> made = thumb_of(view, track);
+
+    if (!made || made->length >= track) return view.top();
+
+    const auto most = static_cast<long long>(view.extent() - view.window());
+    const long long room = track - made->length;
+    const long long at = std::clamp<long long>(from, 0, room);
+
+    return static_cast<std::size_t>((at * most + room / 2) / room);
 }
 
 }

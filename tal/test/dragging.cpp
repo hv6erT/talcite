@@ -14,6 +14,7 @@
 #include "tal/node.hpp"
 #include "tal/scene.hpp"
 #include "tal/style.hpp"
+#include "tal/views.hpp"
 
 #include "tal/testing.hpp"
 
@@ -45,6 +46,34 @@ struct Apple : tal::Carried {
 
 // A load of another kind.
 struct Stone : tal::Carried {};
+
+// A load with a name for the pointer.
+struct Sack : tal::Carried {
+    // Its name.
+    std::string said() const override { return "two"; }
+};
+
+// `many` rows "r<number>" in one column.
+class Numbers : public tal::Model {
+public:
+    explicit Numbers(std::size_t all) : many(all) {}
+
+    // How many rows there are.
+    std::size_t rows() const override { return many; }
+
+    // The row's number after "r".
+    tal::Entry entry(std::size_t row, std::size_t column) const override {
+        (void)column;
+
+        tal::Entry one;
+
+        one.text = "r" + std::to_string(row);
+
+        return one;
+    }
+
+    std::size_t many = 0;
+};
 
 // An apple that keeps, in `heard`, how each carrying of it landed.
 struct Heeded : Apple {
@@ -146,7 +175,7 @@ struct Orchard {
 // Pressed on the tree and moved away, an apple is carried; over a basket it is taken there (the
 // state `drag`), over the next one taken there instead, over the left half of the right basket by
 // nobody; the release drops it where it was last taken, the spot counted from the basket. Nothing
-// of the mouse reaches the tree while it is carried, and no click comes of it.
+// of the mouse but the wheel reaches the nodes while it is carried, and no click comes of it.
 TRIAL("Dragging: carried over the nodes, taken, and dropped where taken") {
     Orchard here;
     Document& document = here.document;
@@ -171,7 +200,7 @@ TRIAL("Dragging: carried over the nodes, taken, and dropped where taken") {
     document.key(Key{tal::Code::escape, tal::Mods{.shift = true}});
 
     OUGHT(document.carried() != nullptr);
-    SAME(here.right->mice, 0);
+    SAME(here.right->mice, 1);
 
     document.mouse(Press::move, MouseButton::left, Spot{21, 2});
 
@@ -344,4 +373,119 @@ TRIAL("Dragging: confined, over the confinement") {
     document.mouse(Press::up, MouseButton::left, Spot{12, 0});
 
     OUGHT(here.left->got.empty());
+}
+
+// The wheel turned while a load is carried goes to what lies under the pointer, and the load is
+// over what lies there then, still taken. `shifted` tells the load over the same again; with
+// nothing carried it does nothing.
+TRIAL("Dragging: the wheel and a shift under the load") {
+    Orchard here;
+    Document& document = here.document;
+
+    here.tree->lift(std::make_shared<Apple>("f"));
+    document.mouse(Press::move, MouseButton::left, Spot{12, 2});
+
+    SAME(here.left->overs, 1);
+
+    document.mouse(Press::wheel, MouseButton::none, Spot{12, 2}, {}, -1);
+
+    SAME(here.left->mice, 1);
+    SAME(here.left->overs, 2);
+    OUGHT(here.left->states().has(State::drag));
+
+    document.shifted();
+
+    SAME(here.left->overs, 3);
+
+    document.mouse(Press::up, MouseButton::left, Spot{12, 2});
+    document.shifted();
+
+    SAME(here.left->overs, 3);
+    SAME(here.left->got, (std::vector<std::string>{"f"}));
+}
+
+// A load with a name shows it by the pointer, between two spaces, a cell to its right, or to its
+// left where the screen would cut it; the place it left is painted again, and once it lands it
+// shows nowhere. A load without a name shows nothing.
+TRIAL("Dragging: the name of the load by the pointer") {
+    Orchard here;
+    Document& document = here.document;
+
+    here.tree->lift(std::make_shared<Sack>());
+    document.mouse(Press::move, MouseButton::left, Spot{12, 2});
+    here.scene.wait(0ms);
+
+    SAME(here.scene.row(2), std::string(13, ' ') + " two " + std::string(12, ' '));
+
+    document.mouse(Press::move, MouseButton::left, Spot{27, 1});
+    here.scene.wait(0ms);
+
+    SAME(here.scene.row(2), std::string(30, ' '));
+    SAME(here.scene.row(1), std::string(22, ' ') + " two " + std::string(3, ' '));
+
+    document.mouse(Press::up, MouseButton::left, Spot{27, 1});
+    here.scene.wait(0ms);
+
+    SAME(here.scene.row(1), std::string(30, ' '));
+
+    here.tree->lift(std::make_shared<Apple>("g"));
+    document.mouse(Press::move, MouseButton::left, Spot{12, 2});
+    here.scene.wait(0ms);
+
+    SAME(here.scene.row(2), std::string(30, ' '));
+}
+
+// A list under a load resting on its last row shown, with rows below, moves its view a row down
+// every 100 ms till the last row shows; on its first row, up the same way; on a row between, or
+// off the list, or once the load lands, it stays.
+TRIAL("Dragging: a list under the load moves at its edges") {
+    Scene scene{{.screen = {10, 5}}};
+    Document document{scene.time()};
+    tal::Row& row = document.children().add<tal::Row>();
+    tal::List& list = row.children().add<tal::List>(std::make_shared<Numbers>(9));
+    Tree& tree = row.children().add<Tree>("h");
+
+    list.share(tal::Share{1, 5});
+    tree.share(tal::Share{1, 5});
+    scene.show(document);
+    scene.wait(0ms);
+    tree.lift(std::make_shared<Apple>("h"));
+    document.mouse(Press::move, MouseButton::left, Spot{1, 4});
+    scene.wait(99ms);
+
+    SAME(list.top(), std::size_t{0});
+
+    scene.wait(1ms);
+
+    SAME(list.top(), std::size_t{1});
+
+    for (int one = 0; one < 5; ++one) scene.wait(100ms);
+
+    SAME(list.top(), std::size_t{4});
+
+    document.mouse(Press::move, MouseButton::left, Spot{1, 0});
+    scene.wait(100ms);
+
+    SAME(list.top(), std::size_t{3});
+
+    document.mouse(Press::move, MouseButton::left, Spot{1, 2});
+    scene.wait(100ms);
+    scene.wait(100ms);
+
+    SAME(list.top(), std::size_t{3});
+
+    document.mouse(Press::move, MouseButton::left, Spot{1, 0});
+    scene.wait(100ms);
+    document.mouse(Press::move, MouseButton::left, Spot{7, 0});
+    scene.wait(100ms);
+    scene.wait(100ms);
+
+    SAME(list.top(), std::size_t{2});
+
+    document.mouse(Press::move, MouseButton::left, Spot{1, 4});
+    document.key(Key{tal::Code::escape});
+    scene.wait(100ms);
+    scene.wait(100ms);
+
+    SAME(list.top(), std::size_t{2});
 }

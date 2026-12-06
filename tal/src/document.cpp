@@ -251,6 +251,18 @@ const Surface& Document::frame() {
 
     for (const Area& part : parts) painted(*this, Spot{0, 0}, screen, part.common(screen));
 
+    // What is carried writes its name by the pointer, over everything, where the damage met it.
+    if (badge_ && std::any_of(parts.begin(), parts.end(), [this](const Area& one) {
+        const Area met = one.common(*badge_);
+
+        return met.size.wide > 0 && met.size.high > 0;
+    })) {
+        Canvas over = surface_.canvas(*badge_);
+        const std::vector<std::vector<std::string>> carried{{"carried"}};
+
+        (void)over.put({0, 0}, " " + carrying_->carried->said() + " ", sheet_.style(Selection{carried, {}, {}}, display_.colors).look);
+    }
+
     return surface_;
 }
 
@@ -421,11 +433,30 @@ void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, i
     pointer_ = screen;
 
     // While something is carried the pointer carries it: a move is over the nodes under it, the
-    // release drops it, and a press (whose release was lost) gives it up and goes on as a press.
-    // Nothing else of the mouse is told meanwhile, so no click comes of a drag.
+    // release drops it, a press (whose release was lost) gives it up and goes on as a press, and
+    // the wheel turns what lies under it. Nothing else of the mouse is told meanwhile, so no click
+    // comes of a drag.
     if (carrying_) {
         if (press == Press::move) {
             over(screen);
+
+            return;
+        }
+
+        // The wheel goes on as without a load, to what lies under the pointer, which then may
+        // lie there no more: the load is over what does.
+        if (press == Press::wheel) {
+            Node& found = under(screen);
+            Node& below = confined_ != nullptr && !confined_->holds(found) ? *confined_ : found;
+            MouseEvent made{press, button, mods, screen, steps, axis};
+
+            made.pixel = pixel;
+
+            if (const std::optional<Area> where = below.absolute()) made.at = Spot{screen.x - where->at.x, screen.y - where->at.y};
+
+            delivered(made, below);
+
+            if (carrying_) over(screen);
 
             return;
         }
@@ -480,6 +511,12 @@ void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, i
 // What is carried now, or none.
 std::shared_ptr<Carried> Document::carried() const { return carrying_ ? carrying_->carried : nullptr; }
 
+// What lies under the pointer moved while something is carried (a view scrolled or read anew
+// under it): the load is over what lies there now. Nothing while nothing is carried.
+void Document::shifted() {
+    if (carrying_) over(pointer_);
+}
+
 // Begins carrying `carried` (`Node::dragged`), at once over what lies under the pointer; the mouse
 // is no longer captured.
 void Document::began(std::shared_ptr<Carried> carried) {
@@ -503,6 +540,8 @@ void Document::over(Spot screen) {
 
     if (!carrying_) return;
 
+    badged();
+
     const std::shared_ptr<Node> was = carrying_->taker.lock();
 
     if (was.get() == made.taker) return;
@@ -520,6 +559,7 @@ void Document::ended(bool dropping) {
     const Carrying held = std::move(*carrying_);
 
     carrying_.reset();
+    badged();
 
     const std::shared_ptr<Node> taker = held.taker.lock();
 
@@ -534,6 +574,36 @@ void Document::ended(bool dropping) {
     }
 
     held.carried->landed(taker != nullptr && dropping);
+}
+
+// Where the name of what is carried stands: a cell right of the pointer, or left of it where the
+// screen ends first, its words between two spaces, cut by the screen; none while nothing carried
+// has a name.
+std::optional<Area> Document::badge() const {
+    if (!carrying_) return std::nullopt;
+
+    const std::string said = carrying_->carried->said();
+
+    if (said.empty()) return std::nullopt;
+
+    const int wide = text::width(" " + said + " ", display_.rendering);
+    const int x = pointer_.x + 1 + wide <= display_.screen.wide ? pointer_.x + 1 : pointer_.x - wide;
+    const Area made = Area{{x, pointer_.y}, {wide, 1}}.common(Area{{0, 0}, display_.screen});
+
+    return made.size.wide > 0 && made.size.high > 0 ? std::optional<Area>{made} : std::nullopt;
+}
+
+// The name of what is carried painted again where it went, and where it was.
+void Document::badged() {
+    const std::optional<Area> now = badge();
+
+    if (now == badge_) return;
+
+    if (badge_) damaged(*badge_);
+
+    if (now) damaged(*now);
+
+    badge_ = now;
 }
 
 // Delivers pasted text to the node with the focus, or to the document; text that names files

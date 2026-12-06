@@ -73,6 +73,29 @@ bool throws(F what) {
 // Whether the row `said` begins with `start`.
 bool begins(const std::string& said, const std::string& start) { return said.rfind(start, 0) == 0; }
 
+// A view of `all` rows showing `shown` of them from `first`, for reckoning thumbs.
+class Reckoned : public tal::Scrollable {
+public:
+    Reckoned(std::size_t all, std::size_t shown, std::size_t first) : all_(all), shown_(shown), first_(first) {}
+
+    // How many rows there are.
+    std::size_t extent() const override { return all_; }
+
+    // How many show.
+    std::size_t window() const override { return shown_; }
+
+    // The first shown.
+    std::size_t top() const override { return first_; }
+
+    // Shows from `row`.
+    void top(std::size_t row) override { first_ = row; }
+
+private:
+    std::size_t all_;
+    std::size_t shown_;
+    std::size_t first_;
+};
+
 // Rows of text in columns, counting the entries a view asks for; each change tells its views.
 class Rows : public tal::Model {
 public:
@@ -983,6 +1006,44 @@ TRIAL("Scroll: the thumb shows and moves the view") {
     List alone{rows};
 
     OUGHT(throws<std::invalid_argument>([&alone] { Scroll none{alone}; }));
+}
+
+// The reckoning of a thumb, which others may draw: as long as the window is to all rows (one row
+// at least), as far down the track as the view among its places (a view standing past its last
+// place as at it); none while all rows show or the track has no rows. A thumb started at a row
+// stands for the nearest place, inside the track; a thumb filling the track keeps the view where
+// it stands.
+TRIAL("Scroll: the thumb reckoned for others") {
+    Reckoned view{40, 9, 0};
+
+    OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{0, 2}));
+
+    view.top(9);
+
+    OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{2, 2}));
+
+    view.top(31);
+
+    OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{7, 2}));
+
+    view.top(50);
+
+    OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{7, 2}));
+    OUGHT(!tal::thumb_of(view, 0));
+    OUGHT(tal::thumb_of(view, 1) == (tal::Thumb{0, 1}));
+
+    view.top(31);
+
+    SAME(tal::top_at(view, 9, 7), std::size_t{31});
+    SAME(tal::top_at(view, 9, 2), std::size_t{9});
+    SAME(tal::top_at(view, 9, -3), std::size_t{0});
+    SAME(tal::top_at(view, 9, 100), std::size_t{31});
+    SAME(tal::top_at(view, 1, 0), std::size_t{31});
+
+    Reckoned all{9, 9, 0};
+
+    OUGHT(!tal::thumb_of(all, 9));
+    SAME(tal::top_at(all, 9, 5), std::size_t{0});
 }
 
 // A new size of the bar takes where the thumb stands then, so that a later move back to that place

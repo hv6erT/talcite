@@ -131,6 +131,8 @@ public:
     Carried& operator=(const Carried&) = delete;
 
     virtual void landed(bool taken);
+
+    [[nodiscard]] virtual std::string said() const;
 };
 
 struct DragOver : Event {
