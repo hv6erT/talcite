@@ -667,6 +667,58 @@ TRIAL("Menu: actions on and off show a dot before the text, the others making ro
     SAME(program.ran, (std::vector<std::string>{"Two"}));
 }
 
+// An action with an icon makes room before the text of every position of its menu, as a mark does,
+// and shows the icon's glyph there in the look of the part "icon", or of the part "danger" for a
+// destructive one; Unicode or ASCII as the terminal draws. An action that is on shows the dot
+// instead of its icon; a disabled one shows its icon plain. Without icons the room goes.
+TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an icon") {
+    Program program;
+
+    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"icon.open": {"ascii": "o", "unicode": "↵"}, "icon.quit": {"ascii": "x", "unicode": "✕"}}})"));
+    program.open->icon("icon.open");
+    program.quit->icon("icon.quit");
+    program.quit->destructive(true);
+    program.opened(0);
+
+    OUGHT(begins(program.scene.row(2), "│ ↵ Open"));
+    OUGHT(begins(program.scene.row(3), "│   Save"));
+    OUGHT(begins(program.scene.row(5), "│   Recent"));
+    OUGHT(begins(program.scene.row(6), "│ ✕ Quit"));
+    OUGHT(!program.scene.at({2, 6}).look.reverse);
+    OUGHT(program.scene.at({2, 6}).look.bold);
+    OUGHT(!program.scene.at({2, 3}).look.bold);
+    OUGHT(program.quit->destructive());
+
+    program.scene.press(Key{Code::down});
+    program.scene.wait(0ms);
+
+    OUGHT(!program.scene.at({2, 2}).look.bold);
+
+    program.open->checked(true);
+    program.scene.wait(0ms);
+
+    OUGHT(begins(program.scene.row(2), "│ • Open"));
+
+    program.open->checked(std::nullopt);
+    program.quit->enable(false);
+    program.scene.wait(0ms);
+
+    OUGHT(begins(program.scene.row(2), "│ ↵ Open"));
+    OUGHT(!program.scene.at({2, 6}).look.bold);
+
+    program.scene.display(tal::Display{.screen = {40, 12}, .unicode = false});
+    program.scene.wait(0ms);
+
+    SAME(program.scene.at({2, 2}).cluster, std::string{"o"});
+    SAME(program.scene.at({2, 6}).cluster, std::string{"x"});
+
+    program.open->icon(std::nullopt);
+    program.quit->icon(std::nullopt);
+    program.scene.wait(0ms);
+
+    SAME(program.scene.at({2, 2}).cluster, std::string{"O"});
+}
+
 // A menu taller than the room shows the positions that fit; the others get no row and no focus.
 TRIAL("Menu: positions past the room get no row") {
     Program program{Size{16, 5}};

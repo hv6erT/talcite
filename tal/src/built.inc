@@ -61,6 +61,8 @@ constexpr std::string_view built_sheet =
 {"select":"menu","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":false,"crossed":false}},
 {"select":"menu::frame","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":false,"crossed":false}},
 {"select":"menu::key","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":true,"reverse":false,"crossed":false}},
+{"select":"menu::icon","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":false,"crossed":false}},
+{"select":"menu::danger","style":{"ink":"default","paper":"default","bold":true,"faint":false,"italic":false,"under":false,"reverse":false,"crossed":false}},
 {"select":"menu:disabled","style":{"ink":"default","paper":"default","bold":false,"faint":true,"italic":false,"under":false,"reverse":false,"crossed":false}},
 {"select":"menu:focus","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":true,"crossed":false}},
 {"select":"menu:hover","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":true,"crossed":false}},

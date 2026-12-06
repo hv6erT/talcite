@@ -157,16 +157,17 @@ std::string Menu::Item::hint() const {
 }
 
 // Whether the menu it stands in (a position is only measured and drawn in one) has a position whose
-// action is on or off, so that every position leaves room for the mark.
+// action is on or off or has an icon, so that every position leaves room for the mark.
 bool Menu::Item::marking() const {
     for (const Node& one : parent()->children())
-        if (const auto* item = dynamic_cast<const Item*>(&one); item != nullptr && item->action != nullptr && item->action->checked()) return true;
+        if (const auto* item = dynamic_cast<const Item*>(&one); item != nullptr && item->action != nullptr && (item->action->checked() || item->action->icon())) return true;
 
     return false;
 }
 
 // The text between a column on each side, and the hint two columns further; in a menu with an
-// action that is on or off, two columns more before the text for its mark (`marking`).
+// action that is on or off or has an icon, two columns more before the text for its mark
+// (`marking`).
 Size Menu::Item::measure(Limits room) const {
     (void)room;
 
@@ -178,14 +179,18 @@ Size Menu::Item::measure(Limits room) const {
 
 // The text one column in, its letter in the look of the part "key" (none when disabled, since it
 // picks nothing), and the hint against the right edge, a column in. In a menu with an action that
-// is on or off the text stands two columns further, and an action that is on has the glyph
-// `choice.dot` in the first of them.
+// is on or off or has an icon the text stands two columns further, and the first of them holds the
+// glyph `choice.dot` for an action that is on, else the action's icon, in the look of the part
+// "icon" (of the part "danger" for a destructive action; plain while disabled).
 void Menu::Item::paint(Canvas& onto) const {
     const Look plain = look();
     const std::string aside = hint();
     const bool marks = marking();
 
-    if (marks && action != nullptr && action->checked().value_or(false)) (void)onto.put({1, 0}, glyph("choice.dot"), plain);
+    if (marks && action != nullptr) {
+        if (action->checked().value_or(false)) (void)onto.put({1, 0}, glyph("choice.dot"), plain);
+        else if (action->icon()) (void)onto.put({1, 0}, glyph(*action->icon()), enabled() ? look(action->destructive() ? "danger" : "icon") : plain);
+    }
 
     (void)spelled(onto, {marks ? 3 : 1, 0}, shown(), enabled() ? letter() : std::nullopt, plain, look("key"), rendering());
 

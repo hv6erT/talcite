@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "tal/document.hpp"
@@ -30,6 +31,22 @@ struct Sorted : Event {
 };
 
 struct Scrolled : Event {};
+
+struct Entered : Event {
+    Entered(std::size_t at, std::string said, bool leaving) : row(at), text(std::move(said)), left(leaving) {}
+
+    std::size_t row;
+    std::string text;
+    bool left;
+};
+
+struct Abandoned : Event {
+    explicit Abandoned(std::size_t at) : row(at) {}
+
+    std::size_t row;
+};
+
+class Field;
 
 struct Reordered : Event {
     Reordered(std::size_t was, std::size_t now) : from(was), to(now) {}
@@ -75,6 +92,14 @@ public:
 
     void unmark();
 
+    void edit(std::size_t row, std::size_t column, std::string text, std::size_t cursor, std::string hint = {});
+
+    void unedit();
+
+    [[nodiscard]] Field* editor() const { return editor_; }
+
+    [[nodiscard]] std::optional<std::size_t> edited() const { return edited_; }
+
     [[nodiscard]] Model& model() const { return *model_; }
 
     [[nodiscard]] std::size_t extent() const override;
@@ -97,6 +122,8 @@ protected:
     virtual void drawn(Canvas& onto, std::size_t row, States states) const;
 
     virtual void clicked(std::size_t row, int x);
+
+    [[nodiscard]] virtual Area cell(std::size_t row, std::size_t column, int wide) const;
 
     void written(Canvas& onto, const Entry& one, Edge align, States states) const;
 
@@ -125,6 +152,14 @@ private:
 
     void crept(Timer& self);
 
+    [[nodiscard]] Area inner() const;
+
+    void seated(Area inside);
+
+    void left();
+
+    void abandoned();
+
     std::shared_ptr<Model> model_;
     std::vector<std::size_t> marks_;
     std::size_t top_ = 0;
@@ -135,6 +170,11 @@ private:
     int leaning_ = 0;
     Timer crawl_;
     bool crawling_ = false;
+    Field* editor_ = nullptr;
+    std::optional<std::size_t> edited_;
+    std::size_t column_ = 0;
+    bool focusing_ = false;
+    Hooks editing_;
     Hook told_;
     Hooks hooks_;
 };
@@ -161,6 +201,8 @@ protected:
 
     void drawn(Canvas& onto, std::size_t row, States states) const override;
 
+    [[nodiscard]] Area cell(std::size_t row, std::size_t column, int wide) const override;
+
 private:
     [[nodiscard]] std::vector<int> spread(int wide) const;
 
@@ -177,6 +219,8 @@ protected:
     void drawn(Canvas& onto, std::size_t row, States states) const override;
 
     void clicked(std::size_t row, int x) override;
+
+    [[nodiscard]] Area cell(std::size_t row, std::size_t column, int wide) const override;
 
 private:
     [[nodiscard]] TreeModel& tree() const;

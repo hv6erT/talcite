@@ -45,6 +45,26 @@ void Action::checked(std::optional<bool> on) {
     altered();
 }
 
+// Sets the icon shown before the text in a menu: the name of a glyph of the style sheet (its ASCII
+// and Unicode forms), or none.
+void Action::icon(std::optional<std::string> glyph) {
+    if (glyph == icon_) return;
+
+    icon_ = std::move(glyph);
+
+    altered();
+}
+
+// Makes the action one that cannot be undone (its icon in a menu in the look of the part
+// "danger"), or an ordinary one.
+void Action::destructive(bool on) {
+    if (on == destructive_) return;
+
+    destructive_ = on;
+
+    altered();
+}
+
 // Enables or disables the action; a disabled one does nothing when run, and its views are disabled.
 void Action::enable(bool on) {
     if (on == enabled_) return;

@@ -51,6 +51,14 @@ public:
 
     [[nodiscard]] std::optional<bool> checked() const { return checked_; }
 
+    void icon(std::optional<std::string> glyph);
+
+    [[nodiscard]] const std::optional<std::string>& icon() const { return icon_; }
+
+    void destructive(bool on);
+
+    [[nodiscard]] bool destructive() const { return destructive_; }
+
     void enable(bool on);
 
     [[nodiscard]] bool enabled() const { return enabled_; }
@@ -74,6 +82,8 @@ private:
     std::optional<char32_t> letter_;
     std::optional<Key> key_;
     std::optional<bool> checked_;
+    std::optional<std::string> icon_;
+    bool destructive_ = false;
     bool enabled_ = true;
     std::vector<std::pair<std::type_index, std::shared_ptr<detail::Slot>>> slots_;
 };

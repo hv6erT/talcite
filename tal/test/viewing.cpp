@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "tal/action.hpp"
+#include "tal/controls.hpp"
 #include "tal/document.hpp"
 #include "tal/event.hpp"
 #include "tal/geometry.hpp"
@@ -30,6 +32,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
+using tal::Abandoned;
 using tal::Area;
 using tal::Branch;
 using tal::Changes;
@@ -37,6 +40,7 @@ using tal::Code;
 using tal::Document;
 using tal::Edge;
 using tal::Elide;
+using tal::Entered;
 using tal::Entry;
 using tal::Heading;
 using tal::Hooks;
@@ -1343,4 +1347,175 @@ TRIAL("Scroll: a new size, then rows bringing the thumb back") {
     SAME(scene.at({7, 2}).cluster, std::string{"\xe2\x94\x82"});
 }
 
+}
+
+// A cell edited: a field over the text of its column (under the titles of a table, in the width of
+// the column) with the cursor where it was asked and the focus; the row current. Keys the field
+// leaves stop at the list (an arrow moves no row); Enter tells `Entered` and the field stays until
+// `unedit`, which gives the focus back to the list; Esc closes it and tells `Abandoned`. Rows that
+// come or go above it move it along; its row going abandons it; out of the view it has no room.
+TRIAL("List: a cell edited in a field over it, entered, abandoned, moved along") {
+    Scene scene{{.screen = {20, 5}}};
+    Document document{scene.time()};
+    auto rows = std::make_shared<Rows>(6, 3);
+    Table& table = document.children().add<Table>(
+        rows, std::vector<Heading>{{"Name", Share{1, 0}, Edge::start}, {"Sz", Share{0, 6}, Edge::end}, {"Date", Share{0, 7}, Edge::middle}});
+    std::vector<std::pair<std::string, bool>> entered;
+    std::vector<std::size_t> abandoned;
+    std::vector<std::size_t> picked;
+    Hooks hooks;
+
+    hooks.add(table.on<Entered>([&entered](Entered& what) { entered.emplace_back(std::to_string(what.row) + ":" + what.text, what.left); }));
+    hooks.add(table.on<Abandoned>([&abandoned](Abandoned& what) { abandoned.push_back(what.row); }));
+    hooks.add(table.on<Picked>([&picked](Picked& what) { picked.push_back(what.row); }));
+    scene.show(document);
+    table.focus();
+    scene.wait(0ms);
+
+    OUGHT(table.editor() == nullptr);
+    OUGHT(!table.edited().has_value());
+
+    table.edit(1, 0, "r1c0", 2);
+    scene.wait(0ms);
+
+    OUGHT(table.editor() != nullptr);
+    SAME(table.edited(), std::optional<std::size_t>{1});
+    SAME(*table.current, std::size_t{1});
+    OUGHT(table.editor()->focused());
+    OUGHT(table.editor()->has_class("editor"));
+    SAME(table.editor()->area(), (Area{{0, 2}, {5, 1}}));
+    SAME(scene.caret()->at, (Spot{2, 2}));
+
+    scene.type("x");
+    scene.press(Key{Code::up});
+    scene.press(Key{Code::down});
+    scene.wait(0ms);
+
+    SAME(*table.current, std::size_t{1});
+    SAME(*table.editor()->text, std::string{"r1xc0"});
+
+    scene.press(Key{Code::enter});
+
+    SAME(entered, (std::vector<std::pair<std::string, bool>>{{"1:r1xc0", false}}));
+    OUGHT(picked.empty());
+    OUGHT(table.editor() != nullptr);
+
+    table.unedit();
+    scene.wait(0ms);
+
+    OUGHT(table.editor() == nullptr);
+    OUGHT(table.focused());
+    SAME(scene.row(2), std::string{"r1c0    r1c1  r1c2  "});
+
+    table.edit(2, 1, "r2c1", 99);
+    scene.wait(0ms);
+
+    SAME(table.editor()->area(), (Area{{6, 3}, {6, 1}}));
+    SAME(*table.editor()->cursor, std::size_t{4});
+
+    rows->insert(0, 1);
+    scene.wait(0ms);
+
+    SAME(table.edited(), std::optional<std::size_t>{3});
+    SAME(table.editor()->area().at.y, 4);
+
+    rows->remove(0, 1);
+    scene.wait(0ms);
+
+    SAME(table.edited(), std::optional<std::size_t>{2});
+
+    scene.press(Key{Code::escape});
+
+    SAME(abandoned, (std::vector<std::size_t>{2}));
+    OUGHT(table.editor() == nullptr);
+    OUGHT(table.focused());
+
+    table.edit(4, 0, "r4c0", 0);
+    scene.wait(0ms);
+    table.top(0);
+    scene.wait(0ms);
+
+    OUGHT(table.edited().has_value());
+    SAME(table.editor()->area().size, (Size{0, 0}));
+
+    rows->remove(4, 1);
+
+    SAME(abandoned, (std::vector<std::size_t>{2, 4}));
+    OUGHT(table.editor() == nullptr);
+
+    table.edit(0, 0, "r0c0", 0);
+    scene.wait(0ms);
+    rows->reset(3);
+
+    SAME(abandoned, (std::vector<std::size_t>{2, 4, 0}));
+    OUGHT(throws<std::out_of_range>([&table] { table.edit(3, 0, "", 0); }));
+}
+
+// The focus leaving the field tells `Entered` marked as left, the field staying; a second edit
+// closes the first without a word. A plain list edits the whole row, a tree the text past its
+// indent and mark.
+TRIAL("List: the focus leaving the field, the cells of a list and of a tree") {
+    Shown shown{3, Size{12, 4}};
+    auto& other = shown.document.children().add<tal::Button>(std::make_shared<tal::Action>("B"));
+    std::vector<std::pair<std::string, bool>> entered;
+    std::vector<std::size_t> abandoned;
+    Hooks hooks;
+
+    hooks.add(shown.list->on<Entered>([&entered](Entered& what) { entered.emplace_back(what.text, what.left); }));
+    hooks.add(shown.list->on<Abandoned>([&abandoned](Abandoned& what) { abandoned.push_back(what.row); }));
+    shown.list->edit(0, 0, "", 0, "hint");
+    shown.scene.wait(0ms);
+
+    SAME(shown.list->editor()->area(), (Area{{0, 0}, {12, 1}}));
+    SAME(*shown.list->editor()->hint, std::string{"hint"});
+
+    shown.list->edit(1, 0, "one", 3);
+    shown.scene.wait(0ms);
+
+    OUGHT(entered.empty());
+    OUGHT(abandoned.empty());
+    SAME(shown.list->edited(), std::optional<std::size_t>{1});
+
+    other.focus();
+
+    SAME(entered, (std::vector<std::pair<std::string, bool>>{{"one", true}}));
+    OUGHT(shown.list->editor() != nullptr);
+
+    shown.list->unedit();
+
+    OUGHT(other.focused());
+
+    class Deep : public TreeModel {
+    public:
+        std::size_t rows() const override { return 2; }
+
+        Entry entry(std::size_t row, std::size_t column) const override {
+            (void)column;
+
+            Entry made;
+
+            made.text = row == 0 ? "top" : "below";
+
+            return made;
+        }
+
+        int depth(std::size_t row) const override { return static_cast<int>(row); }
+
+        Branch branch(std::size_t row) const override { return row == 0 ? Branch::open : Branch::leaf; }
+
+        void open(std::size_t row, bool on) override {
+            (void)row;
+            (void)on;
+        }
+    };
+
+    Scene scene{{.screen = {12, 3}}};
+    Document document{scene.time()};
+    Tree& tree = document.children().add<Tree>(std::make_shared<Deep>());
+
+    scene.show(document);
+    tree.edit(1, 0, "below", 5);
+    scene.wait(0ms);
+
+    SAME(tree.editor()->area(), (Area{{4, 1}, {8, 1}}));
 }

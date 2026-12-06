@@ -5,6 +5,7 @@
 #include <string_view>
 #include <utility>
 
+#include "tal/controls.hpp"
 #include "tal/key.hpp"
 #include "tal/text.hpp"
 
@@ -41,6 +42,9 @@ std::size_t stepped(std::size_t at, long long by) {
 // becomes current; Alt+↑ and Alt+↓ tell it a row up or down. The list moves nothing itself: the
 // program changes the model. Something carried (`Node::dragged`) resting on the first row shown
 // or the last, with more rows beyond it, moves the view a row that way every 100 ms (`leaned`).
+// While a cell is edited (`edit`) the keys its field leaves stop at the list: Enter tells
+// `Entered`, Esc closes the field and tells `Abandoned`, and the others do nothing, so that neither
+// the list nor the program above acts on them.
 List::List(std::shared_ptr<Model> model) : model_(std::move(model)) {
     if (model_ == nullptr) throw std::invalid_argument{"tal::List: no model"};
 
@@ -48,6 +52,20 @@ List::List(std::shared_ptr<Model> model) : model_(std::move(model)) {
     focusable(true);
 
     told_ = model_->on<Changes>([this](Changes& what) { changed(what); });
+
+    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
+        if (editor_ == nullptr || &what.target() != editor_) return;
+
+        what.take();
+
+        if (what.key == Key{Code::enter}) {
+            Entered one{*edited_, *editor_->text, false};
+
+            notified(one);
+        } else if (what.key == Key{Code::escape}) {
+            abandoned();
+        }
+    }));
 
     hooks_.add(on<Changed>([this](Changed& what) {
         if (what.of(current)) lit();
@@ -226,6 +244,77 @@ void List::unmark() {
     for (const std::size_t one : were) redrawn(one, 1);
 }
 
+// Edits the cell of the row `row` in the column `column`: a field (class "editor") over the cell's
+// text, holding `text` with the cursor at the byte `cursor` (at most its end) and `hint` shown while
+// it is empty, takes the focus (once the list is laid out, if it is not yet); the row becomes
+// current. Enter, or the focus leaving the field,
+// tells `Entered` with the text, the field staying until `unedit`; Esc closes it and tells
+// `Abandoned`. A cell edited before closes without a word. A row past the last throws
+// std::out_of_range.
+void List::edit(std::size_t row, std::size_t column, std::string text, std::size_t cursor, std::string hint) {
+    if (row >= extent()) throw std::out_of_range{"tal::List::edit: no such row"};
+
+    unedit();
+
+    Field& made = children().add<Field>(std::move(text));
+
+    made.add_class("editor");
+    made.cursor = std::min(cursor, made.text->size());
+    made.hint = std::move(hint);
+    editor_ = &made;
+    edited_ = row;
+    column_ = column;
+    editing_.add(made.on<Blurred>([this](Blurred&) { left(); }));
+    current = row;
+
+    seated(inner());
+    made.focus();
+    focusing_ = !made.focused();
+    relayout();
+}
+
+// Closes the field of the cell edited, without a word; the focus it had goes back to the list.
+void List::unedit() {
+    if (editor_ == nullptr) return;
+
+    Field& was = *editor_;
+    const bool had = was.focused();
+    const std::size_t row = *edited_;
+
+    editor_ = nullptr;
+    edited_.reset();
+    focusing_ = false;
+    editing_ = Hooks{};
+
+    const std::shared_ptr<Node> gone = children().remove(was);
+
+    if (had) focus();
+
+    redrawn(row, 1);
+}
+
+// The focus left the field of the cell edited: `Entered` with its text, marked as left.
+void List::left() {
+    if (editor_ == nullptr) return;
+
+    Entered one{*edited_, *editor_->text, true};
+
+    notified(one);
+}
+
+// The edit of the cell given up: the field closes and the list tells `Abandoned` with its row.
+void List::abandoned() {
+    if (!edited_) return;
+
+    const std::size_t row = *edited_;
+
+    unedit();
+
+    Abandoned one{row};
+
+    notified(one);
+}
+
 // How many rows the model has.
 std::size_t List::extent() const { return model_->rows(); }
 
@@ -240,6 +329,7 @@ void List::top(std::size_t row) {
     top_ = made;
 
     repaint();
+    seated(inner());
     scrolled();
 }
 
@@ -248,7 +338,8 @@ void List::top(std::size_t row) {
 Size List::measure(Limits room) const { return room.least; }
 
 // Takes the rows the inside has for the window, keeps the view inside the rows and the current row
-// in the view, and tells `Scrolled` when the window or the view moved.
+// in the view, and tells `Scrolled` when the window or the view moved. The field of a cell edited
+// lies over the cell while its row is in the view, and has no room while it is not.
 void List::arrange(Area inside) {
     const std::size_t was = window_;
     const std::size_t from = top_;
@@ -262,7 +353,35 @@ void List::arrange(Area inside) {
 
     if (window_ > 0 && here >= top_ + window_) top_ = here - window_ + 1;
 
+    seated(inside);
+
+    if (focusing_ && editor_ != nullptr) {
+        editor_->focus();
+        focusing_ = !editor_->focused();
+    }
+
     if (window_ != was || top_ != from) scrolled();
+}
+
+// The inside of the list: its box but the border and padding.
+Area List::inner() const {
+    const Sides in = inset();
+
+    return Area{{in.left, in.top}, {std::max(area().size.wide - in.left - in.right, 0), std::max(area().size.high - in.top - in.bottom, 0)}};
+}
+
+// Lays the field of the cell edited over the cell, in the inside `inside`, while its row is in
+// the view; without room while it is not.
+void List::seated(Area inside) {
+    if (editor_ == nullptr) return;
+
+    if (*edited_ >= top_ && *edited_ < top_ + window_) {
+        const Area span = cell(*edited_, column_, inside.size.wide);
+
+        editor_->placed(Area{{inside.at.x + span.at.x, inside.at.y + above() + static_cast<int>(*edited_ - top_)}, {span.size.wide, 1}});
+    } else {
+        editor_->placed(Area{inside.at, {0, 0}});
+    }
 }
 
 // The ground and the rows this frame paints, each in the look of its states, past the last row the
@@ -349,6 +468,15 @@ void List::crept(Timer& self) {
 
 // The first column of the row `row` on `onto`, a canvas of the row's width.
 void List::drawn(Canvas& onto, std::size_t row, States states) const { written(onto, model_->entry(row, 0), Edge::start, states); }
+
+// Where the text of the column `column` of the row `row` stands in a row `wide` columns wide: for
+// a list, which shows the first column, all the row.
+Area List::cell(std::size_t row, std::size_t column, int wide) const {
+    (void)row;
+    (void)column;
+
+    return Area{{0, 0}, {wide, 1}};
+}
 
 // A click at the column `x` of the row `row`, after it became current: nothing more for a list.
 void List::clicked(std::size_t row, int x) {
@@ -441,11 +569,25 @@ std::size_t List::placed_at(std::size_t position) const {
 
 // Follows what the model changed. Rows that come or go above the view move the view, the current
 // row and the marks along, so that the screen stays; in the view the rows from the change on are
-// painted again, a change paints its rows, and a reset takes the marks away and paints all.
+// painted again, a change paints its rows, and a reset takes the marks away and paints all. The
+// row edited moves with the rows before it; when it goes, or the model is reset, the edit is
+// abandoned (`Abandoned`).
 void List::changed(const Changes& what) {
     const std::size_t many = extent();
     const std::size_t from = what.from;
     const std::size_t count = what.count;
+
+    if (edited_) {
+        const std::size_t row = *edited_;
+
+        if (what.kind == Changes::Kind::reset || (what.kind == Changes::Kind::removed && row >= from && row < from + count)) {
+            abandoned();
+        } else if (what.kind == Changes::Kind::inserted && from <= row) {
+            edited_ = row + count;
+        } else if (what.kind == Changes::Kind::removed && row >= from + count) {
+            edited_ = row - count;
+        }
+    }
 
     switch (what.kind) {
         case Changes::Kind::inserted: {
@@ -501,6 +643,7 @@ void List::changed(const Changes& what) {
             break;
     }
 
+    seated(inner());
     scrolled();
 }
 
@@ -621,6 +764,22 @@ void Table::drawn(Canvas& onto, std::size_t row, States states) const {
     }
 }
 
+// Where the cell of the column `column` stands in a row `wide` columns wide: where `drawn` puts it
+// (the rest of the row for the last column, or one past the last).
+Area Table::cell(std::size_t row, std::size_t column, int wide) const {
+    (void)row;
+
+    const std::vector<int> widths = spread(wide);
+    int at = 0;
+
+    for (std::size_t one = 0; one < widths.size() && one < column; ++one)
+        if (widths[one] > 0) at += widths[one] + spacing;
+
+    const int room = column < widths.size() ? widths[column] : wide - at;
+
+    return Area{{std::min(at, wide), 0}, {std::clamp(room, 0, std::max(wide - at, 0)), 1}};
+}
+
 // The widths of the columns in `wide` columns, a column apart: as `Row` shares its room, a column
 // of weight 0 wanting exactly its `least`; where the room is too narrow for all, the columns that
 // yield give up their place first (`Share::yields`) and have width 0, with no gap beside them.
@@ -704,6 +863,16 @@ void Tree::drawn(Canvas& onto, std::size_t row, States states) const {
     Canvas rest = onto.within(Area{{indent + 2, 0}, {std::max(onto.size().wide - indent - 2, 0), 1}});
 
     written(rest, model().entry(row, 0), Edge::start, states);
+}
+
+// Where the text of the row `row` stands in a row `wide` columns wide: past its indent, its mark and
+// a space, whatever the column.
+Area Tree::cell(std::size_t row, std::size_t column, int wide) const {
+    (void)column;
+
+    const int from = 2 * std::max(tree().depth(row), 0) + 2;
+
+    return Area{{std::min(from, wide), 0}, {std::max(wide - from, 0), 1}};
 }
 
 // A click on the mark of a branch at `x` opens or closes it.
