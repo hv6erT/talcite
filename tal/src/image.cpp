@@ -92,7 +92,8 @@ Image::~Image() = default;
 // layout can ask for room before anything is decoded; the frames come once a room is known. The
 // size is the decoder's (`media::Decoding`, whose default is ours): bytes it does not take leave
 // the image without a size, and so does a header without one; an image the decoder fails on
-// empties the image when it is decoded. The number of frames is known after the first decoding.
+// empties the image when it is decoded. Either way the image has failed (`failed()`): it was given
+// bytes and has nothing to show of them. The number of frames is known after the first decoding.
 void Image::hold(Bytes given) {
     reset();
 
@@ -102,6 +103,7 @@ void Image::hold(Bytes given) {
 
     if (decoding != nullptr && decoding->takes(given)) size_ = decoding->sized(given).value_or(media::Size{});
 
+    failed_ = !given.empty() && !held();
     bytes_ = std::move(given);
 
     if (!held()) bytes_.clear();
@@ -283,7 +285,7 @@ void Image::beating() {
 
 // The frames of `given` at `want` pixels for `room` cells, decoded on the pool; the result of an
 // order a later one replaced (`order`) is dropped, and so is one for an image that is gone. A
-// refusal empties the image as a header without a size would: the image shows what it can, and
+// refusal empties the image as a header without a size would, and marks it failed: the image shows what it can, and
 // whoever wants the reason decodes the bytes themselves.
 Task<void> Image::decoding(std::uint64_t order, Bytes given, media::Size want, Size room, Graphics fine) {
     const std::weak_ptr<Node> alive = weak_from_this();
@@ -302,6 +304,7 @@ Task<void> Image::decoding(std::uint64_t order, Bytes given, media::Size want, S
     if (!made.held()) {
         bytes_.clear();
         size_ = {};
+        failed_ = true;
         fit_ = {};
         placed_ = {};
         frames_ = 0;
@@ -370,6 +373,7 @@ void Image::reset() {
     format_ = media::Format::none;
     size_ = {};
     frames_ = 0;
+    failed_ = false;
     ordered_ = false;
     ordering_ = {};
     fit_ = {};

@@ -31,6 +31,8 @@ public:
 
     [[nodiscard]] bool held() const;
 
+    [[nodiscard]] bool failed() const { return failed_; }
+
     [[nodiscard]] bool busy() const;
 
     [[nodiscard]] media::Format format() const { return format_; }
@@ -74,6 +76,7 @@ private:
     media::Format format_ = media::Format::none;
     media::Size size_;
     std::size_t frames_ = 0;
+    bool failed_ = false;
 
     std::uint64_t orders_ = 0;
     bool ordered_ = false;

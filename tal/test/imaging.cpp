@@ -240,7 +240,8 @@ TRIAL("Image: a JPEG decodes by our own decoder, with no decoder set") {
 
 // A format no decoder takes (BMP: ours decode PNG, JPEG and GIF) ends empty, its format known;
 // with a decoder set, the image decodes through it; a decoder's refusal empties the image and
-// leaves the format.
+// leaves the format. Both that end empty have failed; the one that decodes has not, nor has the
+// refused one before its decoding comes back.
 TRIAL("Image: a format no decoder takes ends empty, with a decoder it decodes, a refusal empties it") {
     {
         Shown shown;
@@ -250,6 +251,7 @@ TRIAL("Image: a format no decoder takes ends empty, with a decoder it decodes, a
         shown.settled();
 
         OUGHT(!shown.image.held());
+        OUGHT(shown.image.failed());
         SAME(static_cast<int>(shown.image.format()), static_cast<int>(Format::bmp));
         OUGHT(!shown.image.busy());
     }
@@ -263,6 +265,7 @@ TRIAL("Image: a format no decoder takes ends empty, with a decoder it decodes, a
         shown.settled();
 
         OUGHT(shown.image.held());
+        OUGHT(!shown.image.failed());
         SAME(shown.image.frames(), std::size_t{1});
         OUGHT(!shown.drawn(2).empty());
     }
@@ -272,14 +275,48 @@ TRIAL("Image: a format no decoder takes ends empty, with a decoder it decodes, a
         Shown shown;
 
         shown.image.hold(lump(png));
+
+        OUGHT(shown.image.held());
+        OUGHT(!shown.image.failed());
+
         shown.show();
         shown.settled();
 
         OUGHT(!shown.image.held());
+        OUGHT(shown.image.failed());
         SAME(shown.image.frames(), std::size_t{0});
         SAME(static_cast<int>(shown.image.format()), static_cast<int>(Format::png));
         OUGHT(shown.drawn(2).empty());
     }
+}
+
+// Failing is a fact about the bytes held: no bytes have not failed, a header without a size has at
+// once, and the next source, or clearing, forgets it.
+TRIAL("Image: failed marks bytes with nothing to show, until the next source or clearing") {
+    Shown shown;
+
+    shown.image.hold(Bytes{});
+
+    OUGHT(!shown.image.failed());
+
+    shown.image.hold(lump("424d3a0000000000000036000000280000000100000001000000"));
+
+    OUGHT(shown.image.failed());
+
+    shown.image.hold(lump(leaving));
+
+    OUGHT(!shown.image.failed());
+
+    shown.image.hold(lump("424d3a0000000000000036000000280000000100000001000000"));
+    shown.image.clear();
+
+    OUGHT(!shown.image.failed());
+
+    shown.image.hold(lump("424d3a0000000000000036000000280000000100000001000000"));
+    shown.image.hold(tal::media::Pixels{{2, 2}, {tal::media::Still{Bytes(16, std::byte{200}), 0ms}}});
+
+    OUGHT(shown.image.held());
+    OUGHT(!shown.image.failed());
 }
 
 // A format tal does not know takes its size from the adapter that takes it, before decoding, and
