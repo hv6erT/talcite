@@ -1,4 +1,5 @@
 #include "archiving.hpp"
+#include "deflating.hpp"
 
 #include <algorithm>
 #include <array>
@@ -742,6 +743,46 @@ Task<Archive> opened(Path where) {
     finished(*held);
 
     co_return Archive{held};
+}
+
+// What gzip files hold, unpacked as their bytes come, member after member (`fed`); the end of a
+// member's stream is `ended`. Damage, a wrong CRC-32 or size among it, throws `Trouble`
+// (malformed), as hostile bytes may come.
+struct Gunzip::Held {
+    inflating::Inflater inflater{inflating::Wrapping::gzip};
+};
+
+// A gzip stream not yet fed.
+Gunzip::Gunzip() : held_(std::make_unique<Held>()) {}
+
+Gunzip::~Gunzip() = default;
+
+Gunzip::Gunzip(Gunzip&& other) noexcept = default;
+
+Gunzip& Gunzip::operator=(Gunzip&& other) noexcept = default;
+
+// What `given`, the next bytes of the stream, unpack to.
+Bytes Gunzip::fed(std::span<const std::byte> given) { return held_->inflater.fed(given); }
+
+// Whether the stream fed so far ends where a member ends.
+bool Gunzip::ended() const { return held_->inflater.ended(); }
+
+// `given` as one gzip member: our own deflate inside, without a name or a time, its CRC-32 and size
+// after it.
+Bytes gzipped(std::span<const std::byte> given) {
+    const Bytes wrapped = deflating::deflated(given);
+    Bytes made{std::byte{0x1F}, std::byte{0x8B}, std::byte{8}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0xFF}};
+
+    made.insert(made.end(), wrapped.begin() + 2, wrapped.end() - 4);
+
+    const auto put = [&made](std::uint32_t value) {
+        for (int shift = 0; shift < 32; shift += 8) made.push_back(static_cast<std::byte>((value >> shift) & 0xFFU));
+    };
+
+    put(inflating::crc32(0, given));
+    put(static_cast<std::uint32_t>(given.size()));
+
+    return made;
 }
 
 }

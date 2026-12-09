@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "tal/bytes.hpp"
 #include "tal/fs.hpp"
 #include "tal/path.hpp"
 #include "tal/progress.hpp"
@@ -64,5 +66,28 @@ private:
 [[nodiscard]] std::optional<Format> format_of(const Path& name);
 
 [[nodiscard]] Task<Archive> opened(Path where);
+
+class Gunzip {
+public:
+    Gunzip();
+
+    ~Gunzip();
+
+    Gunzip(Gunzip&& other) noexcept;
+    Gunzip& operator=(Gunzip&& other) noexcept;
+    Gunzip(const Gunzip&) = delete;
+    Gunzip& operator=(const Gunzip&) = delete;
+
+    [[nodiscard]] Bytes fed(std::span<const std::byte> given);
+
+    [[nodiscard]] bool ended() const;
+
+    struct Held;
+
+private:
+    std::unique_ptr<Held> held_;
+};
+
+[[nodiscard]] Bytes gzipped(std::span<const std::byte> given);
 
 }

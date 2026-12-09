@@ -18,6 +18,7 @@
 #include "tal/fs.hpp"
 #include "tal/net.hpp"
 #include "tal/stream.hpp"
+#include "tal/text.hpp"
 #include "tal/trouble.hpp"
 
 #include "httping.hpp"
@@ -882,11 +883,91 @@ Task<Wire> dialed(Kept held, Url url) {
     co_return wire;
 }
 
-// Where a download puts the body of its 2xx answer, and its progress.
+// The file beside a download's target while the body comes; unless `done`, it is closed when the
+// download ends any other way, cancelled too, and taken away with its validator (`tag`) unless the
+// answer gave one to resume it by (`resumable`).
+struct Aside {
+    Path where;
+    Path tag;
+    fs::File file;
+    bool done = false;
+    bool resumable = false;
+
+    ~Aside();
+};
+
+// Where a download puts the body of its 2xx answer, and its progress: the file beside the target
+// (`aside`), opened, already holding `from` bytes of an earlier attempt when the request asks for
+// the rest.
 struct Spill {
     fs::File file;
     Progress* progress = nullptr;
+    Aside* aside = nullptr;
+    std::uint64_t from = 0;
 };
+
+// The first byte of a partial answer as its Content-Range says it ("bytes 100-199/200"), none
+// when it says something else.
+std::optional<std::uint64_t> range_start(const std::vector<Header>& headers) {
+    for (const Header& one : headers) {
+        if (!alike(one.name, "content-range")) continue;
+
+        const std::string_view said = trimmed(one.value);
+
+        if (said.substr(0, 6) != "bytes ") return std::nullopt;
+
+        const std::string_view digits = said.substr(6, said.find('-') == std::string_view::npos ? std::string_view::npos : said.find('-') - 6);
+        std::uint64_t made = 0;
+        const auto [end, why] = std::from_chars(digits.data(), digits.data() + digits.size(), made);
+
+        if (digits.empty() || why != std::errc{} || end != digits.data() + digits.size()) return std::nullopt;
+
+        return made;
+    }
+
+    return std::nullopt;
+}
+
+// What a later request can resume the answer by: its strong ETag, else its Last-Modified; nothing
+// for a weak ETag alone.
+std::string validator_of(const std::vector<Header>& headers) {
+    std::string modified;
+
+    for (const Header& one : headers) {
+        if (alike(one.name, "etag") && !one.value.starts_with("W/")) return std::string{trimmed(one.value)};
+
+        if (alike(one.name, "last-modified")) modified = std::string{trimmed(one.value)};
+    }
+
+    return modified;
+}
+
+// The download of `spill` meets its 2xx answer of `head`: a partial one (206) goes on after what
+// the file holds, and only from there; a whole one starts the file anew. The answer's validator,
+// when it has one, is kept beside the file at once, so that a download cut short later can be
+// resumed; without one the file is taken away when cut short.
+Task<void> spilled(Spill& spill, const Head& head) {
+    Aside& aside = *spill.aside;
+
+    if (head.status == 206) {
+        if (spill.from == 0 || range_start(head.headers) != spill.from) {
+            aside.resumable = false;
+
+            throw Trouble{Kind::malformed, "The server sent another part than the one asked for."};
+        }
+    } else if (spill.from > 0) {
+        spill.file.close();
+        spill.file = co_await fs::open(aside.where, fs::Mode::truncate);
+        aside.file = spill.file;
+        spill.from = 0;
+    }
+
+    const std::string validator = validator_of(head.headers);
+
+    aside.resumable = !validator.empty();
+
+    if (aside.resumable) co_await fs::write(aside.tag, bytes(validator));
+}
 
 // One exchange of `request` on `wire`: the request, the head (after one interim answer at most),
 // the body. The connection is kept for the next request when it can be, closed otherwise. With
@@ -912,10 +993,15 @@ Task<Response> exchanged(Kept held, Request request, Wire wire, Spill* spill) {
     const Frame frame = framed(head, request.method, sink.spilling ? std::numeric_limits<std::uint64_t>::max() : held->limits.body);
 
     if (sink.spilling) {
+        co_await spilled(*spill, head);
+
         sink.file = spill->file;
         sink.progress = spill->progress;
+        sink.written = spill->from;
 
-        if (sink.progress != nullptr && frame.how == Framing::sized) sink.progress->expect(frame.size);
+        if (sink.progress != nullptr && frame.how == Framing::sized) sink.progress->expect(spill->from + frame.size);
+
+        if (sink.progress != nullptr && spill->from > 0) sink.progress->add(spill->from);
     } else if (frame.how == Framing::sized) {
         sink.memory.reserve(static_cast<std::size_t>(frame.size));
     }
@@ -1001,62 +1087,115 @@ Scope& clearing() {
     return one;
 }
 
-// The file beside a download's target while the body comes; unless `done`, it is closed and taken
-// away when the download ends any other way, cancelled too.
-struct Aside {
-    Path where;
-    fs::File file;
-    bool done = false;
+// Closes the file beside an unfinished download; takes it away with its validator unless it can
+// be resumed.
+Aside::~Aside() {
+    if (done) return;
 
-    // Takes the file away, unless the download put it in its place or took it away itself.
-    ~Aside() {
-        if (done) return;
+    file.close();
 
-        file.close();
+    if (resumable) return;
 
-        clearing().run([](Path gone) -> Task<void> {
+    clearing().run([](Path gone, Path validator) -> Task<void> {
+        for (const Path& one : {gone, validator}) {
             try {
-                co_await fs::remove(gone);
+                co_await fs::remove(one);
             } catch (...) {
             }
-        }(where));
+        }
+    }(where, tag));
+}
+
+// How many bytes of an earlier attempt the file beside `into` holds with the validator they came
+// with, to ask for the rest; nothing without both.
+Task<std::pair<std::uint64_t, std::string>> earlier(const Aside& aside) {
+    std::pair<std::uint64_t, std::string> made{0, {}};
+
+    try {
+        made.second = text::of(co_await fs::read(aside.tag));
+        made.first = (co_await fs::look(aside.where)).size;
+    } catch (const Trouble&) {
+        made = {0, {}};
     }
-};
+
+    if (made.second.empty()) made.first = 0;
+
+    co_return made;
+}
 
 // `request` fetched with the body of its 2xx answer into `into`, through the file beside it; any
-// other answer leaves `into` as it was.
+// other answer leaves `into` as it was. A download cut short keeps the file beside with the
+// validator of its answer (`<into>.part.tag`), when the answer had one, and the next download into
+// `into` asks for the rest (Range with If-Range); a server that gives the whole again starts the
+// file anew, and one that cannot give the rest (416) gets asked for the whole.
 Task<Response> downloading(Kept held, Request request, Path into, Progress* progress) {
     Aside aside;
 
     aside.where = into.parent() / (std::string{into.name()} + ".part");
-    Spill spill;
+    aside.tag = into.parent() / (std::string{into.name()} + ".part.tag");
 
-    spill.progress = progress;
-    spill.file = co_await fs::open(aside.where, fs::Mode::truncate);
-    aside.file = spill.file;
+    const std::pair<std::uint64_t, std::string> kept = co_await earlier(aside);
+    std::uint64_t from = kept.first;
+    const std::string& validator = kept.second;
 
-    Response got = co_await fetched(held, std::move(request), &spill);
+    for (;;) {
+        Request asked = request;
 
-    if (got.status < 200 || got.status > 299) {
+        if (from > 0) {
+            asked.headers.push_back(Header{"Range", "bytes=" + std::to_string(from) + "-"});
+            asked.headers.push_back(Header{"If-Range", validator});
+        }
+
+        Spill spill;
+
+        spill.progress = progress;
+        spill.aside = &aside;
+        spill.from = from;
+        spill.file = co_await fs::open(aside.where, from > 0 ? fs::Mode::write : fs::Mode::truncate);
+        aside.file = spill.file;
+        aside.resumable = from > 0;
+
+        Response got = co_await fetched(held, std::move(asked), &spill);
+
+        if (got.status == 416 && from > 0) {
+            spill.file.close();
+            aside.file.close();
+            from = 0;
+
+            continue;
+        }
+
+        if (got.status < 200 || got.status > 299) {
+            spill.file.close();
+            aside.file.close();
+            aside.done = true;
+
+            co_await fs::remove(aside.where);
+
+            try {
+                co_await fs::remove(aside.tag);
+            } catch (const Trouble&) {
+            }
+
+            co_return got;
+        }
+
+        co_await spill.file.flush();
+
         spill.file.close();
         aside.file.close();
+
+        co_await fs::move(aside.where, into, fs::Moving{fs::Conflict::replace});
+
         aside.done = true;
 
-        co_await fs::remove(aside.where);
+        try {
+            co_await fs::remove(aside.tag);
+        } catch (const Trouble&) {
+        }
 
         co_return got;
     }
-
-    co_await spill.file.flush();
-
-    spill.file.close();
-    aside.file.close();
-
-    co_await fs::move(aside.where, into, fs::Moving{fs::Conflict::replace});
-
-    aside.done = true;
-
-    co_return got;
 }
 
 }

@@ -803,6 +803,87 @@ TRIAL("Download: a 2xx body goes to its file through the file beside it, with it
     SAME(counted.done(), std::uint64_t{large().size()});
 }
 
+// A download cut short keeps its file beside with the validator of its answer, and the next one
+// into the same file asks for the rest: a 206 from where it stopped goes on, a 200 starts anew, a
+// 416 asks for the whole, a part from elsewhere is refused and the file beside goes; an answer
+// with no validator but a weak ETag leaves nothing to resume.
+TRIAL("Download: cut short, it resumes where it stopped, by the validator of its answer") {
+    tal::Loop loop;
+    const Remembering memory;
+    std::string mode = "range";
+    Server server{loop, [&mode](const std::string& request, std::size_t) {
+                      const std::optional<std::string> range = told(request, "Range");
+
+                      if (!range) {
+                          if (mode == "weak") return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 20\r\nETag: W/\"w\"\r\n\r\n0123456789", false, true};
+                          if (mode == "whole") return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nETag: \"v2\"\r\n\r\nfresh"};
+
+                          return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 20\r\nETag: \"v1\"\r\n\r\n0123456789", false, true};
+                      }
+
+                      if (mode == "range") return Reply{"HTTP/1.1 206 Partial Content\r\nContent-Length: 10\r\nContent-Range: bytes 10-19/20\r\n\r\nabcdefghij"};
+                      if (mode == "changed") return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nETag: \"v2\"\r\n\r\nchanged"};
+                      if (mode == "elsewhere") return Reply{"HTTP/1.1 206 Partial Content\r\nContent-Length: 10\r\nContent-Range: bytes 5-14/20\r\n\r\nabcdefghij"};
+
+                      return Reply{"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\n\r\n"};
+                  }};
+    const Http http = plain();
+    const Path file{"/f"};
+    const Path part{"/f.part"};
+    const Path tag{"/f.part.tag"};
+
+    // Cut short, then the rest: the request names where it stopped and the validator.
+    SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
+    OUGHT(there(loop, part) && there(loop, tag));
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(tag))), std::string{"\"v1\""});
+
+    tal::Progress progress;
+    const Response rest = tal::wait(loop, http.fetch(asking(server.url()), file, &progress));
+
+    SAME(rest.status, 206);
+    SAME(said(server.heard.back(), "Range"), std::string{"bytes=10-"});
+    SAME(said(server.heard.back(), "If-Range"), std::string{"\"v1\""});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"0123456789abcdefghij"});
+    SAME(progress.done(), std::uint64_t{20});
+    SAME(progress.total(), std::uint64_t{20});
+    OUGHT(!there(loop, part) && !there(loop, tag));
+
+    // The file changed meanwhile: the whole comes, from the start of the file beside.
+    SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
+    mode = "changed";
+    (void)tal::wait(loop, http.fetch(asking(server.url()), file));
+
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"changed"});
+    OUGHT(!there(loop, part) && !there(loop, tag));
+
+    // The server cannot give the rest: it is asked for the whole.
+    mode = "range";
+    SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
+    mode = "whole";
+    tal::wait(loop, tal::fs::write(tag, tal::bytes("\"v1\"")));
+
+    const std::size_t before = server.heard.size();
+
+    (void)tal::wait(loop, http.fetch(asking(server.url()), file));
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"fresh"});
+    OUGHT(server.heard.size() >= before + 1);
+    OUGHT(!there(loop, part) && !there(loop, tag));
+
+    // A part from elsewhere is refused, and nothing of it is kept.
+    mode = "range";
+    SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
+    mode = "elsewhere";
+    SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
+    UNTIL(loop, !there(loop, part) && !there(loop, tag));
+
+    // A weak ETag alone cannot resume: the file beside goes.
+    mode = "weak";
+    SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
+    UNTIL(loop, !there(loop, part));
+    OUGHT(!there(loop, tag));
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"fresh"});
+}
+
 TRIAL("Download: one cancelled halfway takes its file beside away and leaves the file as it was") {
     tal::Loop loop;
     const Remembering memory;

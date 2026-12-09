@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1164,4 +1165,67 @@ TRIAL("Tar: sizes that are no numbers, a lone block of zeros, links that say a s
     (void)tal::wait(loop, sized.extracted({Pick{Path{"paxed"}, desk.at("paxed.txt")}, Pick{Path{"after"}, desk.at("after.txt")}}));
     SAME(desk.got("paxed.txt"), std::string{"paxed"});
     SAME(desk.got("after.txt"), std::string{"after"});
+}
+
+// A gzip stream unpacks as its bytes come, in any pieces, member after member; what gzip itself
+// wrote (a name-less member of Python's gzip) unpacks too, and damage throws.
+TRIAL("Gzip: packed and unpacked in pieces, member after member, damage refused") {
+    std::string text;
+
+    for (int line = 0; line < 2000; ++line) text += "tt" + std::to_string(1000000 + line) + "\tmovie\tTitle " + std::to_string(line % 37) + "\n";
+
+    const Bytes packed = tal::archive::gzipped(tal::bytes(text));
+
+    OUGHT(packed.size() < text.size() / 2);
+
+    tal::archive::Gunzip whole;
+    std::string out;
+
+    for (std::size_t at = 0; at < packed.size(); at += 7) {
+        const Bytes part = whole.fed(std::span<const std::byte>{packed}.subspan(at, std::min<std::size_t>(7, packed.size() - at)));
+
+        out += tal::text::of(part);
+    }
+
+    SAME(out, text);
+    OUGHT(whole.ended());
+
+    Bytes two = tal::archive::gzipped(tal::bytes("first,"));
+    const Bytes second = tal::archive::gzipped(tal::bytes("second"));
+
+    two.insert(two.end(), second.begin(), second.end());
+
+    tal::archive::Gunzip both;
+
+    SAME(tal::text::of(both.fed(two)), std::string{"first,second"});
+    OUGHT(both.ended());
+
+    const std::string hex = "1f8b08000000000002ff2b49cecf2b2ee12cc92cc9490da92c48e52a293130343636b034e6cccd2fcb4ce5020070c65b6521000000";
+    Bytes theirs;
+
+    for (std::size_t at = 0; at + 1 < hex.size(); at += 2) theirs.push_back(static_cast<std::byte>(std::stoi(hex.substr(at, 2), nullptr, 16)));
+
+    tal::archive::Gunzip python;
+
+    SAME(tal::text::of(python.fed(theirs)), std::string{"tconst\ttitleType\ntt0133093\tmovie\n"});
+
+    Bytes damaged = tal::archive::gzipped(tal::bytes("abc"));
+
+    damaged[damaged.size() - 6] ^= std::byte{1};
+
+    tal::archive::Gunzip broken;
+    bool refused = false;
+
+    try {
+        (void)broken.fed(damaged);
+    } catch (const tal::Trouble& why) {
+        refused = why.kind() == Kind::malformed;
+    }
+
+    OUGHT(refused);
+
+    tal::archive::Gunzip early;
+
+    (void)early.fed(std::span<const std::byte>{packed}.subspan(0, 20));
+    OUGHT(!early.ended());
 }
