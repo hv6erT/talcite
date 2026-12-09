@@ -291,24 +291,28 @@ public:
         });
     }
 
-    // The entry itself; a link is looked at, not followed.
-    Task<fs::Entry> look(const Path& one) override {
-        return offloaded([one] {
+    // The entry itself, none where there is none (or none the system tells of); a link is looked
+    // at, not followed.
+    Task<std::optional<fs::Entry>> look(const Path& one) override {
+        return offloaded([one]() -> std::optional<fs::Entry> {
             const path where = absolute(one);
             const Entry found = core::entry_at(where);
 
-            if (found.kind == platform::Kind::none) amiss("There is no such entry.", where, ::tal::Kind::missing);
+            if (found.kind == platform::Kind::none) return std::nullopt;
 
             return entered(found, one);
         });
     }
 
-    // The bytes of a file, or of the part of it asked for.
-    Task<Bytes> read(const Path& file, fs::Range part) override {
-        return offloaded([file, part] {
+    // The bytes of a file, or of the part of it asked for; none where there is no such entry.
+    Task<std::optional<Bytes>> read(const Path& file, fs::Range part) override {
+        return offloaded([file, part]() -> std::optional<Bytes> {
             const path where = absolute(file);
+            const platform::Kind kind = core::kind_at(where);
 
-            if (core::kind_at(where) == platform::Kind::folder) amiss("Not a file.", where, ::tal::Kind::other);
+            if (kind == platform::Kind::none) return std::nullopt;
+
+            if (kind == platform::Kind::folder) amiss("Not a file.", where, ::tal::Kind::other);
 
             if (part.from == 0 && !part.much) return core::read_whole(where);
 

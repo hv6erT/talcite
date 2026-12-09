@@ -371,7 +371,10 @@ Task<void> Webview::read_text(std::string why) {
     std::optional<Trouble> unread;
 
     try {
-        page = co_await fs::read(*path, fs::Range{0, most_page + 1});
+        std::optional<Bytes> got = co_await fs::read(*path, fs::Range{0, most_page + 1});
+
+        if (got) page = std::move(*got);
+        else unread = Trouble{Kind::missing, "There is no " + path->text() + ".", path->text()};
     } catch (const Trouble& trouble) {
         unread = trouble;
     }

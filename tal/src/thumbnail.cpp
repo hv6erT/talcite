@@ -70,22 +70,28 @@ constexpr std::uint16_t folder_rights = 0700;
 // finding the file and computing the preview throw; the store's own troubles are left out.
 Task<Pixels> thumbnailed(Path where, std::uint32_t side, Port<fs::Files> files) {
     const Path real = co_await files->canonical(where);
-    const fs::Entry entry = co_await files->look(real);
+    const std::optional<fs::Entry> entry = co_await files->look(real);
+
+    if (!entry) throw Trouble{Kind::missing, "There is no " + real.text() + ".", real.text()};
+
     const std::optional<Path> store = co_await store_of(*files);
     std::optional<Path> kept;
 
     try {
-        if (store) kept = *store / std::to_string(side) / named(real, entry, side);
+        if (store) kept = *store / std::to_string(side) / named(real, *entry, side);
     } catch (const Trouble&) {
         kept.reset();
     }
 
     if (kept) {
         try {
-            Bytes bytes = co_await files->read(*kept);
-            Pixels found = co_await decoded(std::move(bytes), Size{}, Optional<Decoding>{Decoding::png()}, 1);
+            std::optional<Bytes> bytes = co_await files->read(*kept);
 
-            if (found.held()) co_return found;
+            if (bytes) {
+                Pixels found = co_await decoded(std::move(*bytes), Size{}, Optional<Decoding>{Decoding::png()}, 1);
+
+                if (found.held()) co_return found;
+            }
         } catch (const Trouble&) {
         }
     }

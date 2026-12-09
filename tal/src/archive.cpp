@@ -213,19 +213,6 @@ void finished(Archive::Held& held) {
     held.spots = std::move(spots);
 }
 
-// The entry at `where`, or nothing when there is none.
-Task<std::optional<fs::Entry>> standing(Path where) {
-    std::optional<fs::Entry> made;
-
-    try {
-        made = co_await fs::look(where);
-    } catch (const Trouble& why) {
-        if (why.kind() != Kind::missing) throw;
-    }
-
-    co_return made;
-}
-
 // A free name beside `taken`: "name (2).ext", "name (3).ext" and so on.
 Task<Path> renamed(Path taken) {
     const std::string stem{taken.stem()};
@@ -233,7 +220,7 @@ Task<Path> renamed(Path taken) {
 
     for (int number = 2;; ++number) {
         const Path made = taken.parent() / (stem + " (" + std::to_string(number) + ")" + extension);
-        const std::optional<fs::Entry> there = co_await standing(made);
+        const std::optional<fs::Entry> there = co_await fs::look(made);
 
         if (!there) co_return made;
     }
@@ -242,7 +229,7 @@ Task<Path> renamed(Path taken) {
 // Where an entry for `to` goes by the conflict rule `how`: `to` when it is free or replaced, a free
 // name beside it, or nothing to skip; throws `Trouble` (exists) to fail.
 Task<std::optional<Path>> settled_on(Path to, fs::Conflict how) {
-    const std::optional<fs::Entry> there = co_await standing(to);
+    const std::optional<fs::Entry> there = co_await fs::look(to);
 
     if (!there) co_return to;
 
@@ -475,7 +462,7 @@ Task<void> fitted(Path to, std::uint64_t bytes, std::uint64_t largest) {
     Path standing_at = to.parent();
 
     while (!standing_at.empty() && !standing_at.root()) {
-        const std::optional<fs::Entry> there = co_await standing(standing_at);
+        const std::optional<fs::Entry> there = co_await fs::look(standing_at);
 
         if (there) break;
 
@@ -497,7 +484,7 @@ Task<void> written(const Member& member, Pump& pump, Path to, fs::Conflict how, 
         co_return;
     }
 
-    const std::optional<fs::Entry> before = co_await standing(*where);
+    const std::optional<fs::Entry> before = co_await fs::look(*where);
     const bool fresh = !before;
     const Bytes drawn = crypto::random(6);
     std::string mark;
@@ -564,7 +551,7 @@ Task<std::vector<Member>> extracting(std::shared_ptr<Archive::Held> held, std::v
         const auto named = std::find_if(held->members.begin(), held->members.end(), [&one](const Member& each) { return each.name == one.inner; });
         const bool folder = one.inner.empty() || (named != held->members.end() && named->type == fs::Type::folder);
 
-        const std::optional<fs::Entry> there = co_await standing(one.to);
+        const std::optional<fs::Entry> there = co_await fs::look(one.to);
 
         whole = whole && !there;
 
@@ -596,7 +583,7 @@ Task<std::vector<Member>> extracting(std::shared_ptr<Archive::Held> held, std::v
 
     try {
         for (const Making& one : plan.folders) {
-            const std::optional<fs::Entry> there = co_await standing(one.to);
+            const std::optional<fs::Entry> there = co_await fs::look(one.to);
 
             if (there && there->type == fs::Type::folder) continue;
 

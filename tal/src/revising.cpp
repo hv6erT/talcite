@@ -666,12 +666,14 @@ struct Layout {
 Task<void> revised(Path where, Revision revision, Port<fs::Files> files) {
     where = co_await files->canonical(where);
 
-    const fs::Entry before = co_await files->look(where);
+    const std::optional<fs::Entry> before = co_await files->look(where);
 
-    if (before.type != fs::Type::file) throw Trouble{Kind::unsupported, "Only a file is revised: " + where.text()};
+    if (!before) throw Trouble{Kind::missing, "There is no " + where.text() + ".", where.text()};
+
+    if (before->type != fs::Type::file) throw Trouble{Kind::unsupported, "Only a file is revised: " + where.text()};
 
     fs::File file = co_await files->open(where, fs::Mode::write);
-    const Layout layout = co_await layout_of(file, before.size);
+    const Layout layout = co_await layout_of(file, before->size);
     std::vector<Write> writes;
     std::vector<Write> voided;
     std::vector<std::pair<std::uint32_t, std::uint64_t>> moved;
@@ -754,9 +756,9 @@ Task<void> revised(Path where, Revision revision, Port<fs::Files> files) {
         if (!std::all_of(moved.begin(), moved.end(), pointed)) throw Trouble{Kind::unsupported, "The file has no SeekHead to point to what is moved."};
     }
 
-    const fs::Entry now = co_await files->look(where);
+    const std::optional<fs::Entry> now = co_await files->look(where);
 
-    if (now.size != before.size || now.modified != before.modified) throw Trouble{Kind::busy, "The file changed while it was being revised."};
+    if (!now || now->size != before->size || now->modified != before->modified) throw Trouble{Kind::busy, "The file changed while it was being revised."};
 
     for (Write& one : writes) co_await file.write(one.at, std::move(one.bytes));
 

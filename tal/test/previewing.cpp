@@ -87,10 +87,11 @@ std::uint64_t fnv(std::span<const std::byte> given) {
 class Measuring final : public tal::fs::Memory {
 public:
     // Reads as memory does, and remembers how much.
-    tal::Task<Bytes> read(const tal::Path& file, tal::fs::Range part) override {
-        Bytes made = co_await Memory::read(file, part);
+    tal::Task<std::optional<Bytes>> read(const tal::Path& file, tal::fs::Range part) override {
+        std::optional<Bytes> made = co_await Memory::read(file, part);
 
-        most = std::max(most, made.size());
+        if (made) most = std::max(most, made->size());
+
         co_return made;
     }
 
@@ -131,10 +132,11 @@ public:
     std::map<std::string, std::uint64_t> read_from;
 
     // Reads as memory does, and counts it.
-    tal::Task<Bytes> read(const tal::Path& file, tal::fs::Range part) override {
-        Bytes made = co_await Memory::read(file, part);
+    tal::Task<std::optional<Bytes>> read(const tal::Path& file, tal::fs::Range part) override {
+        std::optional<Bytes> made = co_await Memory::read(file, part);
 
-        read_from[file.text()] += made.size();
+        if (made) read_from[file.text()] += made->size();
+
         co_return made;
     }
 
@@ -2721,9 +2723,9 @@ TRIAL("Thumbnails: kept in the folder of caches, the user's alone, taken from th
     SAME(name.size(), std::size_t{68});
     OUGHT(name.ends_with(".png") && name.find_first_not_of("0123456789abcdef") == 64);
     SAME(kept.front().rights, std::optional<std::uint16_t>{0600});
-    SAME(tal::wait(loop, files->look(store)).rights, std::optional<std::uint16_t>{0700});
-    SAME(tal::wait(loop, files->look(tal::Path{"/home/.cache/tal"})).rights, std::optional<std::uint16_t>{0700});
-    OUGHT(png_of(tal::wait(loop, files->read(kept.front().where))).rgba == first.stills().front().rgba);
+    SAME(tal::wait(loop, files->look(store)).value().rights, std::optional<std::uint16_t>{0700});
+    SAME(tal::wait(loop, files->look(tal::Path{"/home/.cache/tal"})).value().rights, std::optional<std::uint16_t>{0700});
+    OUGHT(png_of(tal::wait(loop, files->read(kept.front().where)).value()).rgba == first.stills().front().rgba);
 
     const Bytes green = tal::media::encoded(Pixels{Size{6, 8}, {Still{painted(Size{6, 8}, [](std::uint32_t, std::uint32_t) { return std::array<std::uint8_t, 4>{0, 200, 0, 255}; }), {}}}});
 

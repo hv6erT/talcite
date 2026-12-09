@@ -93,11 +93,15 @@ Task<std::optional<std::string>> fetched(Port<fs::Files> files, std::vector<Path
     const std::uint64_t most = json::Limits{}.bytes + 1;
 
     for (const Path& folder : folders) {
+        std::optional<Bytes> got;
+
         try {
-            co_return text::of(co_await files->read(folder / (code + std::string{ending}), fs::Range{0, most}));
-        } catch (const Trouble& why) {
-            if (why.kind() != Kind::missing) co_return std::nullopt;
+            got = co_await files->read(folder / (code + std::string{ending}), fs::Range{0, most});
+        } catch (const Trouble&) {
+            co_return std::nullopt;
         }
+
+        if (got) co_return text::of(*got);
     }
 
     co_return std::nullopt;

@@ -108,6 +108,15 @@ struct Memory::State {
     // The path with its links resolved: every link on the way, and the last one too when `last`
     // is set. Every folder on the way must be there; the last name need not be.
     Path resolved(const Path& given, bool last) {
+        std::optional<Path> made = reached(given, last);
+
+        if (!made) throw Trouble{Kind::missing, "There is no " + given.text() + ".", given.text()};
+
+        return std::move(*made);
+    }
+
+    // `given` resolved as `resolved` does, or none where a folder on the way is not there.
+    std::optional<Path> reached(const Path& given, bool last) {
         if (!given.absolute()) throw Trouble{Kind::malformed, given.text() + " is not an absolute path.", given.text()};
 
         auto [current, names] = split(given);
@@ -140,7 +149,7 @@ struct Memory::State {
                 continue;
             }
 
-            if (!final && !folder(next)) throw Trouble{Kind::missing, "There is no " + given.text() + ".", given.text()};
+            if (!final && !folder(next)) return std::nullopt;
 
             current = next;
         }
@@ -485,24 +494,26 @@ Task<std::vector<Entry>> Memory::walk(const Path& folder) {
     });
 }
 
-// The entry itself; a link is looked at, not followed.
-Task<Entry> Memory::look(const Path& one) {
-    return locked(state_, [one](State& state) {
-        const Path actual = state.resolved(one, false);
+// The entry itself, none where there is none; a link is looked at, not followed.
+Task<std::optional<Entry>> Memory::look(const Path& one) {
+    return locked(state_, [one](State& state) -> std::optional<Entry> {
+        const std::optional<Path> actual = state.reached(one, false);
 
-        if (!state.there(actual)) throw Trouble{Kind::missing, "There is no " + one.text() + ".", one.text()};
+        if (!actual || !state.there(*actual)) return std::nullopt;
 
-        return state.entry(one, actual);
+        return state.entry(one, *actual);
     });
 }
 
-// The bytes of a file, or of the part of it asked for.
-Task<Bytes> Memory::read(const Path& file, Range part) {
-    return locked(state_, [file, part](State& state) {
-        const Path actual = state.resolved(file, true);
-        const Node* const node = state.at(actual);
+// The bytes of a file, or of the part of it asked for; none where there is no such entry.
+Task<std::optional<Bytes>> Memory::read(const Path& file, Range part) {
+    return locked(state_, [file, part](State& state) -> std::optional<Bytes> {
+        const std::optional<Path> reached = state.reached(file, true);
 
-        if (!state.there(actual)) throw Trouble{Kind::missing, "There is no " + file.text() + ".", file.text()};
+        if (!reached || !state.there(*reached)) return std::nullopt;
+
+        const Path& actual = *reached;
+        const Node* const node = state.at(actual);
 
         if (node == nullptr || node->type != Type::file) throw Trouble{Kind::other, file.text() + " is not a file.", file.text()};
 

@@ -95,9 +95,10 @@ std::string spelled(const Path& one) {
 // The first bytes of a file, up to `peeked`; empty when it cannot be read.
 Task<Bytes> head_of(Port<fs::Files> files, Path file) {
     try {
-        Task<Bytes> reading = files->read(file, fs::Range{0, peeked});
+        Task<std::optional<Bytes>> reading = files->read(file, fs::Range{0, peeked});
+        std::optional<Bytes> got = co_await std::move(reading);
 
-        co_return co_await std::move(reading);
+        co_return got ? std::move(*got) : Bytes{};
     } catch (const Trouble&) {
         co_return Bytes{};
     }
@@ -106,10 +107,12 @@ Task<Bytes> head_of(Port<fs::Files> files, Path file) {
 // The whole text of a file; nothing when it cannot be read.
 Task<std::optional<std::string>> text_of(Port<fs::Files> files, Path file) {
     try {
-        Task<Bytes> reading = files->read(file);
-        const Bytes got = co_await std::move(reading);
+        Task<std::optional<Bytes>> reading = files->read(file);
+        const std::optional<Bytes> got = co_await std::move(reading);
 
-        co_return std::string{reinterpret_cast<const char*>(got.data()), got.size()};
+        if (!got) co_return std::nullopt;
+
+        co_return std::string{reinterpret_cast<const char*>(got->data()), got->size()};
     } catch (const Trouble&) {
         co_return std::nullopt;
     }
@@ -371,7 +374,7 @@ void picked(const Path& file) {
 // The entry at `file`; nothing when there is none.
 Task<std::optional<fs::Entry>> entry_at(Port<fs::Files> files, Path file) {
     try {
-        Task<fs::Entry> looking = files->look(file);
+        Task<std::optional<fs::Entry>> looking = files->look(file);
 
         co_return co_await std::move(looking);
     } catch (const Trouble&) {

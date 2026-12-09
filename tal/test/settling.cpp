@@ -68,7 +68,9 @@ struct Desk {
     // The text of the file at `where`, or "(none)".
     std::string text(std::string_view where = spot) {
         try {
-            return tal::text::of(tal::wait(loop, tal::fs::read(Path{where})));
+            const std::optional<tal::Bytes> got = tal::wait(loop, tal::fs::read(Path{where}));
+
+            return got ? tal::text::of(*got) : std::string{"(none)"};
         } catch (const tal::Trouble&) {
             return "(none)";
         }
@@ -78,7 +80,7 @@ struct Desk {
     std::string inside(std::string_view where = spot) { return tal::json::written(tal::json::parsed(text(where))); }
 
     // The rights of the file at `where`.
-    std::optional<std::uint16_t> rights(std::string_view where) { return tal::wait(loop, tal::fs::look(Path{where})).rights; }
+    std::optional<std::uint16_t> rights(std::string_view where) { return tal::wait(loop, tal::fs::look(Path{where})).value().rights; }
 
     // Waits for `work`, and says why it failed, or nothing.
     std::string outcome(tal::Task<void> work) {

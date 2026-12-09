@@ -243,8 +243,14 @@ json::Value written(const Records& given) {
 }
 
 // The text of the file at `where`, at most one byte longer than JSON may be, so that a longer one
-// is refused by the reader rather than read whole into memory.
-Task<std::string> fetched(Path where) { co_return text::of(co_await fs::read(where, fs::Range{0, json::Limits{}.bytes + 1})); }
+// is refused by the reader rather than read whole into memory; none without the file.
+Task<std::optional<std::string>> fetched(Path where) {
+    const std::optional<Bytes> got = co_await fs::read(where, fs::Range{0, json::Limits{}.bytes + 1});
+
+    if (!got) co_return std::nullopt;
+
+    co_return text::of(*got);
+}
 
 // Keeps the original `given` beside the file at `where`, under the ending `.broken`, with the
 // rights of the file itself: the original holds keys to services, and a file edited by hand is
@@ -273,7 +279,9 @@ Task<void> stored(std::shared_ptr<Shared<void>> before, Path where, Bytes bytes)
     Path target = where;
 
     try {
-        target = co_await fs::canonical(where);
+        const std::optional<fs::Entry> there = co_await fs::look(where);
+
+        if (there) target = co_await fs::canonical(where);
     } catch (const Trouble&) {
     }
 
@@ -322,15 +330,20 @@ Task<void> Settings::read() {
     std::optional<json::Value> layer;
 
     try {
-        present = (co_await fs::look(where_)).reach == fs::Type::file;
+        const std::optional<fs::Entry> found = co_await fs::look(where_);
+
+        present = found && found->reach == fs::Type::file;
     } catch (const Trouble&) {
     }
 
     if (present) {
         try {
-            json::Value made = json::parsed(co_await fetched(where_));
+            const std::optional<std::string> text = co_await fetched(where_);
 
-            if (made.kind() == json::Kind::object) layer = std::move(made);
+            present = text.has_value();
+
+            if (text)
+                if (json::Value made = json::parsed(*text); made.kind() == json::Kind::object) layer = std::move(made);
         } catch (const Trouble&) {
         }
     }
@@ -381,7 +394,11 @@ Task<void> Settings::repair() {
 
     co_await to(pool());
 
-    const std::string given = co_await fetched(where_);
+    const std::optional<std::string> held = co_await fetched(where_);
+
+    if (!held) throw Trouble{Kind::missing, "There is no settings file to repair.", where_.text()};
+
+    const std::string& given = *held;
     json::Value made;
 
     try {
@@ -408,7 +425,12 @@ Task<void> Settings::restore() {
     Executor& back = co_await detail::Here{};
 
     co_await to(pool());
-    co_await sheltered(where_, tal::bytes(co_await fetched(where_)));
+    const std::optional<std::string> held = co_await fetched(where_);
+
+    if (!held) throw Trouble{Kind::missing, "There is no settings file to restore.", where_.text()};
+
+    co_await sheltered(where_, tal::bytes(*held));
+
     co_await to(back);
 
     mine_ = json::Value::object();

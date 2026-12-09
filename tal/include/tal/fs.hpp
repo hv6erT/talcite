@@ -242,9 +242,9 @@ public:
 
     [[nodiscard]] virtual Task<std::vector<Entry>> walk(const Path& folder) = 0;
 
-    [[nodiscard]] virtual Task<Entry> look(const Path& one) = 0;
+    [[nodiscard]] virtual Task<std::optional<Entry>> look(const Path& one) = 0;
 
-    [[nodiscard]] virtual Task<Bytes> read(const Path& file, Range part = {}) = 0;
+    [[nodiscard]] virtual Task<std::optional<Bytes>> read(const Path& file, Range part = {}) = 0;
 
     [[nodiscard]] virtual Task<void> write(const Path& file, Bytes what, Writing how = {}) = 0;
 
@@ -293,9 +293,9 @@ public:
 
 [[nodiscard]] Task<std::vector<Entry>> walk(const Path& folder);
 
-[[nodiscard]] Task<Entry> look(const Path& one);
+[[nodiscard]] Task<std::optional<Entry>> look(const Path& one);
 
-[[nodiscard]] Task<Bytes> read(const Path& file, Range part = {});
+[[nodiscard]] Task<std::optional<Bytes>> read(const Path& file, Range part = {});
 
 [[nodiscard]] Task<void> write(const Path& file, Bytes what, Writing how = {});
 
@@ -337,9 +337,9 @@ public:
 
     [[nodiscard]] Task<std::vector<Entry>> walk(const Path& folder) override;
 
-    [[nodiscard]] Task<Entry> look(const Path& one) override;
+    [[nodiscard]] Task<std::optional<Entry>> look(const Path& one) override;
 
-    [[nodiscard]] Task<Bytes> read(const Path& file, Range part = {}) override;
+    [[nodiscard]] Task<std::optional<Bytes>> read(const Path& file, Range part = {}) override;
 
     [[nodiscard]] Task<void> write(const Path& file, Bytes what, Writing how = {}) override;
 

@@ -469,11 +469,11 @@ class Shifting final : public tal::fs::Memory {
 public:
     explicit Shifting(std::size_t steady) : steady_(steady) {}
 
-    tal::Task<tal::fs::Entry> look(const Path& one) override {
-        tal::Task<tal::fs::Entry> asked = Memory::look(one);
-        tal::fs::Entry made = co_await std::move(asked);
+    tal::Task<std::optional<tal::fs::Entry>> look(const Path& one) override {
+        tal::Task<std::optional<tal::fs::Entry>> asked = Memory::look(one);
+        std::optional<tal::fs::Entry> made = co_await std::move(asked);
 
-        if (looks_++ >= steady_) made.modified += std::chrono::seconds{static_cast<int>(looks_)};
+        if (made && looks_++ >= steady_) made->modified += std::chrono::seconds{static_cast<int>(looks_)};
 
         co_return made;
     }
@@ -507,7 +507,7 @@ struct Revised {
         made.refused = std::string{tal::spoken(why.kind())};
     }
 
-    made.bytes = tal::wait(loop, tal::fs::read(file));
+    made.bytes = tal::wait(loop, tal::fs::read(file)).value();
     tal::defaults().clear<tal::fs::Files>();
 
     return made;

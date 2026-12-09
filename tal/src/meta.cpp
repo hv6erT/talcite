@@ -456,9 +456,11 @@ Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files) {
 Task<void> written(Path where, Edit edit, std::vector<Change> changes, Port<fs::Files> files) {
     where = co_await files->canonical(where);
 
-    const fs::Entry before = co_await files->look(where);
+    const std::optional<fs::Entry> before = co_await files->look(where);
 
-    if (before.type != fs::Type::file) throw Trouble{Kind::unsupported, "Only a file is written: " + where.text()};
+    if (!before) throw Trouble{Kind::missing, "There is no " + where.text() + ".", where.text()};
+
+    if (before->type != fs::Type::file) throw Trouble{Kind::unsupported, "Only a file is written: " + where.text()};
 
     fs::File source = co_await files->open(where);
     Borrowed from{source};
@@ -508,11 +510,11 @@ Task<void> written(Path where, Edit edit, std::vector<Change> changes, Port<fs::
         out.close();
         source.close();
 
-        const fs::Entry now = co_await files->look(where);
+        const std::optional<fs::Entry> now = co_await files->look(where);
 
-        if (now.size != before.size || now.modified != before.modified) throw Trouble{Kind::busy, "The file changed while it was being written."};
+        if (!now || now->size != before->size || now->modified != before->modified) throw Trouble{Kind::busy, "The file changed while it was being written."};
 
-        if (before.rights) co_await files->change(*temporary, fs::Changing{.rights = before.rights});
+        if (before->rights) co_await files->change(*temporary, fs::Changing{.rights = before->rights});
 
         co_await files->move(*temporary, where, fs::Moving{fs::Conflict::replace});
     } catch (...) {

@@ -84,7 +84,7 @@ struct Bench {
     void put(std::string_view where, std::string_view what) { run(self().files.write(self().at(where), tal::bytes(what))); }
 
     // The text of a file.
-    std::string got(std::string_view where) { return tal::text::of(run(self().files.read(self().at(where)))); }
+    std::string got(std::string_view where) { return tal::text::of(run(self().files.read(self().at(where))).value()); }
 
     // The names in a folder, in the order listed.
     std::vector<std::string> names(std::string_view folder) {
@@ -96,7 +96,7 @@ struct Bench {
     }
 
     // Whether there is an entry at the path.
-    bool there(std::string_view where) { return !refused(self().files.look(self().at(where))).has_value(); }
+    bool there(std::string_view where) { return run(self().files.look(self().at(where))).has_value(); }
 
     // The stored forms of the given paths of the tree.
     std::vector<std::string> stored(const std::vector<std::string>& given) {
@@ -212,16 +212,33 @@ FILES_TRIAL("a file written is read back whole and in parts; look() tells its si
     desk.put("/a.txt", "Poirot");
 
     SAME(desk.got("/a.txt"), std::string{"Poirot"});
-    SAME(tal::text::of(desk.run(desk.files.read(desk.at("/a.txt"), {2, 3}))), std::string{"iro"});
-    SAME(tal::text::of(desk.run(desk.files.read(desk.at("/a.txt"), {4, {}}))), std::string{"ot"});
-    SAME(tal::text::of(desk.run(desk.files.read(desk.at("/a.txt"), {10, 3}))), std::string{});
+    SAME(tal::text::of(desk.run(desk.files.read(desk.at("/a.txt"), {2, 3})).value()), std::string{"iro"});
+    SAME(tal::text::of(desk.run(desk.files.read(desk.at("/a.txt"), {4, {}})).value()), std::string{"ot"});
+    SAME(tal::text::of(desk.run(desk.files.read(desk.at("/a.txt"), {10, 3})).value()), std::string{});
 
-    const tal::fs::Entry entry = desk.run(desk.files.look(desk.at("/a.txt")));
+    const tal::fs::Entry entry = desk.run(desk.files.look(desk.at("/a.txt"))).value();
 
     OUGHT(entry.type == Type::file);
     SAME(entry.size, std::uint64_t{6});
     OUGHT(desk.near(entry.modified));
     OUGHT(entry.where == desk.at("/a.txt"));
+}
+
+// What is not there, nor a folder on the way to it, is none to look() and to read(), whole or in
+// part, without a trouble; a folder is no file to read, and that still refuses.
+FILES_TRIAL("look() and read() say none of what is not there; a folder is no file to read", files_trial_none) {
+    Desk desk;
+
+    desk.run(desk.files.make(desk.at("/films")));
+
+    for (const std::string_view gone : {"/gone.txt", "/films/gone.nfo", "/nowhere/gone.nfo", "/nowhere/deeper/gone"}) {
+        OUGHT(!desk.run(desk.files.look(desk.at(gone))).has_value());
+        OUGHT(!desk.run(desk.files.read(desk.at(gone))).has_value());
+        OUGHT(!desk.run(desk.files.read(desk.at(gone), {2, 3})).has_value());
+    }
+
+    OUGHT(desk.run(desk.files.look(desk.at("/films"))).has_value());
+    OUGHT(desk.refused(desk.files.read(desk.at("/films"))) == tal::Kind::other);
 }
 
 // The time of birth: the memory gives it always, a disk where its system keeps it. Writing over an
@@ -232,7 +249,7 @@ FILES_TRIAL("an entry has its time of birth; a write over it keeps it, a copy is
 
     desk.put("/a.txt", "a");
 
-    const tal::fs::Entry first = desk.run(desk.files.look(desk.at("/a.txt")));
+    const tal::fs::Entry first = desk.run(desk.files.look(desk.at("/a.txt"))).value();
 
     if constexpr (Desk::manual) OUGHT(first.created.has_value());
 
@@ -242,12 +259,12 @@ FILES_TRIAL("an entry has its time of birth; a write over it keeps it, a copy is
         desk.time->advance(1h);
         desk.put("/a.txt", "b");
 
-        OUGHT(desk.run(desk.files.look(desk.at("/a.txt"))).created == first.created);
+        OUGHT(desk.run(desk.files.look(desk.at("/a.txt"))).value().created == first.created);
     }
 
     desk.run(desk.files.copy(desk.at("/a.txt"), desk.at("/b.txt")));
 
-    const tal::fs::Entry copy = desk.run(desk.files.look(desk.at("/b.txt")));
+    const tal::fs::Entry copy = desk.run(desk.files.look(desk.at("/b.txt"))).value();
 
     if constexpr (Desk::manual) OUGHT(copy.created.has_value() && copy.created != first.created);
 
@@ -367,7 +384,7 @@ FILES_TRIAL("make() makes every missing folder; a file in the way or a missing f
     desk.run(desk.files.make(desk.at("/a/b/c")));
     desk.run(desk.files.make(desk.at("/a/b")));
 
-    OUGHT(desk.run(desk.files.look(desk.at("/a/b/c"))).type == Type::folder);
+    OUGHT(desk.run(desk.files.look(desk.at("/a/b/c"))).value().type == Type::folder);
 
     desk.put("/a/file", "x");
 
@@ -396,7 +413,7 @@ FILES_TRIAL("a write over a file fails, skips, renames or replaces as asked; rea
 
     desk.put("/a.txt", "replaced");
     SAME(desk.got("/a.txt"), std::string{"replaced"});
-    OUGHT(desk.near(desk.run(desk.files.look(desk.at("/a.txt"))).modified));
+    OUGHT(desk.near(desk.run(desk.files.look(desk.at("/a.txt"))).value().modified));
 
     desk.run(desk.files.change(desk.at("/a.txt"), {tal::fs::Attributes{false, true, false, false}, {}, {}}));
     OUGHT(desk.refused(desk.files.write(desk.at("/a.txt"), tal::bytes("x"))) == tal::Kind::denied);
@@ -450,7 +467,7 @@ FILES_TRIAL("copy() copies a tree, keeps times and counts the bytes in the progr
 
     SAME(desk.got("/b/inner/two.txt"), std::string{"678"});
     SAME(desk.got("/a/one.txt"), std::string{"12345"});
-    OUGHT(desk.run(desk.files.look(desk.at("/b/one.txt"))).modified == written);
+    OUGHT(desk.run(desk.files.look(desk.at("/b/one.txt"))).value().modified == written);
     OUGHT(progress.total() >= 8);
     SAME(progress.done(), progress.total());
     OUGHT(desk.refused(desk.files.copy(desk.at("/a"), desk.at("/a"))) == tal::Kind::exists);
@@ -505,13 +522,13 @@ FILES_TRIAL("links are followed on the way and by read and list, looked at by lo
     SAME(desk.got("/skrót/e01.mkv"), std::string{"odcinek"});
     SAME(desk.got("/films/względny"), std::string{"odcinek"});
 
-    const tal::fs::Entry shortcut = desk.run(desk.files.look(desk.at("/skrót")));
+    const tal::fs::Entry shortcut = desk.run(desk.files.look(desk.at("/skrót"))).value();
 
     OUGHT(shortcut.type == Type::link);
     OUGHT(shortcut.reach == Type::folder);
     OUGHT(shortcut.target == desk.at("/films/Poirot"));
-    OUGHT(desk.run(desk.files.look(desk.at("/films/względny"))).reach == Type::file);
-    OUGHT(desk.run(desk.files.look(desk.at("/zerwany"))).reach == Type::other);
+    OUGHT(desk.run(desk.files.look(desk.at("/films/względny"))).value().reach == Type::file);
+    OUGHT(desk.run(desk.files.look(desk.at("/zerwany"))).value().reach == Type::other);
     OUGHT(desk.run(desk.files.canonical(desk.at("/skrót/e01.mkv"))) == desk.at("/films/Poirot/e01.mkv"));
     OUGHT(desk.refused(desk.files.canonical(desk.at("/zerwany"))) == tal::Kind::missing);
     OUGHT(desk.refused(desk.files.link(desk.at("/skrót"), desk.at("/x"))) == tal::Kind::exists);
@@ -531,7 +548,7 @@ FILES_TRIAL("links that lead in a circle refuse instead of resolving forever", f
     desk.run(desk.files.link(desk.at("/b"), desk.at("/a")));
 
     OUGHT(desk.refused(desk.files.read(desk.at("/a"))) == tal::Kind::other);
-    OUGHT(desk.run(desk.files.look(desk.at("/a"))).reach == Type::other);
+    OUGHT(desk.run(desk.files.look(desk.at("/a"))).value().reach == Type::other);
 }
 
 FILES_TRIAL("change() sets attributes and the time; a root refuses", files_trial_11) {
@@ -541,7 +558,7 @@ FILES_TRIAL("change() sets attributes and the time; a root refuses", files_trial
     desk.put("/a.sh", "echo");
     desk.run(desk.files.change(desk.at("/a.sh"), {tal::fs::Attributes{true, false, false, true}, then, {}}));
 
-    const tal::fs::Entry entry = desk.run(desk.files.look(desk.at("/a.sh")));
+    const tal::fs::Entry entry = desk.run(desk.files.look(desk.at("/a.sh"))).value();
 
     OUGHT(entry.modified == then);
 
@@ -698,12 +715,12 @@ TRIAL("Memory: an operation runs only when its task is awaited, even after the m
 
     OUGHT(tal::wait(loop, memory->list(Path{"/"})).empty());
 
-    tal::Task<tal::Bytes> reading = memory->read(Path{"/late.txt"});
+    tal::Task<std::optional<tal::Bytes>> reading = memory->read(Path{"/late.txt"});
 
     memory.reset();
     tal::wait(loop, std::move(writing));
 
-    SAME(tal::text::of(tal::wait(loop, std::move(reading))), std::string{"x"});
+    SAME(tal::text::of(tal::wait(loop, std::move(reading)).value()), std::string{"x"});
 }
 
 TRIAL("Memory: known folders are given when they are there; the volumes are its roots") {
@@ -734,7 +751,7 @@ TRIAL("fs: the free functions use the program's default adapter, and the disk wi
     tal::defaults().set<tal::fs::Files>(std::make_shared<tal::fs::Memory>());
 
     tal::wait(loop, tal::fs::write(Path{"/a.txt"}, tal::bytes("domyślny")));
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(Path{"/a.txt"}))), std::string{"domyślny"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(Path{"/a.txt"})).value()), std::string{"domyślny"});
     SAME(tal::wait(loop, tal::fs::list(Path{"/"})).size(), std::size_t{1});
 
     const tal::fs::Watch watch = tal::fs::watch(Path{"/"});
@@ -851,8 +868,8 @@ FILES_TRIAL("rights are 644 for files, 755 for folders and change() sets them", 
     // The rights of new entries on a disk follow the program's mask, so only the memory's are
     // known; Windows has none to give or to set.
     if constexpr (Desk::manual) {
-        OUGHT(desk.run(desk.files.look(desk.at("/script.sh"))).rights == std::uint16_t{0644});
-        OUGHT(desk.run(desk.files.look(desk.at("/bin"))).rights == std::uint16_t{0755});
+        OUGHT(desk.run(desk.files.look(desk.at("/script.sh"))).value().rights == std::uint16_t{0644});
+        OUGHT(desk.run(desk.files.look(desk.at("/bin"))).value().rights == std::uint16_t{0755});
     }
 
 #ifdef _WIN32
@@ -866,8 +883,8 @@ FILES_TRIAL("rights are 644 for files, 755 for folders and change() sets them", 
 
     desk.run(desk.files.change(desk.at("/script.sh"), {{}, {}, std::uint16_t{0700}}));
 
-    OUGHT(desk.run(desk.files.look(desk.at("/script.sh"))).rights == std::uint16_t{0700});
-    OUGHT(!desk.run(desk.files.look(desk.at("/script.sh"))).attributes.hidden);
+    OUGHT(desk.run(desk.files.look(desk.at("/script.sh"))).value().rights == std::uint16_t{0700});
+    OUGHT(!desk.run(desk.files.look(desk.at("/script.sh"))).value().attributes.hidden);
 }
 
 TRIAL("fs: open() goes through the default adapter too") {
@@ -878,7 +895,7 @@ TRIAL("fs: open() goes through the default adapter too") {
     const tal::fs::File file = tal::wait(loop, tal::fs::open(Path{"/a.txt"}, tal::fs::Mode::exclusive));
 
     tal::wait(loop, file.write(0, tal::bytes("x")));
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(Path{"/a.txt"}))), std::string{"x"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(Path{"/a.txt"})).value()), std::string{"x"});
 
     tal::defaults().clear<tal::fs::Files>();
 }
@@ -906,7 +923,7 @@ TRIAL("Disk: names that are not UTF-8 come back whole") {
     SAME(found.size(), std::size_t{1});
     OUGHT(found[0].where == file);
     SAME(found[0].where.text(), desk.root.text() + "/" + shown);
-    SAME(tal::text::of(desk.run(desk.files.read(found[0].where))), std::string{"x"});
+    SAME(tal::text::of(desk.run(desk.files.read(found[0].where)).value()), std::string{"x"});
 }
 
 // The root of a local volume of the system is a folder, looked at and listed like any other: on
@@ -922,7 +939,7 @@ TRIAL("Disk: the root of a volume is a folder that lists") {
 
     if (local == all.end()) return;
 
-    OUGHT(desk.run(desk.files.look(local->where)).type == tal::fs::Type::folder);
+    OUGHT(desk.run(desk.files.look(local->where)).value().type == tal::fs::Type::folder);
     OUGHT(!desk.run(desk.files.list(local->where)).empty());
 }
 
@@ -1163,7 +1180,7 @@ TRIAL("Disk: a copy rests while its pause is held, goes on once released, and st
         UNTIL(desk.loop, !scope.busy());
     }
 
-    OUGHT(desk.refused(desk.files.look(desk.at("/second.bin"))) == tal::Kind::missing);
+    OUGHT(!desk.run(desk.files.look(desk.at("/second.bin"))).has_value());
 
     pause.release();
     desk.run(desk.files.move(desk.at("/copy.bin"), desk.at("/moved.bin"), tal::fs::Moving{Conflict::fail, &progress, &pause}));
@@ -1355,11 +1372,11 @@ FILES_TRIAL("change(), look() and copy() keep a time finer than a second", files
     desk.put("/a.txt", "Hastings");
     desk.run(desk.files.change(desk.at("/a.txt"), {{}, then, {}}));
 
-    OUGHT(desk.run(desk.files.look(desk.at("/a.txt"))).modified == then);
+    OUGHT(desk.run(desk.files.look(desk.at("/a.txt"))).value().modified == then);
 
     desk.run(desk.files.copy(desk.at("/a.txt"), desk.at("/b.txt")));
 
-    OUGHT(desk.run(desk.files.look(desk.at("/b.txt"))).modified == then);
+    OUGHT(desk.run(desk.files.look(desk.at("/b.txt"))).value().modified == then);
     OUGHT(desk.run(desk.files.list(desk.at("/"))).front().modified == then);
 }
 
@@ -1377,7 +1394,7 @@ TRIAL("Disk: a time past the year 2262 is held, not wrapped") {
     OUGHT(::utimensat(AT_FDCWD, where.c_str(), times, 0) == 0);
 
     tal::Loop loop;
-    const tal::fs::Entry entry = tal::wait(loop, tal::fs::Files::builtin()->look(tal::Path{where.string()}));
+    const tal::fs::Entry entry = tal::wait(loop, tal::fs::Files::builtin()->look(tal::Path{where.string()})).value();
 
     std::filesystem::remove(where);
     OUGHT(entry.modified == std::chrono::system_clock::time_point{std::chrono::seconds{9'200'000'000LL}});

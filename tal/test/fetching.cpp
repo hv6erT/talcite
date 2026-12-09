@@ -248,7 +248,7 @@ struct Remembering {
 };
 
 // Whether the file `where` is there.
-bool there(tal::Loop& loop, const Path& where) { return kind_of(loop, tal::fs::look(where)) == "none"; }
+bool there(tal::Loop& loop, const Path& where) { return tal::wait(loop, tal::fs::look(where)).has_value(); }
 
 // The host of the proxy `one`, or "none".
 std::string host_of(const std::optional<tal::net::Gateway>& one) { return one ? one->url.host : std::string{"none"}; }
@@ -771,7 +771,7 @@ TRIAL("Download: a 2xx body goes to its file through the file beside it, with it
 
     SAME(got.status, 200);
     OUGHT(got.body.empty());
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"fresh!"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"fresh!"});
     SAME(progress.done(), std::uint64_t{6});
     SAME(progress.total(), std::uint64_t{6});
     OUGHT(!there(loop, part));
@@ -780,26 +780,26 @@ TRIAL("Download: a 2xx body goes to its file through the file beside it, with it
 
     SAME(missing.status, 404);
     SAME(body(missing), std::string{"nope"});
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"fresh!"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"fresh!"});
     OUGHT(!there(loop, part));
 
     SAME(kind_of(loop, http.fetch(asking(server.url("/cut")), file)), named(tal::Kind::malformed));
     UNTIL(loop, !there(loop, part));
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"fresh!"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"fresh!"});
 
     (void)tal::wait(loop, http.fetch(asking(server.url("/big")), file));
 
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"bigger!!"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"bigger!!"});
 
     (void)tal::wait(loop, http.fetch(asking(server.url("/pieces")), file));
 
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"in pieces"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"in pieces"});
 
     tal::Progress counted;
 
     (void)tal::wait(loop, http.fetch(asking(server.url("/large")), file, &counted));
 
-    OUGHT(tal::text::of(tal::wait(loop, tal::fs::read(file))) == large());
+    OUGHT(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()) == large());
     SAME(counted.done(), std::uint64_t{large().size()});
 }
 
@@ -835,7 +835,7 @@ TRIAL("Download: cut short, it resumes where it stopped, by the validator of its
     // Cut short, then the rest: the request names where it stopped and the validator.
     SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
     OUGHT(there(loop, part) && there(loop, tag));
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(tag))), std::string{"\"v1\""});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(tag)).value()), std::string{"\"v1\""});
 
     tal::Progress progress;
     const Response rest = tal::wait(loop, http.fetch(asking(server.url()), file, &progress));
@@ -843,7 +843,7 @@ TRIAL("Download: cut short, it resumes where it stopped, by the validator of its
     SAME(rest.status, 206);
     SAME(said(server.heard.back(), "Range"), std::string{"bytes=10-"});
     SAME(said(server.heard.back(), "If-Range"), std::string{"\"v1\""});
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"0123456789abcdefghij"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"0123456789abcdefghij"});
     SAME(progress.done(), std::uint64_t{20});
     SAME(progress.total(), std::uint64_t{20});
     OUGHT(!there(loop, part) && !there(loop, tag));
@@ -853,7 +853,7 @@ TRIAL("Download: cut short, it resumes where it stopped, by the validator of its
     mode = "changed";
     (void)tal::wait(loop, http.fetch(asking(server.url()), file));
 
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"changed"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"changed"});
     OUGHT(!there(loop, part) && !there(loop, tag));
 
     // The server cannot give the rest: it is asked for the whole.
@@ -865,7 +865,7 @@ TRIAL("Download: cut short, it resumes where it stopped, by the validator of its
     const std::size_t before = server.heard.size();
 
     (void)tal::wait(loop, http.fetch(asking(server.url()), file));
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"fresh"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"fresh"});
     OUGHT(server.heard.size() >= before + 1);
     OUGHT(!there(loop, part) && !there(loop, tag));
 
@@ -881,7 +881,7 @@ TRIAL("Download: cut short, it resumes where it stopped, by the validator of its
     SAME(kind_of(loop, http.fetch(asking(server.url()), file)), named(tal::Kind::malformed));
     UNTIL(loop, !there(loop, part));
     OUGHT(!there(loop, tag));
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"fresh"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"fresh"});
 }
 
 TRIAL("Download: one cancelled halfway takes its file beside away and leaves the file as it was") {
@@ -906,5 +906,5 @@ TRIAL("Download: one cancelled halfway takes its file beside away and leaves the
     }
 
     UNTIL(loop, !there(loop, part));
-    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file))), std::string{"old"});
+    SAME(tal::text::of(tal::wait(loop, tal::fs::read(file)).value()), std::string{"old"});
 }

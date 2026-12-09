@@ -29,11 +29,14 @@ constexpr std::chrono::milliseconds checked_within = 1500ms;
 // Whether every one of the paths is there, as the files of the defaults see it.
 Task<bool> present(std::vector<Path> paths) {
     for (const Path& one : paths) {
+        std::optional<fs::Entry> found;
+
         try {
-            (void)co_await fs::look(one);
+            found = co_await fs::look(one);
         } catch (const Trouble&) {
-            co_return false;
         }
+
+        if (!found) co_return false;
     }
 
     co_return true;

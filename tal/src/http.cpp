@@ -1112,8 +1112,10 @@ Task<std::pair<std::uint64_t, std::string>> earlier(const Aside& aside) {
     std::pair<std::uint64_t, std::string> made{0, {}};
 
     try {
-        made.second = text::of(co_await fs::read(aside.tag));
-        made.first = (co_await fs::look(aside.where)).size;
+        const std::optional<Bytes> tag = co_await fs::read(aside.tag);
+        const std::optional<fs::Entry> part = co_await fs::look(aside.where);
+
+        if (tag && part) made = {part->size, text::of(*tag)};
     } catch (const Trouble&) {
         made = {0, {}};
     }

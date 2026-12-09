@@ -361,13 +361,13 @@ Task<std::vector<Entry>> walk(const Path& folder) {
     return through([folder](Files& files) { return files.walk(folder); });
 }
 
-// Looks at one entry through the default adapter.
-Task<Entry> look(const Path& one) {
+// Looks at one entry through the default adapter; none where there is none.
+Task<std::optional<Entry>> look(const Path& one) {
     return through([one](Files& files) { return files.look(one); });
 }
 
-// Reads a file through the default adapter.
-Task<Bytes> read(const Path& file, Range part) {
+// Reads a file through the default adapter; none where there is no such file.
+Task<std::optional<Bytes>> read(const Path& file, Range part) {
     return through([file, part](Files& files) { return files.read(file, part); });
 }
 

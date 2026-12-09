@@ -134,11 +134,17 @@ Task<Pixels> previewed(Path where, Size most, Port<fs::Files> files) {
 
     if (decoding == nullptr || !decoding->takes(head)) throw Trouble{Kind::unsupported, "Not an image tal knows."};
 
-    const fs::Entry entry = co_await files->look(where);
+    const std::optional<fs::Entry> entry = co_await files->look(where);
 
-    if (entry.size > most_file) throw Trouble{Kind::full, "The image is over the ceiling."};
+    if (!entry) throw Trouble{Kind::missing, "There is no " + where.text() + ".", where.text()};
 
-    Bytes all = co_await files->read(where);
+    if (entry->size > most_file) throw Trouble{Kind::full, "The image is over the ceiling."};
+
+    std::optional<Bytes> got = co_await files->read(where);
+
+    if (!got) throw Trouble{Kind::missing, "There is no " + where.text() + ".", where.text()};
+
+    Bytes all = std::move(*got);
     const std::optional<Size> size = decoding->sized(all);
     const Size wanted = size ? fitted(*size, box) : Size{};
     const Pixels made = co_await decoded(std::move(all), wanted, Optional<Decoding>{decoding}, 1);

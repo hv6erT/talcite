@@ -37,12 +37,12 @@ using tal::Path;
 class Slow : public tal::fs::Memory {
 public:
     bool stuck = false;
-    tal::Pending<tal::fs::Entry> never;
+    tal::Pending<std::optional<tal::fs::Entry>> never;
 
     using tal::fs::Memory::Memory;
 
     // The entry, or never while stuck.
-    tal::Task<tal::fs::Entry> look(const Path& one) override {
+    tal::Task<std::optional<tal::fs::Entry>> look(const Path& one) override {
         if (stuck) co_return co_await never.task();
 
         co_return co_await tal::fs::Memory::look(one);

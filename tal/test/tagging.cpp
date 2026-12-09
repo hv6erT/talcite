@@ -4326,7 +4326,7 @@ namespace {
     tal::wait(loop, tal::fs::write(file, raw));
     tal::wait(loop, meta::written(file, edit, std::move(changes)));
 
-    return tal::wait(loop, tal::fs::read(file));
+    return tal::wait(loop, tal::fs::read(file)).value();
 }
 
 // The number of `count` bytes of `text` at `at`, the highest (`big_end`) or the lowest first.

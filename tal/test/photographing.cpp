@@ -929,7 +929,7 @@ public:
     // Opens as memory does; opening a file only to create it first adds a byte to the photo.
     tal::Task<tal::fs::File> open(const tal::Path& file, tal::fs::Mode how) override {
         if (how == tal::fs::Mode::exclusive) {
-            Bytes grown = co_await read(tal::Path{"/photos/photo"});
+            Bytes grown = (co_await read(tal::Path{"/photos/photo"})).value();
 
             grown.push_back(std::byte{0});
             co_await write(tal::Path{"/photos/photo"}, std::move(grown));
@@ -1018,7 +1018,7 @@ struct Wrote {
         made.said = std::string{tal::spoken(why.kind())} + ": " + why.what();
     }
 
-    made.file = tal::wait(loop, tal::fs::read(file));
+    made.file = tal::wait(loop, tal::fs::read(file)).value();
     made.names = tal::wait(loop, tal::fs::list(folder)).size();
 
     return made;
@@ -2622,9 +2622,9 @@ TRIAL("Photo writing: a link is followed to the file it leads to") {
     tal::wait(loop, files->link(folder / "photo.jpg", folder / "real.jpg"));
     tal::wait(loop, meta::written(folder / "photo.jpg", edit));
 
-    SAME(tal::wait(loop, files->look(folder / "photo.jpg")).type, tal::fs::Type::link);
+    SAME(tal::wait(loop, files->look(folder / "photo.jpg")).value().type, tal::fs::Type::link);
     SAME(tal::wait(loop, tal::fs::list(folder)).size(), std::size_t{2});
-    OUGHT(values_of(described(tal::wait(loop, tal::fs::read(folder / "real.jpg"))), "Xmp.dc.description") == std::vector<meta::Value>{std::string{"Opis"}});
+    OUGHT(values_of(described(tal::wait(loop, tal::fs::read(folder / "real.jpg")).value()), "Xmp.dc.description") == std::vector<meta::Value>{std::string{"Opis"}});
 
     std::string said;
 
