@@ -725,8 +725,10 @@ Size Gauge::measure(Limits room) const { return Size{std::max(room.least.wide, (
 // glyphs: done cells in the look of the part "done", the cell under way an eighth at a time
 // (`gauge.eighth.1` to `.7`, in the ink of "done" on the gauge's paper; a sheet without them
 // leaves it as the rest), the rest in the gauge's look, so that the bar moves every percent from
-// thirteen cells on. A busy gauge shows a block running to and fro instead, and no number. The
-// fraction is cut to [0, 1]; the inverted test also takes NaN, which is neither, as zero.
+// thirteen cells on. The brackets (`gauge.left`, `gauge.right`) take the cells their glyphs take,
+// none when a sheet leaves them empty, and the bar the rest. A busy gauge shows a block running to
+// and fro instead, and no number. The fraction is cut to [0, 1]; the inverted test also takes NaN,
+// which is neither, as zero.
 void Gauge::paint(Canvas& onto) const {
     const Look plain = look();
     const Look filled = look("done");
@@ -748,10 +750,14 @@ void Gauge::paint(Canvas& onto) const {
     }
 
     const int bar = onto.size().wide - x;
+    const std::string_view left = glyph("gauge.left");
+    const std::string_view right = glyph("gauge.right");
+    const int before = text::width(left, rendering());
+    const int after = text::width(right, rendering());
 
-    if (bar < 2) return;
+    if (bar < before + after) return;
 
-    const int inner = bar - 2;
+    const int inner = bar - before - after;
     const std::string_view done_glyph = glyph("gauge.done");
     const std::string_view rest_glyph = glyph("gauge.rest");
     const int eighths = static_cast<int>(std::floor(part * inner * 8 + nudge));
@@ -770,7 +776,7 @@ void Gauge::paint(Canvas& onto) const {
         upto = at + block;
     }
 
-    (void)onto.put({x, 0}, glyph("gauge.left"), plain);
+    (void)onto.put({x, 0}, left, plain);
 
     for (int cell = 0; cell < inner; ++cell) {
         const bool lit = cell >= from && cell < upto;
@@ -780,15 +786,15 @@ void Gauge::paint(Canvas& onto) const {
             Look partly = plain;
 
             partly.ink = filled.ink;
-            (void)onto.put({x + 1 + cell, 0}, eighth, partly);
+            (void)onto.put({x + before + cell, 0}, eighth, partly);
 
             continue;
         }
 
-        (void)onto.put({x + 1 + cell, 0}, lit ? done_glyph : rest_glyph, lit ? filled : plain);
+        (void)onto.put({x + before + cell, 0}, lit ? done_glyph : rest_glyph, lit ? filled : plain);
     }
 
-    (void)onto.put({x + 1 + inner, 0}, glyph("gauge.right"), plain);
+    (void)onto.put({x + before + inner, 0}, right, plain);
 }
 
 // Keeps the busy block running on the document's clock while the gauge is busy and in a document,

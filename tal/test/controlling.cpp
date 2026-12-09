@@ -617,6 +617,37 @@ TRIAL("Gauge: the percentage and the bar, the fraction cut to its range") {
     OUGHT(gauge.measured(Limits{{0, 0}, {20, 1}}) == (Size{10, 1}));
 }
 
+// A sheet that leaves the brackets empty gives their cells to the bar: it starts in the first cell
+// and ends in the last, half of it lit at a half.
+TRIAL("Gauge: empty brackets take no cells") {
+    Stage stage{Size{20, 1}};
+
+    stage.document.sheet(StyleSheet::parsed(R"({"rules": [], "glyphs": {"gauge.left": "", "gauge.right": ""}})"));
+
+    Gauge& gauge = stage.document.children().add<Gauge>();
+
+    gauge.percent = false;
+    gauge.done = 0.5;
+    stage.shown();
+
+    SAME(stage.scene.at({0, 0}).cluster, std::string{"\xe2\x96\x88"});
+    SAME(stage.scene.at({9, 0}).cluster, std::string{"\xe2\x96\x88"});
+    SAME(stage.scene.at({10, 0}).cluster, std::string{"\xe2\x96\x91"});
+    SAME(stage.scene.at({19, 0}).cluster, std::string{"\xe2\x96\x91"});
+
+    gauge.done = 1.0;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.at({19, 0}).cluster, std::string{"\xe2\x96\x88"});
+
+    gauge.percent = true;
+    gauge.done = 0.0;
+    stage.scene.wait(0ms);
+
+    SAME(stage.scene.row(0).substr(0, 8), std::string{"  0% \xe2\x96\x91"});
+    SAME(stage.scene.at({19, 0}).cluster, std::string{"\xe2\x96\x91"});
+}
+
 // On thirteen cells every percent moves the bar: a cell is eighths, a hundred and four of them.
 TRIAL("Gauge: every percent moves the bar from thirteen cells on") {
     Stage stage{Size{15, 1}};
