@@ -91,9 +91,10 @@ Each part is a CMake target of its own; a program links the ones it uses.
 
 ## Platforms
 
-tal is written against C++20 and builds with GCC, Clang and MSVC. Where a platform or an older
-standard library lacks something, the code takes another way at compile time or at run time, so
-the interface stays the same everywhere.
+tal is written against C++20 and builds with GCC 14 or newer, Clang and MSVC (GCC 13 miscompiles
+its coroutines at -O2, so the build refuses it). Where a platform or an older standard library
+lacks something, the code takes another way at compile time or at run time, so the interface stays
+the same everywhere.
 
 - Windows 10 and 11, and also Windows 7 and 8.1: the console without VT sequences is translated,
   and what the system lacks is detected while the program runs.
@@ -102,7 +103,7 @@ the interface stays the same everywhere.
 
 ## Building
 
-Requirements: CMake 3.21 or newer and a C++20 compiler.
+Requirements: CMake 3.21 or newer and a C++20 compiler (GCC 14 or newer, Clang or MSVC).
 
 ```sh
 cmake -S . -B build -DTALCITE_TESTS=ON

@@ -16,6 +16,15 @@ endif()
 
 project(talcite CXX)
 
+# GCC before 14 miscompiles tal's coroutines at -O2 and above: a value co_awaited in a loop into a
+# variable of the loop's body, from a task that ends within await_suspend (as tal's tasks do),
+# comes out corrupted and is then freed twice. It struck the reading of zip archives; the pattern
+# stands in hundreds of places, so no single one is patched: GCC 14 is required. The same holds for
+# MinGW-w64, which is GCC.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+  message(FATAL_ERROR "tal needs GCC 14 or newer; GCC ${CMAKE_CXX_COMPILER_VERSION} miscompiles its coroutines at -O2. Use GCC 14 or newer (for instance CXX=g++-14 in a fresh build folder), Clang or MSVC.")
+endif()
+
 # A single-configuration generator (Make, Ninja) without a build type builds with neither
 # optimization nor symbols, which suits neither a release nor a test run. The default is Release,
 # but only when the project is built on its own; as a subdirectory it takes the type from the
