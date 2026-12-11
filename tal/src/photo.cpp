@@ -430,6 +430,35 @@ Photo photo_of(const Shot& shot) {
     return made;
 }
 
+// Whether `head`, the first bytes of a file, begin a sidecar of XMP: the packet's processing
+// instruction, its x:xmpmeta element, or an XML declaration with x:xmpmeta after it.
+bool xmp_marked(std::string_view head) {
+    if (head.starts_with("\xEF\xBB\xBF")) head.remove_prefix(3);
+
+    if (head.starts_with("<?xpacket") || head.starts_with("<x:xmpmeta")) return true;
+
+    return head.starts_with("<?xml") && head.find("<x:xmpmeta") != std::string_view::npos;
+}
+
+// A sidecar of XMP, the file beside a photo that holds its metadata: its packet whole (at most
+// `most_packet`; a larger one damages it), read as a photo's XMP.
+Task<void> sidecar(Reader& from, std::uint64_t size, Gathered& out) {
+    Shot shot;
+
+    out.into.type = "application/rdf+xml";
+
+    if (size > most_packet) {
+        out.damaged();
+
+        co_return;
+    }
+
+    const Bytes packet = co_await from.read(0, static_cast<std::size_t>(size));
+
+    xmp(text_of(packet), out, shot);
+    out.into.photo = photo_of(shot);
+}
+
 // A JPEG file: its segments up to the scan.
 Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out) {
     Walk walk{from, size, 0, size};
@@ -1609,9 +1638,34 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
 
 }
 
+// The plan of writing the changes into the sidecar of XMP `from` (`size` bytes; an empty one gets a
+// new packet): the whole file anew, its packet rewritten with the XMP of the edit (the time also as
+// exif:DateTimeOriginal, which readers of sidecars look for first) and the changes. Throws
+// `Trouble`: unsupported for a change of another scheme, and those of `xmp_rewritten`.
+Task<std::vector<Piece>> sidecar_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
+    if (size > most_packet) throw Trouble{Kind::unsupported, "The sidecar is larger than a packet of XMP we write."};
+
+    for (const Change& one : changes)
+        if (one.scheme != Scheme::xmp) throw Trouble{Kind::unsupported, "A sidecar holds only XMP."};
+
+    const Bytes old = co_await from.read(0, static_cast<std::size_t>(size));
+    std::vector<Change> all;
+
+    for (Change& one : sorted(edit, changes, Present{false, true, false}).xmp) all.push_back(std::move(one));
+
+    if (edit.taken) all.insert(all.begin(), Change{Scheme::xmp, "Xmp.exif.DateTimeOriginal", {Value{*edit.taken}}});
+
+    std::string text{text_of(old)};
+
+    if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
+
+    co_return std::vector<Piece>{written_piece(bytes_of(xmp_rewritten(text, all, {}, 0)))};
+}
+
 // The plan of writing the changes into the file: the pieces of the new file in order, each copied
 // from the file or written anew. The tags of sound go their own way (`sound_planned`: MP3, FLAC,
-// Ogg, MP4) when the edit changes any; JPEG, PNG and WebP are written; any other file is not.
+// Ogg, MP4) when the edit changes any; JPEG, PNG and WebP are written, and so is a sidecar of XMP
+// (`sidecar_plan`); any other file is not.
 // Throws `Trouble`: unsupported for a format, a field or a size we do not write, malformed for a
 // value not of its form or a file whose structure cannot be rewritten safely.
 Task<std::vector<Piece>> planned(Reader& from, const Edit& edit, const std::vector<Change>& changes) {
@@ -1626,6 +1680,8 @@ Task<std::vector<Piece>> planned(Reader& from, const Edit& edit, const std::vect
     if (marked(head, std::string_view{"\x89PNG\r\n\x1A\n", 8})) co_return co_await png_plan(from, size, edit, changes);
 
     if (marked(head, "RIFF") && head.size() >= 12 && text_of(std::span<const std::byte>{head}.subspan(8, 4)) == "WEBP") co_return co_await webp_plan(from, size, edit, changes);
+
+    if (xmp_marked(text_of(co_await from.read(0, 1024)))) co_return co_await sidecar_plan(from, size, edit, changes);
 
     throw Trouble{Kind::unsupported, "The metadata of this format is not written."};
 }

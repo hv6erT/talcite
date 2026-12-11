@@ -194,6 +194,7 @@ struct Container {
     std::string application;
     std::string library;
     std::optional<std::chrono::system_clock::time_point> made;
+    std::optional<int> offset;
     std::vector<std::string> brands;
 
     friend bool operator==(const Container&, const Container&) = default;

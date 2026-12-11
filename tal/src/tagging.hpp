@@ -313,6 +313,10 @@ void resources(std::span<const std::byte> data, Gathered& out, Shot& shot);
 
 [[nodiscard]] Task<void> heif(Reader& from, std::uint64_t size, bool avif, Gathered& out);
 
+[[nodiscard]] bool xmp_marked(std::string_view head);
+
+[[nodiscard]] Task<void> sidecar(Reader& from, std::uint64_t size, Gathered& out);
+
 struct ExifChange {
     std::string_view group;
     std::uint16_t tag = 0;
@@ -345,6 +349,8 @@ struct Piece {
 [[nodiscard]] Bytes resources_rewritten(std::span<const std::byte> given, const Bytes& iim);
 
 [[nodiscard]] Task<std::vector<Piece>> planned(Reader& from, const Edit& edit, const std::vector<Change>& changes);
+
+[[nodiscard]] Task<std::vector<Piece>> sidecar_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes);
 
 [[nodiscard]] Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_t size, const Bytes& head, const Edit& edit, const std::vector<Change>& changes);
 

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "tal/executor.hpp"
+#include "tal/text.hpp"
 #include "tal/trouble.hpp"
 
 #include "checking.hpp"
@@ -170,8 +171,8 @@ Task<Bytes> Held::read(std::uint64_t at, std::size_t much) {
 }
 
 // Reads the whole file into `out`: ID3v2 and a leading APE tag first, then the container recognized
-// by its magic bytes, which decides whether the trailing tags are read and where the stream ends.
-// Describing a file and handing out a picture both go through here. The size of the file sets the
+// by its magic bytes, which decides whether the trailing tags are read and where the stream ends;
+// a sidecar of XMP by its packet. Describing a file and handing out a picture both go through here. The size of the file sets the
 // budget of unpacking (`unpackable`).
 Task<void> tagging::gathered(Reader& from, Gathered& out) {
     Walk walk = co_await Walk::over(from);
@@ -255,6 +256,16 @@ Task<void> tagging::gathered(Reader& from, Gathered& out) {
         co_await avi(from, size, out);
 
         co_return;
+    }
+
+    if (!tagged) {
+        const Bytes start = co_await from.read(audio, 1024);
+
+        if (xmp_marked(std::string_view{reinterpret_cast<const char*>(start.data()), start.size()})) {
+            co_await sidecar(from, size, out);
+
+            co_return;
+        }
     }
 
     if (!tagged && head.size() > 4 && (head[0] == std::byte{0x47} || head[4] == std::byte{0x47})) {
@@ -446,11 +457,11 @@ Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files) {
     co_return made;
 }
 
-// Writes the edit and the changes into the file `where` (JPEG, PNG or WebP), through `files`: a
-// link is followed to the file it leads to, which is written; the new file is written beside that
-// one under a hidden name, the pieces the plan keeps copied from the file, the rest written anew;
-// then, when the file has kept its size and its time of change, the new one takes its rights and
-// its place. What goes wrong on the way removes the new file and leaves the old one as it was.
+// Writes the edit and the changes into the file `where` (JPEG, PNG, WebP or a sidecar of XMP, an
+// empty .xmp getting a new packet), through `files`: a link is followed to the file it leads to,
+// which is written; the new file is written beside that one under a hidden name, the pieces the
+// plan keeps copied from the file, the rest written anew; then, when the file has kept its size
+// and its time of change, the new one takes its rights and its place. What goes wrong on the way removes the new file and leaves the old one as it was.
 // Throws `Trouble`: the plan's (unsupported, malformed), unsupported for what is not a file, busy
 // when the file changed meanwhile, and the files' own.
 Task<void> written(Path where, Edit edit, std::vector<Change> changes, Port<fs::Files> files) {
@@ -464,7 +475,8 @@ Task<void> written(Path where, Edit edit, std::vector<Change> changes, Port<fs::
 
     fs::File source = co_await files->open(where);
     Borrowed from{source};
-    const std::vector<tagging::Piece> plan = co_await tagging::planned(from, edit, changes);
+    const bool sidecar = before->size == 0 && text::lowered(where.extension()) == "xmp";
+    const std::vector<tagging::Piece> plan = sidecar ? co_await tagging::sidecar_plan(from, 0, edit, changes) : co_await tagging::planned(from, edit, changes);
     std::optional<Path> temporary;
     fs::File out;
 

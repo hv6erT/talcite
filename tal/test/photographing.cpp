@@ -2707,3 +2707,55 @@ TRIAL("Photo writing: a PNG with too large an eXIf is refused, a large frame of 
     SAME(large.said, std::string{});
     SAME(chunks_of(large.file), (std::vector<std::string>{"VP8X", "VP8L", "EXIF", "XMP "}));
 }
+
+// A sidecar of XMP, the file beside a photo that holds its metadata: read as a photo's XMP, the
+// time from photoshop:DateCreated (or exif:DateTimeOriginal); its packet rewritten by an edit, the
+// time also as exif:DateTimeOriginal; an empty .xmp gets a new packet. XML that is no XMP (an
+// NFO) is not taken for one, and a sidecar holds no change of another scheme.
+TRIAL("Photo writing: a sidecar of XMP read, written and made") {
+    const std::string body = "<rdf:Description rdf:about=\"\" xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\" photoshop:DateCreated=\"2019-01-01T00:03:12\"/>";
+    const std::string old = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" + body +
+                            "</rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>";
+    const meta::Description read = described(bytes_of(old));
+
+    SAME(read.type, std::string{"application/rdf+xml"});
+    OUGHT(read.photo && read.photo->taken == "2019-01-01T00:03:12");
+    OUGHT(!described(bytes_of("<?xml version=\"1.0\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"></x:xmpmeta>")).damaged);
+    OUGHT(!described(bytes_of("<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>Heat</title></movie>")).photo);
+
+    meta::Edit edit;
+
+    edit.taken = "2024-07-14T08:15:00+02:00";
+
+    const Wrote rewritten = writing(bytes_of(old), edit);
+
+    SAME(rewritten.said, std::string{});
+
+    const meta::Description after = described(rewritten.file);
+
+    OUGHT(after.photo && after.photo->taken == "2024-07-14T08:15:00+02:00");
+    OUGHT(values_of(after, "Xmp.exif.DateTimeOriginal") == std::vector<meta::Value>{std::string{"2024-07-14T08:15:00+02:00"}});
+
+    const auto files = std::make_shared<tal::fs::Memory>();
+    const Remembering memory{files};
+    tal::Loop loop;
+    const tal::Path folder{"/photos"};
+
+    tal::wait(loop, tal::fs::make(folder));
+    tal::wait(loop, tal::fs::write(folder / "IMG_1.heic.xmp", Bytes{}));
+    tal::wait(loop, meta::written(folder / "IMG_1.heic.xmp", edit));
+
+    const meta::Description made = described(tal::wait(loop, tal::fs::read(folder / "IMG_1.heic.xmp")).value());
+
+    OUGHT(made.photo && made.photo->taken == "2024-07-14T08:15:00+02:00");
+
+    std::string said;
+
+    try {
+        tal::wait(loop, meta::written(folder / "IMG_1.heic.xmp", {}, {{Scheme::exif, "Exif.Photo.DateTimeOriginal", {std::string{"2024:07:14 08:15:00"}}}}));
+    } catch (const tal::Trouble& why) {
+        said = why.what();
+    }
+
+    SAME(said, std::string{"A sidecar holds only XMP."});
+}

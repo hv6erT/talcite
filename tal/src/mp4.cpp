@@ -69,6 +69,9 @@ constexpr std::uint64_t sizes_at_once = 16384;
 constexpr std::size_t most_marks = 256;
 constexpr std::size_t most_named = 8;
 
+// The keys of QuickTime's metadata (a keys atom) read, at most.
+constexpr std::uint32_t most_keys = 256;
+
 // The bytes of a chapter's text read: its length and up to 256 bytes of UTF-8.
 constexpr std::size_t most_title = 2 + 256;
 
@@ -122,6 +125,37 @@ Task<std::optional<Box>> boxed(Walk& parent, Gathered& out) {
 }
 
 namespace {
+
+// The offset from UTC, in minutes east of it, at the end of the time `text` QuickTime writes in
+// com.apple.quicktime.creationdate ("2024-07-14T19:00:00+0200", "…+02:00", "…Z"); none for a
+// time without one, or of another form.
+[[nodiscard]] std::optional<int> offset_written(std::string_view text) {
+    if (text.size() < 19) return std::nullopt;
+
+    std::size_t at = 19;
+
+    if (at < text.size() && text[at] == '.') at = std::min(text.find_first_not_of("0123456789", at + 1), text.size());
+
+    const std::string_view zone = text.substr(at);
+
+    if (zone == "Z") return 0;
+
+    const bool colon = zone.size() == 6 && zone[3] == ':';
+
+    if ((zone.size() != 5 && !colon) || (zone[0] != '+' && zone[0] != '-')) return std::nullopt;
+
+    const std::string_view hours = zone.substr(1, 2);
+    const std::string_view minutes = zone.substr(colon ? 4 : 3, 2);
+    const auto digits = [](std::string_view part) { return part.size() == 2 && part[0] >= '0' && part[0] <= '9' && part[1] >= '0' && part[1] <= '9'; };
+
+    if (!digits(hours) || !digits(minutes)) return std::nullopt;
+
+    const int made = ((hours[0] - '0') * 10 + (hours[1] - '0')) * 60 + (minutes[0] - '0') * 10 + (minutes[1] - '0');
+
+    if (made > 14 * 60) return std::nullopt;
+
+    return zone[0] == '-' ? -made : made;
+}
 
 // A brand of ftyp without the spaces that pad it to four characters ("qt  ": "qt").
 [[nodiscard]] std::string trimmed_brand(const std::string& brand) { return brand.substr(0, brand.find_last_not_of(' ') + 1); }
@@ -877,9 +911,19 @@ void timings_read(Walk& body, Track& track) {
 
 // One ilst field: "data" atoms (and for "----", "mean" and "name" before them). The first 16 bytes
 // of a picture, which tell its type when the atom does not, are read from the file as they are,
-// even past the atom.
-[[nodiscard]] Task<void> item(Box& box, Gathered& out) {
+// even past the atom. Under QuickTime's keys (`keys`, of a meta whose handler is mdta) the field's
+// type is the number of its key, counted from 1, and the key is its name
+// ("com.apple.quicktime.creationdate"); a field of no key is passed by.
+[[nodiscard]] Task<void> item(Box& box, Gathered& out, const std::vector<std::string>& keys) {
     std::string key = latin1(std::span{reinterpret_cast<const std::byte*>(box.type.data()), box.type.size()});
+
+    if (!keys.empty() && box.type.size() == 4) {
+        const std::uint32_t index = be32_of(std::span{reinterpret_cast<const std::byte*>(box.type.data()), box.type.size()}, 0);
+
+        if (index < 1 || index > keys.size()) co_return;
+
+        key = keys[index - 1];
+    }
     std::string mean;
     std::string name;
 
@@ -956,24 +1000,55 @@ void timings_read(Walk& body, Track& track) {
     }
 }
 
-// The fields of an ilst atom, one child atom per field, until the search is done.
-[[nodiscard]] Task<void> listed(Walk& body, Gathered& out) {
+// The fields of an ilst atom, one child atom per field, until the search is done; under QuickTime's
+// keys (`keys`) named by them.
+[[nodiscard]] Task<void> listed(Walk& body, Gathered& out, const std::vector<std::string>& keys) {
     while (true) {
         std::optional<Box> box = co_await boxed(body, out);
 
         if (!box) break;
 
-        co_await item(*box, out);
+        co_await item(*box, out, keys);
 
         if (out.done()) co_return;
     }
 }
 
+// The names of QuickTime's keys (a keys atom): after the version and flags, their count, then each
+// as its size (with the eight bytes of its head), its namespace and its name; at most `most_keys`,
+// and none past a key that does not fit.
+[[nodiscard]] Task<std::vector<std::string>> keys_read(Walk& body) {
+    std::vector<std::string> made;
+
+    co_await body.need(8);
+    body.skip(4);
+
+    const std::uint32_t count = body.be32();
+
+    for (std::uint32_t at = 0; at < count && at < most_keys; ++at) {
+        co_await body.need(8);
+
+        if (body.left() < 8) break;
+
+        const std::uint32_t size = body.be32();
+
+        body.skip(4);
+
+        if (size < 8 || size - 8 > body.left() || size - 8 > most_text) break;
+
+        co_await body.need(size - 8);
+        made.push_back(utf8(body.bytes(size - 8)));
+    }
+
+    co_return made;
+}
+
 // meta is a full atom in MP4 (version and flags before the children) and a plain one in QuickTime.
 // A peek into the file tells them apart: when an hdlr atom follows right after the header, there
-// are no four version bytes.
+// are no four version bytes. QuickTime's keys (keys) name the fields of the ilst after them.
 [[nodiscard]] Task<void> meta_read(Walk& body, Gathered& out) {
     const Bytes head = co_await body.reader().read(body.at(), 8);
+    std::vector<std::string> keys;
 
     if (!(head.size() == 8 && std::memcmp(head.data() + 4, "hdlr", 4) == 0)) body.skip(4);
 
@@ -982,7 +1057,9 @@ void timings_read(Walk& body, Track& track) {
 
         if (!box) break;
 
-        if (box->type == "ilst") co_await listed(box->body, out);
+        if (box->type == "keys") keys = co_await keys_read(box->body);
+
+        if (box->type == "ilst") co_await listed(box->body, out, keys);
 
         if (out.done()) co_return;
     }
@@ -1212,9 +1289,14 @@ Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out) {
 
     for (const std::string& one : brands) container.brands.push_back(trimmed_brand(one));
 
-    for (const Field& one : out.into.fields)
-        if (one.scheme == Scheme::itunes && one.key == "©too")
-            if (const std::string* said = std::get_if<std::string>(&one.value)) container.application = *said;
+    for (const Field& one : out.into.fields) {
+        const std::string* said = std::get_if<std::string>(&one.value);
+
+        if (one.scheme != Scheme::itunes || said == nullptr) continue;
+
+        if (one.key == "©too") container.application = *said;
+        else if (one.key == "com.apple.quicktime.creationdate") container.offset = offset_written(*said);
+    }
 
     out.into.container = std::move(container);
 

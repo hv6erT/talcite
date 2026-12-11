@@ -3055,6 +3055,36 @@ TRIAL("Meta: MP4 container — the brand, the date of mvhd and the application o
     OUGHT(plain.container == (meta::Container{.format = "MPEG-4", .version = "mp42", .brands = {"mp42", "mp42"}}));
 }
 
+// QuickTime's keys (keys under a meta whose handler is mdta): the fields of its ilst are named by
+// the keys their numbers point to, and the time of com.apple.quicktime.creationdate gives the
+// container its offset from UTC ("+0200", "-05:30", "Z"); a time without one gives none; a field
+// whose number is past the keys is passed by.
+TRIAL("Meta: QuickTime keys — the fields they name and the offset of the creation date") {
+    const auto key = [](std::string_view name) { return be_hex(8 + name.size(), 4) + text_hex("mdta") + text_hex(name); };
+    const auto with = [&key](std::string_view date) {
+        const std::string keys = box_of("keys", "00000000" + be_hex(2, 4) + key("com.apple.quicktime.make") + key("com.apple.quicktime.creationdate"));
+        const std::string items = box_of(std::string{"\0\0\0\1", 4}, box_of("data", "0000000100000000" + text_hex("Apple"))) +
+                                  box_of(std::string{"\0\0\0\2", 4}, box_of("data", "0000000100000000" + text_hex(date))) +
+                                  box_of(std::string{"\0\0\0\7", 4}, box_of("data", "0000000100000000" + text_hex("nikt")));
+        const std::string meta = box_of("meta", box_of("hdlr", "00000000" + text_hex("mhlr") + text_hex("mdta") + std::string(24, '0')) + keys + box_of("ilst", items));
+
+        return described(mp4_of("qt  ", box_of("mvhd", "00000000de043e6300000000000003e800001388" + std::string(160, '0')) + meta));
+    };
+
+    const meta::Description got = with("2024-07-14T19:00:00+0200");
+
+    OUGHT(got.container && got.container->offset == std::optional<int>{120});
+    OUGHT(std::find(got.fields.begin(), got.fields.end(), text(Scheme::itunes, "com.apple.quicktime.make", "Apple")) != got.fields.end());
+    OUGHT(std::find(got.fields.begin(), got.fields.end(), text(Scheme::itunes, "com.apple.quicktime.creationdate", "2024-07-14T19:00:00+0200")) != got.fields.end());
+    OUGHT(std::none_of(got.fields.begin(), got.fields.end(), [](const meta::Field& one) { return one.value == meta::Value{std::string{"nikt"}}; }));
+    OUGHT(!got.damaged);
+    OUGHT(with("2024-07-14T19:00:00.123-05:30").container->offset == std::optional<int>{-330});
+    OUGHT(with("2024-07-14T17:00:00Z").container->offset == std::optional<int>{0});
+    OUGHT(!with("2024-07-14T19:00:00").container->offset);
+    OUGHT(!with("2024-07-14T19:00:00+2").container->offset);
+    OUGHT(!with("2024-07-14T19:00:00+2500").container->offset);
+}
+
 // The tracks of an MP4 file: the number and whether it is on by default from tkhd (of version 0 or
 // 1), the frame rate of a picture from stts (one run: the time scale over its duration, constant;
 // more: the samples over the duration, varying), and the count and the bytes of the samples from
