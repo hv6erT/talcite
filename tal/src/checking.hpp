@@ -114,6 +114,8 @@ void harmed(Check& check, std::uint64_t at, std::uint64_t samples, std::uint32_t
 
 [[nodiscard]] Task<Check> ogg_checked(Source& source);
 
+[[nodiscard]] Task<Spectra> flac_spectra(Source& source, Listening how);
+
 [[nodiscard]] Task<Check> mpeg_checked(Source& source);
 
 }

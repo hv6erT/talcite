@@ -1,6 +1,9 @@
 #include "checking.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
+#include <complex>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -14,6 +17,8 @@
 #include <vector>
 
 #include "tal/checksums.hpp"
+#include "tal/fourier.hpp"
+#include "tal/trouble.hpp"
 
 // Checking a sound file whole, in one reading: what is read for it, the checksums, and FLAC (also
 // in Ogg) and Ogg pages; MPEG audio is in `mpeg.cpp`, next to its frame headers. The file is read a
@@ -297,12 +302,14 @@ std::uint32_t crc32_ogg(std::span<const std::byte> bytes, std::uint32_t crc) {
     return crc;
 }
 
-// A FLAC file from "fLaC": the metadata blocks up to the last one, then the frames to the end.
-Task<Check> flac_checked(Source& source) {
-    Check check;
+namespace {
+
+// The metadata blocks of a FLAC file from "fLaC" up to the last one, the source left at the first
+// frame: what STREAMINFO says, or none without it (or without "fLaC").
+Task<std::optional<Info>> flac_opened(Source& source) {
     std::span<const std::byte> bytes = co_await source.ahead(4);
 
-    if (bytes.size() < 4 || std::memcmp(bytes.data(), "fLaC", 4) != 0) co_return check;
+    if (bytes.size() < 4 || std::memcmp(bytes.data(), "fLaC", 4) != 0) co_return std::nullopt;
 
     source.skip(4);
 
@@ -331,6 +338,29 @@ Task<Check> flac_checked(Source& source) {
             source.skip(4 + size);
         }
     }
+
+    co_return info;
+}
+
+// Where in `bytes` the next frame header of `frames` begins: two bytes of sync and a header whose
+// CRC-8 agrees; none when there is none.
+std::optional<std::size_t> header_in(std::span<const std::byte> bytes, const FlacFrames& frames) {
+    for (std::size_t at = 0; at + 1 < bytes.size(); ++at)
+        if (std::to_integer<unsigned>(bytes[at]) == 0xFFu && (std::to_integer<unsigned>(bytes[at + 1]) & 0xFEu) == 0xF8u && frames.heads(bytes.subspan(at))) return at;
+
+    return std::nullopt;
+}
+
+}
+
+// A FLAC file from "fLaC": the metadata blocks up to the last one, then the frames to the end.
+Task<Check> flac_checked(Source& source) {
+    Check check;
+    std::span<const std::byte> bytes = co_await source.ahead(4);
+
+    if (bytes.size() < 4 || std::memcmp(bytes.data(), "fLaC", 4) != 0) co_return check;
+
+    const std::optional<Info> info = co_await flac_opened(source);
 
     if (!info) {
         harmed(check, source.at(), 0, 0);
@@ -391,6 +421,132 @@ Task<Check> flac_checked(Source& source) {
     decoding.judged(check);
 
     co_return check;
+}
+
+// What a FLAC file sounds like in the windows `how` asks for (`tal::meta::spectra`): for each
+// share of the frames' bytes, in order, the source leaps there (a window that would begin before
+// the last one ended begins where it ended) and finds the next frame header (`header_in`), then
+// decodes frames until the window's samples are in, the channels averaged and
+// scaled to full scale 1; a broken frame is passed to the next header. Each run of `how.size`
+// samples of a window goes through the Hann window and the transform into the power of its bins in
+// dB (a full-scale sine about 0 dB, silence −200 dB). The bits used are the depth less the zero
+// bits at the bottom every sample shares. Throws `Trouble`: malformed without STREAMINFO.
+Task<Spectra> flac_spectra(Source& source, Listening how) {
+    const std::optional<Info> info = co_await flac_opened(source);
+
+    if (!info) throw Trouble{Kind::malformed, "The FLAC stream has no STREAMINFO."};
+
+    Spectra made;
+
+    made.rate = info->format.rate;
+    made.depth = info->format.depth;
+    made.size = how.size;
+
+    const std::vector<double> window = fourier::hann(how.size);
+    double weight = 0;
+
+    for (const double one : window) weight += one;
+
+    FlacFrames frames{info->format};
+    const std::uint64_t first = source.at();
+    const std::uint64_t last = source.end();
+    const auto wanted = static_cast<std::size_t>(static_cast<std::uint64_t>(how.span.count()) * made.rate / 1000);
+    const std::size_t opening = std::clamp<std::size_t>(2 * std::size_t{info->largest}, glimpse, widest);
+    const double scale = std::ldexp(1.0, made.depth - 1);
+    std::vector<double> shares = how.at;
+    int zeros = 64;
+    bool heard = false;
+
+    std::sort(shares.begin(), shares.end());
+
+    for (const double share : shares) {
+        const auto target = first + static_cast<std::uint64_t>(std::clamp(share, 0.0, 1.0) * static_cast<double>(last - first));
+
+        if (target > source.at()) source.skip(target - source.at());
+
+        std::vector<double> mixed;
+        std::size_t asked = opening;
+        bool synced = false;
+
+        while (source.left() > 0 && mixed.size() < wanted) {
+            const std::span<const std::byte> bytes = co_await source.ahead(asked);
+            const bool ending = bytes.size() >= source.left();
+
+            if (!synced) {
+                const std::optional<std::size_t> found = header_in(bytes, frames);
+
+                if (!found) {
+                    if (ending) break;
+
+                    source.skip(bytes.size() > 16 ? bytes.size() - 16 : 1);
+
+                    continue;
+                }
+
+                source.skip(*found);
+                synced = true;
+
+                continue;
+            }
+
+            const Frame frame = frames.decoded(bytes);
+
+            if (frame.state == Frame::State::whole) {
+                const std::span<const std::vector<std::int64_t>> channels = frames.channels();
+
+                for (std::size_t at = 0; at < frame.samples; ++at) {
+                    double sum = 0;
+
+                    for (const std::vector<std::int64_t>& channel : channels) {
+                        const std::int64_t value = channel[at];
+
+                        if (value != 0) {
+                            zeros = std::min(zeros, std::countr_zero(static_cast<std::uint64_t>(value)));
+                            heard = true;
+                        }
+
+                        sum += static_cast<double>(value);
+                    }
+
+                    mixed.push_back(sum / static_cast<double>(channels.size()) / scale);
+                }
+
+                source.skip(frame.length);
+                asked = opening;
+
+                continue;
+            }
+
+            if (frame.state == Frame::State::cut && !ending && asked < widest) {
+                asked *= 2;
+
+                continue;
+            }
+
+            if (frame.state == Frame::State::cut && ending) break;
+
+            source.skip(1);
+            synced = false;
+            asked = opening;
+        }
+
+        std::vector<double> part(how.size);
+
+        for (std::size_t start = 0; start + how.size <= mixed.size() && start + how.size <= wanted; start += how.size) {
+            for (std::size_t at = 0; at < how.size; ++at) part[at] = mixed[start + at] * window[at];
+
+            const std::vector<std::complex<double>> bins = fourier::real_transformed(part);
+            std::vector<float> powers(bins.size());
+
+            for (std::size_t at = 0; at < bins.size(); ++at) powers[at] = static_cast<float>(std::max(-200.0, 10.0 * std::log10(std::norm(bins[at]) * 4.0 / (weight * weight) + 1e-20)));
+
+            made.frames.push_back(std::move(powers));
+        }
+    }
+
+    made.used = heard ? static_cast<std::uint16_t>(std::max(0, made.depth - zeros)) : std::uint16_t{0};
+
+    co_return made;
 }
 
 // An Ogg file from its first page: every page checked, the packets of the first stream assembled

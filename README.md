@@ -32,6 +32,7 @@ Each part is a CMake target of its own; a program links the ones it uses.
   (`tal_texts`, `tal_settings`), and the rules a translation must keep (`tal::wording`); the log,
   troubles (`tal::Trouble` and its kinds).
 - Digests and ciphers from the system: CNG on Windows, the kernel's AF_ALG on Linux.
+- The fast Fourier transform (`tal::fourier`): complex in place, real samples, the Hann window.
 
 `tal-net`
 - Addresses and names, TCP as a stream, listeners and UDP, waited for by one reactor thread: epoll
@@ -52,8 +53,8 @@ Each part is a CMake target of its own; a program links the ones it uses.
 
 `tal-meta` (over `tal-image`)
 - What files say of themselves (`tal::meta`): the tags and properties of sound and video files and
-  of their containers, the checks of their frames, loudness, the metadata of photos (EXIF, XMP,
-  IPTC), the structure of PDF; tags written in place; previews and thumbnails of what a file
+  of their containers, the checks of their frames, loudness, the spectra of windows of FLAC, the
+  metadata of photos (EXIF, XMP, IPTC), the structure of PDF; tags written in place; previews and thumbnails of what a file
   carries.
 
 `tal-docs` (over `tal-meta`)

@@ -20,7 +20,7 @@ endif()
 # depends on nothing but the standard library and the system's own libraries.
 find_package(Threads REQUIRED)
 
-add_library(tal-core STATIC src/archive.cpp src/basics.cpp src/checksums.cpp src/crypto.cpp src/executor.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/task.cpp
+add_library(tal-core STATIC src/archive.cpp src/basics.cpp src/checksums.cpp src/fourier.cpp src/crypto.cpp src/executor.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/task.cpp
   src/collate.cpp src/composing.cpp src/json.cpp src/language.cpp src/mending.cpp src/settings.cpp src/text.cpp src/texts.cpp src/unicode.cpp src/wording.cpp src/xml.cpp src/zip.cpp
   src/platform/bell.cpp src/platform/child_core.cpp src/platform/cipher_core.cpp src/platform/crypto_core.cpp src/platform/copy_core.cpp src/platform/disk.cpp src/platform/disk_core.cpp src/platform/file_core.cpp
   src/platform/language_core.cpp
@@ -528,7 +528,8 @@ if(TALCITE_TESTS)
   # The sound files of the trials of checking sound, made by ffmpeg.
   tal_embedded(tal-test sounds_of test/sounds/silence.flac test/sounds/noise.flac test/sounds/fixed.flac test/sounds/leftside.flac test/sounds/rightside.flac test/sounds/wasted.flac
     test/sounds/stereo.flac test/sounds/surround.flac test/sounds/mono.flac test/sounds/deep.flac test/sounds/tone.flac
-    test/sounds/flac.oga test/sounds/vorbis.ogg test/sounds/opus.opus test/sounds/vbr.mp3 test/sounds/cbr.mp3 test/sounds/joint.mp3)
+    test/sounds/flac.oga test/sounds/vorbis.ogg test/sounds/opus.opus test/sounds/vbr.mp3 test/sounds/cbr.mp3 test/sounds/joint.mp3
+    test/sounds/band.flac test/sounds/lossy.flac test/sounds/padded.flac test/sounds/upsampled.flac)
   # Pictures made by ffmpeg whose streams say what their containers do not: HEVC with the SEI of
   # HDR10 and the colours only in its VUI, H.264 in MBAFF and in Constrained Baseline.
   tal_embedded(tal-test media_of test/media/hdr.mkv test/media/interlaced.mp4 test/media/baseline.mkv)

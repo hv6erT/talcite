@@ -351,6 +351,24 @@ struct Check {
     friend bool operator==(const Check&, const Check&) = default;
 };
 
+struct Listening {
+    std::vector<double> at{0.2, 0.5, 0.8};
+    std::chrono::milliseconds span{4000};
+    std::uint32_t size = 4096;
+
+    friend bool operator==(const Listening&, const Listening&) = default;
+};
+
+struct Spectra {
+    std::uint32_t rate = 0;
+    std::uint16_t depth = 0;
+    std::uint16_t used = 0;
+    std::uint32_t size = 0;
+    std::vector<std::vector<float>> frames;
+
+    friend bool operator==(const Spectra&, const Spectra&) = default;
+};
+
 struct TrackRevision {
     std::uint32_t number = 0;
     std::optional<std::string> name;
@@ -415,6 +433,10 @@ private:
 [[nodiscard]] Task<Check> checked(Reader& from, Progress& progress);
 
 [[nodiscard]] Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files = {});
+
+[[nodiscard]] Task<Spectra> spectra(Reader& from, Listening how);
+
+[[nodiscard]] Task<Spectra> spectra(Path where, Listening how, Port<fs::Files> files = {});
 
 [[nodiscard]] Loudness together(std::span<const Loudness> parts);
 

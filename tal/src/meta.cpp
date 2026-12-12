@@ -134,6 +134,30 @@ Task<Check> checking_of(Reader& from, Progress& progress) {
     co_return co_await checking::mpeg_checked(source);
 }
 
+// What the sound of `from` is like in the windows `how` asks for (`checking::flac_spectra`), after
+// the tags in front and before those at its end. Throws `Trouble`: unsupported for what is not
+// FLAC, malformed for FLAC without STREAMINFO.
+Task<Spectra> spectra_of(Reader& from, Listening how) {
+    tagging::Walk walk = co_await tagging::Walk::over(from);
+    const std::uint64_t size = walk.size();
+    Description aside;
+    tagging::Gathered out{aside};
+
+    out.spent->size = size;
+    (void)co_await tagging::id3v2(walk, out);
+
+    const std::uint64_t audio = co_await tagging::ape_ahead(walk, out);
+    const Bytes head = co_await from.read(audio, 4);
+
+    if (!starts(head, "fLaC")) throw Trouble{Kind::unsupported, "Only the sound of FLAC is listened to."};
+
+    const std::uint64_t end = co_await trailing(from, size, out);
+    Progress progress;
+    checking::Source source{from, audio, end, progress};
+
+    co_return co_await checking::flac_spectra(source, std::move(how));
+}
+
 // The description with what a file of one sound lacks: it has no list of tracks, so its one stream
 // is made from the codec the format names, the properties and what the format told of its sound
 // beyond them (`lone`: the bitrate's mode, the encoder). Containers list their tracks themselves
@@ -444,6 +468,38 @@ Task<Check> checked(Reader& from, Progress& progress) {
     co_await to(back);
 
     if (failed) std::rethrow_exception(failed);
+
+    co_return made;
+}
+
+// What the sound of `from` is like in the windows `how` asks for (`spectra_of`), on the pool: the
+// power of the bins of each run of `how.size` samples in dB, and the bits the samples use. The
+// reader's own trouble passes on, and so does the cancellation of the task.
+Task<Spectra> spectra(Reader& from, Listening how) {
+    Executor& back = co_await detail::Here{};
+    Spectra made;
+    std::exception_ptr failed;
+
+    co_await to(pool());
+
+    try {
+        made = co_await spectra_of(from, std::move(how));
+    } catch (...) {
+        failed = std::current_exception();
+    }
+
+    co_await to(back);
+
+    if (failed) std::rethrow_exception(failed);
+
+    co_return made;
+}
+
+// What the sound of the file `where`, opened through `files`, is like (`spectra`).
+Task<Spectra> spectra(Path where, Listening how, Port<fs::Files> files) {
+    fs::File file = co_await files->open(where);
+    Opened from{std::move(file)};
+    Spectra made = co_await spectra(from, std::move(how));
 
     co_return made;
 }
