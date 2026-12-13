@@ -20,7 +20,11 @@ set(words alignas alignof and and_eq asm auto bitand bitor bool break case catch
 get_filename_component(header_name "${HEADER}" NAME)
 
 set(declared "#pragma once\n\n#include <string_view>\n\nnamespace ${SPACE} {\n\n")
-set(defined "#include \"${header_name}\"\n\nnamespace ${SPACE} {\n")
+
+# The bytes are data, often longer than the 65 536 characters the standard has every compiler hold
+# in a literal. The compilers of tal hold far more, so the warning of GCC and clang about it is set
+# aside in this file.
+set(defined "#include \"${header_name}\"\n\n#if defined(__GNUC__)\n#pragma GCC diagnostic ignored \"-Woverlength-strings\"\n#endif\n\nnamespace ${SPACE} {\n")
 
 foreach(file IN LISTS files)
   get_filename_component(stem "${file}" NAME_WE)

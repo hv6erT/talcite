@@ -3029,7 +3029,7 @@ namespace {
 // The container of an MP4 file: its version is the major brand (without the padding of QuickTime's
 // "qt  "), its brands the major one and then the compatible ones, its date the creation of mvhd in
 // seconds since 1904 (in 64 bits in version 1; zero says nothing), its application the "©too"
-// field.
+// field. A duration too long for milliseconds is none, a long one whole, one of an odd scale exact.
 TRIAL("Meta: MP4 container — the brand, the date of mvhd and the application of ©too") {
     using namespace std::chrono;
 
@@ -3053,6 +3053,14 @@ TRIAL("Meta: MP4 container — the brand, the date of mvhd and the application o
     const meta::Description plain = described(mp4_of("mp42", box_of("mvhd", "00000000" + std::string(16, '0') + "000003e800001388" + std::string(160, '0'))));
 
     OUGHT(plain.container == (meta::Container{.format = "MPEG-4", .version = "mp42", .brands = {"mp42", "mp42"}}));
+
+    const auto lasting = [](std::string_view scale, std::string_view duration) {
+        return described(mp4_of("isom", box_of("mvhd", "01000000" + std::string(32, '0') + std::string{scale} + std::string{duration} + std::string(160, '0')))).properties.duration;
+    };
+
+    OUGHT(!lasting("00000001", "7fffffffffffffff").has_value());
+    OUGHT(lasting("000003e8", "0000010000000000") == milliseconds{1099511627776});
+    OUGHT(lasting("0000ac44", "0000000000015888") == milliseconds{2000});
 }
 
 // QuickTime's keys (keys under a meta whose handler is mdta): the fields of its ilst are named by

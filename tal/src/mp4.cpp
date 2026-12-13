@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -160,15 +161,28 @@ namespace {
 // A brand of ftyp without the spaces that pad it to four characters ("qt  ": "qt").
 [[nodiscard]] std::string trimmed_brand(const std::string& brand) { return brand.substr(0, brand.find_last_not_of(' ') + 1); }
 
+// `units` of a time scale of `scale` a second as milliseconds, rounded down: whole seconds first, so
+// that no product overflows; none for a scale of zero or a time past what milliseconds hold.
+[[nodiscard]] std::optional<std::chrono::milliseconds> milliseconds_of(std::uint64_t units, std::uint32_t scale) {
+    if (scale == 0) return std::nullopt;
+
+    const std::uint64_t seconds = units / scale;
+    const std::uint64_t rest = units % scale;
+
+    if (seconds > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) / 1000 - 1) return std::nullopt;
+
+    return std::chrono::milliseconds{static_cast<std::int64_t>(seconds * 1000 + rest * 1000 / scale)};
+}
+
 // The duration from an mvhd or mdhd atom: a 32-bit time scale and a duration that is 32-bit in
-// version 0 and 64-bit in version 1. None when the atom is truncated, the scale is zero or the
-// duration is the all-ones "unknown" value.
+// version 0 and 64-bit in version 1. None when the atom is truncated, the scale is zero, the
+// duration is the all-ones "unknown" value or too long to be held (`milliseconds_of`).
 [[nodiscard]] std::optional<std::chrono::milliseconds> lasting(Walk& body) {
     const std::uint8_t version = body.u8();
 
     body.skip(3);
 
-    std::uint64_t scale = 0;
+    std::uint32_t scale = 0;
     std::uint64_t duration = 0;
 
     if (version == 1) {
@@ -181,9 +195,9 @@ namespace {
         duration = body.be32();
     }
 
-    if (body.spoiled() || scale == 0 || duration == ~std::uint64_t{0} || duration == 0xFFFFFFFFull) return std::nullopt;
+    if (body.spoiled() || duration == ~std::uint64_t{0} || duration == 0xFFFFFFFFull) return std::nullopt;
 
-    return std::chrono::milliseconds{static_cast<std::int64_t>(duration * 1000 / scale)};
+    return milliseconds_of(duration, scale);
 }
 
 // The date an mvhd atom was made: seconds since the start of 1904, in 32 bits in version 0 and 64
@@ -851,12 +865,14 @@ void timings_read(Walk& body, Track& track) {
 [[nodiscard]] std::optional<Stream> streamed(Track track, std::uint32_t movie_scale) {
     Stream made = std::move(track.stream);
 
-    if (track.presented && movie_scale > 0) made.duration = std::chrono::milliseconds{static_cast<std::int64_t>(*track.presented * 1000 / movie_scale)};
+    if (track.presented) made.duration = milliseconds_of(*track.presented, movie_scale);
 
     made.by_default = track.enabled;
 
     if (made.bytes && !made.bitrate && track.duration && track.duration->count() > 0) {
-        const std::uint64_t rate = *made.bytes * 8 * 1000 / static_cast<std::uint64_t>(track.duration->count());
+        const std::uint64_t bytes = *made.bytes;
+        const auto ms = static_cast<std::uint64_t>(track.duration->count());
+        const std::uint64_t rate = bytes <= std::numeric_limits<std::uint64_t>::max() / 8000 ? bytes * 8000 / ms : bytes / ms * 8000;
 
         if (rate > 0 && rate <= 0xFFFFFFFFu) made.bitrate = static_cast<std::uint32_t>(rate);
     }
@@ -1156,9 +1172,11 @@ void timings_read(Walk& body, Track& track) {
                 title = wide ? utf16(said.subspan(2), true) : utf8(said);
             }
 
-            const auto in_ms = [&track](std::uint64_t units) { return std::chrono::milliseconds{static_cast<std::int64_t>(units * 1000 / track.scale)}; };
+            const std::optional<std::chrono::milliseconds> start = milliseconds_of(clock, track.scale);
 
-            made.push_back(Chapter{in_ms(clock), in_ms(ends), std::move(title), track.stream.language == "und" ? std::string{} : track.stream.language});
+            if (!start) break;
+
+            made.push_back(Chapter{*start, milliseconds_of(ends, track.scale), std::move(title), track.stream.language == "und" ? std::string{} : track.stream.language});
             at += marks.sizes[sample];
             clock = ends;
         }
