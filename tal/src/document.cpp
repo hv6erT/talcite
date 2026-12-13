@@ -14,6 +14,7 @@
 #include "tal/pages.hpp"
 #include "tal/window.hpp"
 
+#include "controlling.hpp"
 #include "damage.hpp"
 #include "locating.hpp"
 
@@ -25,6 +26,9 @@ using namespace std::chrono_literals;
 
 constexpr std::size_t most_damaged = 64;
 constexpr std::chrono::milliseconds checked_within = 1500ms;
+
+// The most columns the name of what is carried takes by the pointer.
+constexpr int badge_most = 32;
 
 // Whether every one of the paths is there, as the files of the defaults see it.
 Task<bool> present(std::vector<Path> paths) {
@@ -262,8 +266,12 @@ const Surface& Document::frame() {
     })) {
         Canvas over = surface_.canvas(*badge_);
         const std::vector<std::vector<std::string>> carried{{"carried"}};
+        const Look look = sheet_.style(Selection{carried, {}, {}}, display_.colors).look;
+        const std::string said = carrying_->carried->said();
 
-        (void)over.put({0, 0}, " " + carrying_->carried->said() + " ", sheet_.style(Selection{carried, {}, {}}, display_.colors).look);
+        (void)over.put({0, 0}, std::string(static_cast<std::size_t>(badge_->size.wide), ' '), look);
+        (void)controlling::line(over, {1, 0}, std::min(text::width(said, display_.rendering), badge_most), said, 0, said.size(), {}, {}, Elide::middle, Edge::start, look, glyph("elide"),
+                                display_.rendering);
     }
 
     return surface_;
@@ -580,8 +588,8 @@ void Document::ended(bool dropping) {
 }
 
 // Where the name of what is carried stands: a cell right of the pointer, or left of it where the
-// screen ends first, its words between two spaces, cut by the screen; none while nothing carried
-// has a name.
+// screen ends first, its words between two spaces, at most `badge_most` columns of them (a longer
+// name shortened in its middle), cut by the screen; none while nothing carried has a name.
 std::optional<Area> Document::badge() const {
     if (!carrying_) return std::nullopt;
 
@@ -589,7 +597,7 @@ std::optional<Area> Document::badge() const {
 
     if (said.empty()) return std::nullopt;
 
-    const int wide = text::width(" " + said + " ", display_.rendering);
+    const int wide = std::min(text::width(said, display_.rendering), badge_most) + 2;
     const int x = pointer_.x + 1 + wide <= display_.screen.wide ? pointer_.x + 1 : pointer_.x - wide;
     const Area made = Area{{x, pointer_.y}, {wide, 1}}.common(Area{{0, 0}, display_.screen});
 

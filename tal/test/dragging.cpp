@@ -4,6 +4,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "tal/document.hpp"
@@ -14,6 +15,7 @@
 #include "tal/node.hpp"
 #include "tal/scene.hpp"
 #include "tal/style.hpp"
+#include "tal/text.hpp"
 #include "tal/views.hpp"
 
 #include "tal/testing.hpp"
@@ -47,10 +49,14 @@ struct Apple : tal::Carried {
 // A load of another kind.
 struct Stone : tal::Carried {};
 
-// A load with a name for the pointer.
+// A load with a name for the pointer, "two" unless named.
 struct Sack : tal::Carried {
+    explicit Sack(std::string named = "two") : name(std::move(named)) {}
+
     // Its name.
-    std::string said() const override { return "two"; }
+    std::string said() const override { return name; }
+
+    std::string name;
 };
 
 // `many` rows "r<number>" in one column.
@@ -406,7 +412,8 @@ TRIAL("Dragging: the wheel and a shift under the load") {
 
 // A load with a name shows it by the pointer, between two spaces, a cell to its right, or to its
 // left where the screen would cut it; the place it left is painted again, and once it lands it
-// shows nowhere. A load without a name shows nothing.
+// shows nowhere. A load without a name shows nothing. A name longer than 32 columns is shortened
+// in its middle, its start and its end showing.
 TRIAL("Dragging: the name of the load by the pointer") {
     Orchard here;
     Document& document = here.document;
@@ -433,6 +440,21 @@ TRIAL("Dragging: the name of the load by the pointer") {
     here.scene.wait(0ms);
 
     SAME(here.scene.row(2), std::string(30, ' '));
+
+    document.mouse(Press::up, MouseButton::left, Spot{12, 2});
+    here.scene.resize({60, 5});
+    here.scene.wait(0ms);
+    here.tree->lift(std::make_shared<Sack>("Ostatni seans filmowy (The Last Picture Show, 1971).mkv"));
+    document.mouse(Press::move, MouseButton::left, Spot{2, 2});
+    here.scene.wait(0ms);
+
+    const std::string row = here.scene.row(2);
+    const std::string shown = row.substr(0, row.find_last_not_of(' ') + 1);
+
+    OUGHT(shown.starts_with("    Ostatni seans"));
+    OUGHT(shown.ends_with("1971).mkv"));
+    OUGHT(shown.find("…") != std::string::npos);
+    SAME(tal::text::width(shown), 36);
 }
 
 // A list under a load resting on its last row shown, with rows below, moves its view a row down
