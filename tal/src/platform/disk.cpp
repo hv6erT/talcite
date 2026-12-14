@@ -577,8 +577,12 @@ public:
         });
     }
 
-    // Watches a folder that is there; its changes come from the system as they happen.
-    fs::Watch watch(const Path& folder, bool deep) override { return fs::Watch{core::watched(folder_there(absolute(folder)), deep)}; }
+    // Watches a folder that is there; its changes come from the system as they happen. Reaching
+    // the folder and setting the watch block on a slow or sleeping share, so they go to the pool
+    // for such calls.
+    Task<fs::Watch> watch(const Path& folder, bool deep) override {
+        return offloaded([folder, deep] { return fs::Watch{core::watched(folder_there(absolute(folder)), deep)}; });
+    }
 
     // The shares the system is connected to or remembers (`fs::connections`).
     Task<std::vector<fs::Connection>> connections() override { return fs::connections(); }

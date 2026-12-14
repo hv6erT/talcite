@@ -581,8 +581,8 @@ TRIAL("Memory: a watch sees the folder and what is in it, a deep one also what l
 
     desk.run(desk.memory.make(Path{"/f/inner"}));
 
-    const tal::fs::Watch shallow = desk.memory.watch(Path{"/f"});
-    const tal::fs::Watch deep = desk.memory.watch(Path{"/f"}, true);
+    const tal::fs::Watch shallow = desk.run(desk.memory.watch(Path{"/f"}));
+    const tal::fs::Watch deep = desk.run(desk.memory.watch(Path{"/f"}, true));
 
     desk.put("/f/a.txt", "1");
     desk.put("/f/a.txt", "2");
@@ -607,7 +607,7 @@ TRIAL("Memory: a watch sees the folder and what is in it, a deep one also what l
 
 TRIAL("Memory: a reader waiting on a watch wakes when a change comes from another thread") {
     MemoryDesk desk;
-    const tal::fs::Watch watch = desk.memory.watch(Path{"/"});
+    const tal::fs::Watch watch = desk.run(desk.memory.watch(Path{"/"}));
 
     const auto [seen, written] = desk.run(tal::all(watch.next(), [](tal::fs::Memory& memory) -> tal::Task<int> {
         co_await tal::to(tal::pool());
@@ -639,7 +639,7 @@ tal::Task<void> counted(tal::Task<std::vector<Change>> next, std::atomic<int>& c
 TRIAL("Memory: a reader cancelled while it waits leaves the watch, and no change is lost") {
     MemoryDesk desk;
     std::atomic<int> cancelled{0};
-    const tal::fs::Watch watch = desk.memory.watch(Path{"/"});
+    const tal::fs::Watch watch = desk.run(desk.memory.watch(Path{"/"}));
 
     {
         tal::Scope scope{desk.loop};
@@ -665,7 +665,7 @@ TRIAL("Memory: a watch ended while its reader waits cancels the reader; a second
     MemoryDesk desk;
     tal::Scope scope{desk.loop};
     std::atomic<int> cancelled{0};
-    auto watch = std::make_unique<tal::fs::Watch>(desk.memory.watch(Path{"/"}));
+    auto watch = std::make_unique<tal::fs::Watch>(desk.run(desk.memory.watch(Path{"/"})));
 
     scope.run(counted(watch->next(), cancelled));
 
@@ -673,7 +673,7 @@ TRIAL("Memory: a watch ended while its reader waits cancels the reader; a second
 
     OUGHT(desk.refused(watch->next()) == tal::Kind::busy);
 
-    *watch = desk.memory.watch(Path{"/"});
+    *watch = desk.run(desk.memory.watch(Path{"/"}));
 
     UNTIL(desk.loop, cancelled.load() == 1);
 
@@ -694,7 +694,7 @@ TRIAL("Memory: a watch ended while its reader waits cancels the reader; a second
 
 TRIAL("Memory: a watch that falls far behind gives one overflow instead of every change") {
     MemoryDesk desk;
-    const tal::fs::Watch watch = desk.memory.watch(Path{"/"});
+    const tal::fs::Watch watch = desk.run(desk.memory.watch(Path{"/"}));
 
     for (int at = 0; at < 5000; ++at) desk.put("/" + std::to_string(at), "x");
 
@@ -754,7 +754,7 @@ TRIAL("fs: the free functions use the program's default adapter, and the disk wi
     SAME(tal::text::of(tal::wait(loop, tal::fs::read(Path{"/a.txt"})).value()), std::string{"domyślny"});
     SAME(tal::wait(loop, tal::fs::list(Path{"/"})).size(), std::size_t{1});
 
-    const tal::fs::Watch watch = tal::fs::watch(Path{"/"});
+    const tal::fs::Watch watch = tal::wait(loop, tal::fs::watch(Path{"/"}));
 
     tal::wait(loop, tal::fs::remove(Path{"/a.txt"}));
     SAME(tal::wait(loop, watch.next()).size(), std::size_t{1});
@@ -986,7 +986,7 @@ std::vector<Change> awaited(DiskDesk& desk, const tal::fs::Watch& watch, Change:
 TRIAL("Disk: a reader that gives up at its deadline leaves the watch to the next one") {
     DiskDesk desk;
 
-    const tal::fs::Watch watch = desk.files.watch(desk.root);
+    const tal::fs::Watch watch = desk.run(desk.files.watch(desk.root));
 
     OUGHT(heard(desk, watch).empty());
 
@@ -1005,8 +1005,8 @@ TRIAL("Disk: a watch hears entries made, renamed and removed in its folder, a de
 
     desk.run(desk.files.make(desk.at("/f/inner")));
 
-    const tal::fs::Watch shallow = desk.files.watch(desk.at("/f"));
-    const tal::fs::Watch deep = desk.files.watch(desk.at("/f"), true);
+    const tal::fs::Watch shallow = desk.run(desk.files.watch(desk.at("/f")));
+    const tal::fs::Watch deep = desk.run(desk.files.watch(desk.at("/f"), true));
 
     desk.run(desk.files.write(desk.at("/f/a.txt"), tal::bytes("1"), tal::fs::Writing{.atomic = false}));
     OUGHT(among(awaited(desk, shallow, Change::Kind::created, desk.at("/f/a.txt")), Change::Kind::created, desk.at("/f/a.txt")));
@@ -1039,7 +1039,7 @@ TRIAL("Disk: changes of content settle and merge before they reach the reader") 
     desk.put("/one.log", "");
     desk.put("/two.log", "");
 
-    const tal::fs::Watch watch = desk.files.watch(desk.root);
+    const tal::fs::Watch watch = desk.run(desk.files.watch(desk.root));
     const tal::fs::File one = desk.run(desk.files.open(desk.at("/one.log"), tal::fs::Mode::append));
     const tal::fs::File two = desk.run(desk.files.open(desk.at("/two.log"), tal::fs::Mode::append));
 
@@ -1336,7 +1336,7 @@ TRIAL("Memory: trash() tells where the entry went, restore() brings it back") {
 
     const tal::fs::Trashed first = desk.run(desk.files.trash(desk.at("/p/x.txt")));
     const tal::fs::Trashed second = desk.run(desk.files.trash(desk.at("/q/x.txt")));
-    const tal::fs::Watch watch = desk.memory.watch(desk.at("/q"));
+    const tal::fs::Watch watch = desk.run(desk.memory.watch(desk.at("/q")));
 
     desk.run(desk.files.restore(second));
 

@@ -274,7 +274,7 @@ public:
 
     [[nodiscard]] virtual Task<std::optional<Path>> known(Known which) = 0;
 
-    [[nodiscard]] virtual Watch watch(const Path& folder, bool deep = false) = 0;
+    [[nodiscard]] virtual Task<Watch> watch(const Path& folder, bool deep = false) = 0;
 
     [[nodiscard]] virtual Task<std::vector<Connection>> connections();
 
@@ -325,7 +325,7 @@ public:
 
 [[nodiscard]] Task<std::optional<Path>> known(Known which);
 
-[[nodiscard]] Watch watch(const Path& folder, bool deep = false);
+[[nodiscard]] Task<Watch> watch(const Path& folder, bool deep = false);
 
 class Memory : public Files {
 public:
@@ -369,7 +369,7 @@ public:
 
     [[nodiscard]] Task<std::optional<Path>> known(Known which) override;
 
-    [[nodiscard]] Watch watch(const Path& folder, bool deep = false) override;
+    [[nodiscard]] Task<Watch> watch(const Path& folder, bool deep = false) override;
 
     [[nodiscard]] std::vector<Path> trashed() const;
 

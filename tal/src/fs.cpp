@@ -442,6 +442,8 @@ Task<std::optional<Path>> known(Known which) {
 }
 
 // Watches a folder through the default adapter.
-Watch watch(const Path& folder, bool deep) { return Port<Files>{}->watch(folder, deep); }
+Task<Watch> watch(const Path& folder, bool deep) {
+    return through([folder, deep](Files& files) { return files.watch(folder, deep); });
+}
 
 }

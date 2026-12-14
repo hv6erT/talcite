@@ -836,16 +836,18 @@ Task<std::optional<Path>> Memory::known(Known which) {
     });
 }
 
-// Watches a folder that is there now; changes come from the operations that follow.
-Watch Memory::watch(const Path& folder, bool deep) {
-    const std::lock_guard<std::mutex> kept{state_->guard};
-    auto made = std::make_shared<Watcher>();
+// Watches a folder that is there when the watch is awaited; changes come from the operations that
+// follow.
+Task<Watch> Memory::watch(const Path& folder, bool deep) {
+    return locked(state_, [folder, deep](State& state) {
+        auto made = std::make_shared<Watcher>();
 
-    made->folder = state_->listed(folder);
-    made->deep = deep;
-    state_->watchers.push_back(made);
+        made->folder = state.listed(folder);
+        made->deep = deep;
+        state.watchers.push_back(made);
 
-    return Watch{std::move(made)};
+        return Watch{std::move(made)};
+    });
 }
 
 // The paths removed into the trash and not given back, oldest first.
