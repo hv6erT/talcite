@@ -549,9 +549,11 @@ Task<Spectra> flac_spectra(Source& source, Listening how) {
     co_return made;
 }
 
-// An Ogg file from its first page: every page checked, the packets of the first stream assembled
-// when it is FLAC.
-Task<Check> ogg_checked(Source& source) {
+// The walk through an Ogg file: the check so far, the number of the last page of each stream, the
+// first stream, its decoding when it is FLAC, its rate, the samples its codec skips, the granule
+// position reached, whether its first packet came, whether the walk is lost between pages, and
+// the packet being assembled.
+struct OggWalk {
     Check check;
     std::map<std::uint32_t, std::uint32_t> numbers;
     std::optional<std::uint32_t> first;
@@ -563,8 +565,88 @@ Task<Check> ogg_checked(Source& source) {
     bool flac = false;
     bool lost = false;
     Bytes pending;
+
+    // The samples played by the granule position reached.
+    [[nodiscard]] std::uint64_t played() const { return granule > skipped ? granule - skipped : 0; }
+
+    // The damage at `at`, counted once while the walk is lost.
+    void harm(std::uint64_t at) {
+        if (!lost) harmed(check, at, played(), rate);
+    }
+
+    // The first packet of the first stream: FLAC (decoded from here on), Vorbis or Opus, by which
+    // the rate is known.
+    void open(const Bytes& packet) {
+        const std::string_view head{reinterpret_cast<const char*>(packet.data()), packet.size()};
+
+        opened = true;
+
+        if (head.starts_with("\x7F" "FLAC") && packet.size() >= 13 + 4 + 34) {
+            if (const std::optional<Info> info = info_of(std::span<const std::byte>{packet}.subspan(13 + 4)); info) {
+                flac = true;
+                rate = info->format.rate;
+                decoding.emplace(*info);
+            }
+        } else if (head.starts_with("\x01vorbis") && packet.size() >= 16) {
+            rate = static_cast<std::uint32_t>(little(packet, 12, 4));
+        } else if (head.starts_with("OpusHead") && packet.size() >= 12) {
+            rate = 48000;
+            skipped = little(packet, 10, 2);
+        }
+    }
+
+    // The `segments` segments of the page `page` of the first stream, found at `at`, assembled into
+    // packets: the first opens the stream, the frames of FLAC are decoded, a damaged one counted.
+    void assemble(const Bytes& page, std::size_t segments, std::uint64_t at) {
+        std::size_t from = 27 + segments;
+
+        for (std::size_t one = 0; one < segments; ++one) {
+            const std::size_t much = std::to_integer<std::size_t>(page[27 + one]);
+
+            pending.insert(pending.end(), page.begin() + static_cast<std::ptrdiff_t>(from), page.begin() + static_cast<std::ptrdiff_t>(from + much));
+            from += much;
+
+            if (much == 255) continue;
+
+            const Bytes packet = std::move(pending);
+
+            pending.clear();
+
+            if (!opened) {
+                open(packet);
+
+                continue;
+            }
+
+            if (!flac || packet.empty() || std::to_integer<unsigned>(packet[0]) != 0xFFu) continue;
+
+            if (decoding->decoded(packet).state != Frame::State::whole) harmed(check, at, decoding->samples(), rate);
+        }
+    }
+};
+
+// How far past the start of `bytes`, which is no page, the next "OggS" lies, where one may begin;
+// none when no more is to be read than `bytes`. Without one in `bytes`, past all but their last
+// bytes, where one may begin.
+[[nodiscard]] std::optional<std::size_t> ogg_resumed(std::span<const std::byte> bytes, std::uint64_t left) {
+    std::size_t next = 1;
+
+    while (next + 4 <= bytes.size() && std::memcmp(bytes.data() + next, "OggS", 4) != 0) ++next;
+
+    if (next + 4 > bytes.size()) {
+        if (bytes.size() >= left) return std::nullopt;
+
+        next = bytes.size() > 3 ? bytes.size() - 3 : 1;
+    }
+
+    return next;
+}
+
+// An Ogg file from its first page: every page checked (`OggWalk`), the packets of the first stream
+// assembled when it is FLAC (`OggWalk::assemble`).
+Task<Check> ogg_checked(Source& source) {
+    OggWalk walk;
     Bytes page;
-    const auto played = [&granule, &skipped] { return granule > skipped ? granule - skipped : 0; };
 
     while (source.left() > 0) {
         std::span<const std::byte> bytes = co_await source.ahead(27 + 255);
@@ -572,22 +654,15 @@ Task<Check> ogg_checked(Source& source) {
         // Not a page where one should start: the damage counts once, and the next "OggS" is
         // sought, keeping the last bytes seen, where one may begin.
         if (bytes.size() < 27 || std::memcmp(bytes.data(), "OggS", 4) != 0 || bytes[4] != std::byte{0}) {
-            if (!lost) harmed(check, source.at(), played(), rate);
+            walk.harm(source.at());
+            walk.lost = true;
 
-            lost = true;
+            const std::optional<std::size_t> next = ogg_resumed(bytes, source.left());
 
-            std::size_t next = 1;
+            if (!next) break;
 
-            while (next + 4 <= bytes.size() && std::memcmp(bytes.data() + next, "OggS", 4) != 0) ++next;
-
-            if (next + 4 > bytes.size()) {
-                if (bytes.size() >= source.left()) break;
-
-                next = bytes.size() > 3 ? bytes.size() - 3 : 1;
-            }
-
-            source.skip(next);
-            pending.clear();
+            source.skip(*next);
+            walk.pending.clear();
 
             continue;
         }
@@ -595,7 +670,7 @@ Task<Check> ogg_checked(Source& source) {
         const std::size_t segments = std::to_integer<std::size_t>(bytes[26]);
 
         if (bytes.size() < 27 + segments) {
-            if (!lost) harmed(check, source.at(), played(), rate);
+            walk.harm(source.at());
 
             break;
         }
@@ -607,7 +682,7 @@ Task<Check> ogg_checked(Source& source) {
         bytes = co_await source.ahead(27 + segments + body);
 
         if (bytes.size() < 27 + segments + body) {
-            if (!lost) harmed(check, source.at(), played(), rate);
+            walk.harm(source.at());
 
             break;
         }
@@ -624,90 +699,51 @@ Task<Check> ogg_checked(Source& source) {
         const bool continued = (std::to_integer<unsigned>(page[5]) & 1u) != 0;
 
         if (crc32_ogg(page, 0) != said) {
-            if (!lost) harmed(check, source.at(), played(), rate);
-
-            lost = true;
+            walk.harm(source.at());
+            walk.lost = true;
             source.skip(1);
 
-            if (first && serial == *first) pending.clear();
+            if (walk.first && serial == *walk.first) walk.pending.clear();
 
             continue;
         }
 
-        ++check.frames;
-        lost = false;
+        ++walk.check.frames;
+        walk.lost = false;
 
-        const auto known = numbers.find(serial);
+        const auto known = walk.numbers.find(serial);
         bool gap = false;
 
-        if (known != numbers.end() && number != known->second + 1) {
-            harmed(check, source.at(), played(), rate);
+        if (known != walk.numbers.end() && number != known->second + 1) {
+            harmed(walk.check, source.at(), walk.played(), walk.rate);
             gap = true;
         }
 
-        numbers[serial] = number;
+        walk.numbers[serial] = number;
 
-        if (!first) first = serial;
+        if (!walk.first) walk.first = serial;
 
         source.skip(27 + segments + body);
 
-        if (serial != *first) continue;
+        if (serial != *walk.first) continue;
 
-        if (position != ~std::uint64_t{0}) granule = position;
+        if (position != ~std::uint64_t{0}) walk.granule = position;
 
-        if (gap || !continued) pending.clear();
+        if (gap || !continued) walk.pending.clear();
 
-        std::size_t at = 27 + segments;
-
-        for (std::size_t one = 0; one < segments; ++one) {
-            const std::size_t much = std::to_integer<std::size_t>(page[27 + one]);
-
-            pending.insert(pending.end(), page.begin() + static_cast<std::ptrdiff_t>(at), page.begin() + static_cast<std::ptrdiff_t>(at + much));
-            at += much;
-
-            if (much == 255) continue;
-
-            const Bytes packet = std::move(pending);
-
-            pending.clear();
-
-            if (!opened) {
-                opened = true;
-
-                const std::string_view head{reinterpret_cast<const char*>(packet.data()), packet.size()};
-
-                if (head.starts_with("\x7F" "FLAC") && packet.size() >= 13 + 4 + 34) {
-                    if (const std::optional<Info> info = info_of(std::span<const std::byte>{packet}.subspan(13 + 4)); info) {
-                        flac = true;
-                        rate = info->format.rate;
-                        decoding.emplace(*info);
-                    }
-                } else if (head.starts_with("\x01vorbis") && packet.size() >= 16) {
-                    rate = static_cast<std::uint32_t>(little(packet, 12, 4));
-                } else if (head.starts_with("OpusHead") && packet.size() >= 12) {
-                    rate = 48000;
-                    skipped = little(packet, 10, 2);
-                }
-
-                continue;
-            }
-
-            if (!flac || packet.empty() || std::to_integer<unsigned>(packet[0]) != 0xFFu) continue;
-
-            if (decoding->decoded(packet).state != Frame::State::whole) harmed(check, source.at(), decoding->samples(), rate);
-        }
+        walk.assemble(page, segments, source.at());
     }
 
-    if (decoding) {
-        decoding->judged(check);
+    if (walk.decoding) {
+        walk.decoding->judged(walk.check);
 
-        co_return check;
+        co_return walk.check;
     }
 
-    check.samples = played();
-    check.verdict = check.damaged > 0 ? Check::Verdict::damaged : Check::Verdict::sound;
+    walk.check.samples = walk.played();
+    walk.check.verdict = walk.check.damaged > 0 ? Check::Verdict::damaged : Check::Verdict::sound;
 
-    co_return check;
+    co_return walk.check;
 }
 
 }

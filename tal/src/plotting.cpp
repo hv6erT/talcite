@@ -1597,6 +1597,199 @@ void read(const Plot& plot, Pen& pen, const Font& font, const Laid& laid) {
     }
 }
 
+// The middle of the pixel nearest `pixel`, where a line of one pixel comes out sharp.
+double sharp(double pixel) { return std::round(pixel - 0.5) + 0.5; }
+
+// Draws the bars of each series of `plot` laid as `laid`, as one shape so that bars meeting leave
+// no seam between them, half seen through when `Grouping::over`.
+void draw_bars(Pen& pen, const Plot& plot, const Laid& laid) {
+    const Rect& data = laid.layout.data;
+    const std::vector<Block> blocks = blocked(plot, laid.layout.y.spacing() == Spacing::linear ? 0 : laid.layout.y.low());
+
+    for (std::size_t index = 0; index < plot.series.size(); ++index) {
+        Path bars_of;
+
+        for (const Block& block : blocks) {
+            if (block.series != index) continue;
+
+            const double x0 = at(laid.layout.x, block.left, data, true);
+            const double x1 = at(laid.layout.x, block.right, data, true);
+            const double y0 = at(laid.layout.y, block.foot, data, false);
+            const double y1 = at(laid.layout.y, block.top, data, false);
+
+            if (std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0) && std::isfinite(y1)) bars_of.rectangle(Rect{Point{std::min(x0, x1), std::min(y0, y1)}, std::abs(x1 - x0), std::abs(y1 - y0)});
+        }
+
+        Color color = colored(plot, index);
+
+        if (plot.bars == Grouping::over) color.a *= 0.6F;
+
+        pen.fill(bars_of, color);
+    }
+}
+
+// Draws the lines and the marks of each series of `plot` laid as `laid`: steps as lines turning
+// square at each point, lines thinned to the points they need within `thinning`, lines and
+// marks no wider than `reach`.
+void draw_series(Pen& pen, const Plot& plot, const Laid& laid, double reach) {
+    const Rect& data = laid.layout.data;
+
+    for (std::size_t index = 0; index < plot.series.size(); ++index) {
+        const Series& one = plot.series[index];
+        const Color color = colored(plot, index);
+        std::vector<Point> placed;
+
+        for (const Point& point : one.points) placed.push_back(Point{at(laid.layout.x, point.x, data, true), at(laid.layout.y, point.y, data, false)});
+
+        const std::vector<Point> points = placed;
+
+        if (one.shape == Shape::steps) {
+            std::vector<Point> stairs;
+
+            for (std::size_t at = 0; at < placed.size(); ++at) {
+                const bool here = std::isfinite(placed[at].x) && std::isfinite(placed[at].y);
+                const bool before = at > 0 && std::isfinite(placed[at - 1].x) && std::isfinite(placed[at - 1].y);
+
+                if (here && before) stairs.push_back(Point{placed[at].x, placed[at - 1].y});
+
+                stairs.push_back(placed[at]);
+            }
+
+            placed = std::move(stairs);
+        }
+
+        if (one.line && one.shape != Shape::bars) {
+            Path path;
+            std::vector<Point> run;
+            const auto ended = [&] {
+                const std::vector<Point> kept = thinned(run, thinning);
+
+                for (std::size_t at = 0; at < kept.size(); ++at) {
+                    if (at == 0) path.move(kept[at]);
+                    else path.line(kept[at]);
+                }
+
+                run.clear();
+            };
+
+            for (const Point& point : placed) {
+                if (std::isfinite(point.x) && std::isfinite(point.y)) run.push_back(point);
+                else ended();
+            }
+
+            ended();
+
+            Stroke style;
+
+            style.width = std::min(one.width, reach);
+            style.join = drawing::Join::round;
+            style.cap = drawing::Cap::round;
+            pen.stroke(path, color, style);
+        }
+
+        for (const Point& point : points)
+            if (std::isfinite(point.x) && std::isfinite(point.y)) marked(pen, one.mark, std::min(one.size, reach), point, color);
+    }
+}
+
+// Draws the frame of the data of `plot` laid as `laid` in `area`, on the middles of pixels, with
+// its ticks and their labels, the common powers and the titles of the axes and of the plot.
+void draw_frame(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, Rect area) {
+    const Rect& data = laid.layout.data;
+    const double letters = plot.letters;
+    const double gap = letters * 0.4;
+    const double tick = letters * 0.4;
+    const Color& ink = plot.theme.ink;
+    const double left = std::round(data.at.x) + 0.5;
+    const double right = std::round(data.at.x + data.wide) - 0.5;
+    const double top = std::round(data.at.y) + 0.5;
+    const double bottom = std::round(data.at.y + data.high) - 0.5;
+    Path frame;
+
+    frame.rectangle(Rect{Point{left, top}, right - left, bottom - top});
+
+    Stroke thin;
+
+    thin.width = 1;
+    pen.stroke(frame, ink, thin);
+
+    for (const double one : laid.x_minor) ruled(pen, Point{sharp(at(laid.layout.x, one, data, true)), bottom}, Point{sharp(at(laid.layout.x, one, data, true)), bottom + tick / 2}, 1, ink);
+
+    for (const double one : laid.y_minor) ruled(pen, Point{left - tick / 2, sharp(at(laid.layout.y, one, data, false))}, Point{left, sharp(at(laid.layout.y, one, data, false))}, 1, ink);
+
+    for (std::size_t index = 0; index < laid.x_ticks.size(); ++index) {
+        const double where = sharp(at(laid.layout.x, laid.x_ticks[index], data, true));
+
+        ruled(pen, Point{where, bottom}, Point{where, bottom + tick}, 1, ink);
+        written(pen, font, laid.x_labels.said[index], letters, Point{where, bottom + tick + gap}, Align::center, Baseline::top, ink);
+    }
+
+    for (std::size_t index = 0; index < laid.y_ticks.size(); ++index) {
+        const double where = sharp(at(laid.layout.y, laid.y_ticks[index], data, false));
+
+        ruled(pen, Point{left - tick, where}, Point{left, where}, 1, ink);
+        written(pen, font, laid.y_labels.said[index], letters, Point{left - tick - gap, where}, Align::right, Baseline::middle, ink);
+    }
+
+    if (laid.x_labels.power != 0)
+        written(pen, font, "×10" + raised(laid.x_labels.power), letters, Point{right + gap + wide(font, laid.x_labels.said.empty() ? std::string{} : laid.x_labels.said.back(), letters) / 2, bottom + tick + gap}, Align::left, Baseline::top, ink);
+
+    if (laid.y_labels.power != 0) written(pen, font, "×10" + raised(laid.y_labels.power), letters, Point{left, top - gap}, Align::left, Baseline::bottom, ink);
+
+    if (!plot.x.title.empty()) written(pen, font, plot.x.title, letters, Point{(left + right) / 2, area.at.y + area.high - gap}, Align::center, Baseline::bottom, ink);
+
+    if (!plot.y.title.empty()) {
+        pen.save();
+        pen.place(Matrix::turned(-std::numbers::pi / 2).then(Matrix::moved(area.at.x + gap, (top + bottom) / 2)).then(pen.placed()));
+        written(pen, font, plot.y.title, letters, Point{0, 0}, Align::center, Baseline::top, ink);
+        pen.restore();
+    }
+
+    if (!plot.title.empty()) written(pen, font, plot.title, letters * 1.1, Point{(left + right) / 2, area.at.y + gap}, Align::center, Baseline::top, ink);
+}
+
+// Draws the legend of `plot` in its box laid as `laid`: a row for each series named, its sample no
+// wider than half a letter, its mark than a letter, bars as a square.
+void draw_legend(Pen& pen, const Font& font, const Plot& plot, const Laid& laid) {
+    const double letters = plot.letters;
+    const double gap = letters * 0.4;
+    const Color& ink = plot.theme.ink;
+    const Point origin = laid.box.at;
+    const double sample = letters * 2;
+    const double row = letters * 1.4;
+    Path box;
+    Stroke thin;
+
+    thin.width = 1;
+    box.rectangle(laid.box);
+    pen.fill(box, plot.theme.backing);
+    pen.stroke(box, plot.theme.grid, thin);
+
+    std::size_t index = 0;
+
+    for (std::size_t number = 0; number < plot.series.size(); ++number) {
+        const Series& one = plot.series[number];
+
+        if (one.name.empty()) continue;
+
+        const Color color = one.color.value_or(plot.theme.palette.empty() ? ink : plot.theme.palette[number % plot.theme.palette.size()]);
+        const double middle = origin.y + gap + row * (static_cast<double>(index) + 0.5);
+
+        if (one.shape == Shape::bars) {
+            Path swatch;
+
+            swatch.rectangle(Rect{Point{origin.x + gap + sample / 2 - letters * 0.4, middle - letters * 0.4}, letters * 0.8, letters * 0.8});
+            pen.fill(swatch, color);
+        } else if (one.line) {
+            ruled(pen, Point{origin.x + gap, middle}, Point{origin.x + gap + sample, middle}, std::min(one.width, letters / 2), color);
+        }
+
+        marked(pen, one.mark, std::min(one.size, letters), Point{origin.x + gap + sample / 2, middle}, color);
+        written(pen, font, one.name, letters, Point{origin.x + gap + sample + gap, middle}, Align::left, Baseline::middle, ink);
+        ++index;
+    }
+}
+
 }
 
 // The values under the pixel `pixel`, x and y, or none where it lies outside the data.
@@ -1819,24 +2012,18 @@ Layout Plot::laid(const Font& font, Rect area) const {
 }
 
 // The plot drawn with `pen` in `area`, in `font`: the paper, the grid, clipped to the data the heat
-// map and the contours (`heated`, `contoured_lines`), then the series (the bars of each first, as
-// one shape so that bars meeting leave no seam between them, half seen through when
-// `Grouping::over`; then lines, steps as lines turning square at each point, thinned to the points
-// they need within `thinning`, and marks; lines and marks no wider than twice the diagonal of the
-// data, past which they only bury the plot, so that a stroke of any width costs no more than that),
-// the frame with its ticks and labels, the common powers, the titles, the bar of colors of the
-// heat, the legend (its samples no wider than half a letter, their marks than a letter, bars as a
-// square) and the readout. Lines of one pixel stand on the middles of pixels, so that they come out
-// sharp. Returns the layout.
+// map and the contours (`heated`, `contoured_lines`), then the series (`draw_bars`, `draw_series`:
+// lines and marks no wider than twice the diagonal of the data, past which they only bury the plot,
+// so that a stroke of any width costs no more than that), the frame with its ticks and labels, the
+// common powers, the titles (`draw_frame`), the bar of colors of the heat, the legend
+// (`draw_legend`) and the readout. Lines of one pixel stand on the middles of pixels, so that they
+// come out sharp. Returns the layout.
 Layout Plot::drawn(Pen& pen, const Font& font, Rect area) const {
     Laid laid = laying(*this, font, area);
 
     legended(*this, font, laid);
 
     const Rect& data = laid.layout.data;
-    const double gap = letters * 0.4;
-    const double tick = letters * 0.4;
-    const Color& ink = theme.ink;
 
     if (theme.paper) {
         Path ground;
@@ -1851,7 +2038,6 @@ Layout Plot::drawn(Pen& pen, const Font& font, Rect area) const {
     const double right = std::round(data.at.x + data.wide) - 0.5;
     const double top = std::round(data.at.y) + 0.5;
     const double bottom = std::round(data.at.y + data.high) - 0.5;
-    const auto sharp = [](double pixel) { return std::round(pixel - 0.5) + 0.5; };
 
     if (x.grid)
         for (const double one : laid.x_ticks) ruled(pen, Point{sharp(at(laid.layout.x, one, data, true)), top}, Point{sharp(at(laid.layout.x, one, data, true)), bottom}, 1, theme.grid);
@@ -1872,171 +2058,14 @@ Layout Plot::drawn(Pen& pen, const Font& font, Rect area) const {
 
     if (!contours.empty()) contoured_lines(pen, font, *this, laid, reach);
 
-    const std::vector<Block> blocks = blocked(*this, laid.layout.y.spacing() == Spacing::linear ? 0 : laid.layout.y.low());
-
-    for (std::size_t index = 0; index < series.size(); ++index) {
-        Path bars_of;
-
-        for (const Block& block : blocks) {
-            if (block.series != index) continue;
-
-            const double x0 = at(laid.layout.x, block.left, data, true);
-            const double x1 = at(laid.layout.x, block.right, data, true);
-            const double y0 = at(laid.layout.y, block.foot, data, false);
-            const double y1 = at(laid.layout.y, block.top, data, false);
-
-            if (std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0) && std::isfinite(y1)) bars_of.rectangle(Rect{Point{std::min(x0, x1), std::min(y0, y1)}, std::abs(x1 - x0), std::abs(y1 - y0)});
-        }
-
-        Color color = colored(*this, index);
-
-        if (bars == Grouping::over) color.a *= 0.6F;
-
-        pen.fill(bars_of, color);
-    }
-
-    for (std::size_t index = 0; index < series.size(); ++index) {
-        const Series& one = series[index];
-        const Color color = colored(*this, index);
-        std::vector<Point> placed;
-
-        for (const Point& point : one.points) placed.push_back(Point{at(laid.layout.x, point.x, data, true), at(laid.layout.y, point.y, data, false)});
-
-        const std::vector<Point> points = placed;
-
-        if (one.shape == Shape::steps) {
-            std::vector<Point> stairs;
-
-            for (std::size_t at = 0; at < placed.size(); ++at) {
-                const bool here = std::isfinite(placed[at].x) && std::isfinite(placed[at].y);
-                const bool before = at > 0 && std::isfinite(placed[at - 1].x) && std::isfinite(placed[at - 1].y);
-
-                if (here && before) stairs.push_back(Point{placed[at].x, placed[at - 1].y});
-
-                stairs.push_back(placed[at]);
-            }
-
-            placed = std::move(stairs);
-        }
-
-        if (one.line && one.shape != Shape::bars) {
-            Path path;
-            std::vector<Point> run;
-            const auto ended = [&] {
-                const std::vector<Point> kept = thinned(run, thinning);
-
-                for (std::size_t at = 0; at < kept.size(); ++at) {
-                    if (at == 0) path.move(kept[at]);
-                    else path.line(kept[at]);
-                }
-
-                run.clear();
-            };
-
-            for (const Point& point : placed) {
-                if (std::isfinite(point.x) && std::isfinite(point.y)) run.push_back(point);
-                else ended();
-            }
-
-            ended();
-
-            Stroke style;
-
-            style.width = std::min(one.width, reach);
-            style.join = drawing::Join::round;
-            style.cap = drawing::Cap::round;
-            pen.stroke(path, color, style);
-        }
-
-        for (const Point& point : points)
-            if (std::isfinite(point.x) && std::isfinite(point.y)) marked(pen, one.mark, std::min(one.size, reach), point, color);
-    }
-
+    draw_bars(pen, *this, laid);
+    draw_series(pen, *this, laid, reach);
     pen.restore();
-
-    Path frame;
-
-    frame.rectangle(Rect{Point{left, top}, right - left, bottom - top});
-
-    Stroke thin;
-
-    thin.width = 1;
-    pen.stroke(frame, ink, thin);
-
-    for (const double one : laid.x_minor) ruled(pen, Point{sharp(at(laid.layout.x, one, data, true)), bottom}, Point{sharp(at(laid.layout.x, one, data, true)), bottom + tick / 2}, 1, ink);
-
-    for (const double one : laid.y_minor) ruled(pen, Point{left - tick / 2, sharp(at(laid.layout.y, one, data, false))}, Point{left, sharp(at(laid.layout.y, one, data, false))}, 1, ink);
-
-    for (std::size_t index = 0; index < laid.x_ticks.size(); ++index) {
-        const double where = sharp(at(laid.layout.x, laid.x_ticks[index], data, true));
-
-        ruled(pen, Point{where, bottom}, Point{where, bottom + tick}, 1, ink);
-        written(pen, font, laid.x_labels.said[index], letters, Point{where, bottom + tick + gap}, Align::center, Baseline::top, ink);
-    }
-
-    for (std::size_t index = 0; index < laid.y_ticks.size(); ++index) {
-        const double where = sharp(at(laid.layout.y, laid.y_ticks[index], data, false));
-
-        ruled(pen, Point{left - tick, where}, Point{left, where}, 1, ink);
-        written(pen, font, laid.y_labels.said[index], letters, Point{left - tick - gap, where}, Align::right, Baseline::middle, ink);
-    }
-
-    if (laid.x_labels.power != 0)
-        written(pen, font, "×10" + raised(laid.x_labels.power), letters, Point{right + gap + wide(font, laid.x_labels.said.empty() ? std::string{} : laid.x_labels.said.back(), letters) / 2, bottom + tick + gap}, Align::left, Baseline::top, ink);
-
-    if (laid.y_labels.power != 0) written(pen, font, "×10" + raised(laid.y_labels.power), letters, Point{left, top - gap}, Align::left, Baseline::bottom, ink);
-
-    if (!x.title.empty()) written(pen, font, x.title, letters, Point{(left + right) / 2, area.at.y + area.high - gap}, Align::center, Baseline::bottom, ink);
-
-    if (!y.title.empty()) {
-        pen.save();
-        pen.place(Matrix::turned(-std::numbers::pi / 2).then(Matrix::moved(area.at.x + gap, (top + bottom) / 2)).then(pen.placed()));
-        written(pen, font, y.title, letters, Point{0, 0}, Align::center, Baseline::top, ink);
-        pen.restore();
-    }
-
-    if (!title.empty()) written(pen, font, title, letters * 1.1, Point{(left + right) / 2, area.at.y + gap}, Align::center, Baseline::top, ink);
+    draw_frame(pen, font, *this, laid, area);
 
     if (laid.layout.bar) barred(pen, font, *this, laid, area);
 
-    if (laid.layout.legend == Corner::none) {
-        read(*this, pen, font, laid);
-
-        return laid.layout;
-    }
-
-    const Point origin = laid.box.at;
-    const double sample = letters * 2;
-    const double row = letters * 1.4;
-    Path box;
-
-    box.rectangle(laid.box);
-    pen.fill(box, theme.backing);
-    pen.stroke(box, theme.grid, thin);
-
-    std::size_t index = 0;
-
-    for (std::size_t number = 0; number < series.size(); ++number) {
-        const Series& one = series[number];
-
-        if (one.name.empty()) continue;
-
-        const Color color = one.color.value_or(theme.palette.empty() ? ink : theme.palette[number % theme.palette.size()]);
-        const double middle = origin.y + gap + row * (static_cast<double>(index) + 0.5);
-
-        if (one.shape == Shape::bars) {
-            Path swatch;
-
-            swatch.rectangle(Rect{Point{origin.x + gap + sample / 2 - letters * 0.4, middle - letters * 0.4}, letters * 0.8, letters * 0.8});
-            pen.fill(swatch, color);
-        } else if (one.line) {
-            ruled(pen, Point{origin.x + gap, middle}, Point{origin.x + gap + sample, middle}, std::min(one.width, letters / 2), color);
-        }
-
-        marked(pen, one.mark, std::min(one.size, letters), Point{origin.x + gap + sample / 2, middle}, color);
-        written(pen, font, one.name, letters, Point{origin.x + gap + sample + gap, middle}, Align::left, Baseline::middle, ink);
-        ++index;
-    }
+    if (laid.layout.legend != Corner::none) draw_legend(pen, font, *this, laid);
 
     read(*this, pen, font, laid);
 

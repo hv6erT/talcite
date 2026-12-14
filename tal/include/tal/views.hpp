@@ -160,6 +160,16 @@ private:
 
     void abandoned();
 
+    void answer_editor_key(KeyEvent& what);
+
+    void reorder_by_key(KeyEvent& what);
+
+    void move_by_key(KeyEvent& what);
+
+    void reorder_by_mouse(MouseEvent& what);
+
+    void answer_mouse(MouseEvent& what);
+
     std::shared_ptr<Model> model_;
     std::vector<std::size_t> marks_;
     std::size_t top_ = 0;

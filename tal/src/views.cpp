@@ -53,168 +53,183 @@ List::List(std::shared_ptr<Model> model) : model_(std::move(model)) {
 
     told_ = model_->on<Changes>([this](Changes& what) { changed(what); });
 
-    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
-        if (editor_ == nullptr || &what.target() != editor_) return;
-
-        what.take();
-
-        if (what.key == Key{Code::enter}) {
-            Entered one{*edited_, *editor_->text, false};
-
-            notified(one);
-        } else if (what.key == Key{Code::escape}) {
-            abandoned();
-        }
-    }));
-
+    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { answer_editor_key(what); }));
     hooks_.add(on<Changed>([this](Changed& what) {
         if (what.of(current)) lit();
     }));
+    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { reorder_by_key(what); }));
+    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { move_by_key(what); }));
+    hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) { reorder_by_mouse(what); }));
+    hooks_.add(on<DragOver>([this](DragOver& what) { leaned(what.screen); }));
+    hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) { answer_mouse(what); }));
+}
 
-    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
-        const std::size_t many = extent();
+// A key the field of a cell edited leaves: Enter tells `Entered`, Esc closes the field and tells
+// `Abandoned`; the others do nothing, so that neither the list nor the program above acts on them.
+void List::answer_editor_key(KeyEvent& what) {
+    if (editor_ == nullptr || &what.target() != editor_) return;
 
-        if (many == 0 || !*reorderable || what.key.mods() != Mods{.alt = true}) return;
+    what.take();
 
-        const std::size_t here = shown();
-        const bool up = what.key.code() == Code::up;
+    if (what.key == Key{Code::enter}) {
+        Entered one{*edited_, *editor_->text, false};
 
-        if ((!up && what.key.code() != Code::down) || (up && here == 0) || (!up && here + 1 >= many)) return;
-
-        what.take();
-
-        Reordered one{here, up ? here - 1 : here + 1};
-
-        current = one.to;
         notified(one);
-    }));
+    } else if (what.key == Key{Code::escape}) {
+        abandoned();
+    }
+}
 
-    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
-        const std::size_t many = extent();
+// Alt+↑ or Alt+↓ on a list that may be reordered: tells `Reordered` with the row current and the
+// one above or below it, which becomes current.
+void List::reorder_by_key(KeyEvent& what) {
+    const std::size_t many = extent();
 
-        if (many == 0 || what.key.mods() != Mods{}) return;
+    if (many == 0 || !*reorderable || what.key.mods() != Mods{.alt = true}) return;
 
-        const std::size_t page = std::max<std::size_t>(window_, 1);
-        const std::size_t here = shown();
+    const std::size_t here = shown();
+    const bool up = what.key.code() == Code::up;
 
-        switch (what.key.code()) {
-            case Code::up: current = here == 0 ? 0 : here - 1; break;
-            case Code::down: current = std::min(here + 1, many - 1); break;
-            case Code::pageup: moved(here > page ? here - page : 0, top_ > page ? top_ - page : 0); break;
-            case Code::pagedown: moved(std::min(here + page, many - 1), top_ + page); break;
-            case Code::home: current = 0; break;
-            case Code::end: current = many - 1; break;
-            case Code::enter: {
-                Picked one{here};
+    if ((!up && what.key.code() != Code::down) || (up && here == 0) || (!up && here + 1 >= many)) return;
 
-                what.take();
-                notified(one);
+    what.take();
 
-                return;
-            }
-            default: return;
-        }
+    Reordered one{here, up ? here - 1 : here + 1};
 
-        what.take();
-    }));
+    current = one.to;
+    notified(one);
+}
 
-    hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
-        if (!*reorderable || what.button != MouseButton::left) return;
+// The cursor moved by the keys: a row up or down, a page (the view with it), the first or the last
+// row; Enter tells `Picked`.
+void List::move_by_key(KeyEvent& what) {
+    const std::size_t many = extent();
 
-        if (what.press == Press::down) {
-            lifting_ = under(what.at);
-            landing_.reset();
+    if (many == 0 || what.key.mods() != Mods{}) return;
 
-            if (lifting_) capture();
+    const std::size_t page = std::max<std::size_t>(window_, 1);
+    const std::size_t here = shown();
 
-            return;
-        }
-
-        if (!lifting_) return;
-
-        if (what.press == Press::move) {
-            const std::size_t row = nearest(what.at);
+    switch (what.key.code()) {
+        case Code::up: current = here == 0 ? 0 : here - 1; break;
+        case Code::down: current = std::min(here + 1, many - 1); break;
+        case Code::pageup: moved(here > page ? here - page : 0, top_ > page ? top_ - page : 0); break;
+        case Code::pagedown: moved(std::min(here + page, many - 1), top_ + page); break;
+        case Code::home: current = 0; break;
+        case Code::end: current = many - 1; break;
+        case Code::enter: {
+            Picked one{here};
 
             what.take();
-
-            if (row == landing_.value_or(*lifting_)) return;
-
-            landing_ = row;
-            state(State::drag, true);
-            repaint();
-
-            return;
-        }
-
-        if (what.press != Press::up) return;
-
-        const std::size_t from = *lifting_;
-        const std::optional<std::size_t> to = landing_;
-
-        lifting_.reset();
-        landing_.reset();
-        state(State::drag, false);
-        repaint();
-
-        if (!to || *to == from || std::max(from, *to) >= extent()) return;
-
-        what.take();
-
-        Reordered one{from, *to};
-
-        current = *to;
-        notified(one);
-    }));
-
-    hooks_.add(on<DragOver>([this](DragOver& what) { leaned(what.screen); }));
-
-    hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
-        if (what.press == Press::wheel) {
-            if (what.axis != Axis::vertical) return;
-
-            const std::size_t was = top_;
-
-            top(stepped(top_, -static_cast<long long>(wheeled) * what.steps));
-
-            if (top_ != was) what.take();
-
-            return;
-        }
-
-        if (what.button != MouseButton::left || (what.press != Press::click && what.press != Press::double_click)) return;
-
-        const std::optional<std::size_t> row = under(what.at);
-
-        if (!row) return;
-
-        what.take();
-
-        if (what.press == Press::double_click) {
-            Picked one{*row};
-
             notified(one);
 
             return;
         }
+        default: return;
+    }
 
-        current = *row;
-        clicked(*row, what.at.x - inset().left);
+    what.take();
+}
 
-        const Sides in = inset();
-        const int wide = area().size.wide - in.left - in.right;
-        const std::size_t at = *row;
+// The left button pressed on a row of a list that may be reordered and moved: the rows show as
+// they would stand (the state `drag`), and the release tells `Reordered` with where the row was
+// and where it goes, which becomes current.
+void List::reorder_by_mouse(MouseEvent& what) {
+    if (!*reorderable || what.button != MouseButton::left) return;
 
-        if (at >= extent()) return;
+    if (what.press == Press::down) {
+        lifting_ = under(what.at);
+        landing_.reset();
 
-        std::string address = controlling::addressed(wide, what.at.x - in.left, rendering(), [this, at](Canvas& onto) { drawn(onto, at, States{}); });
+        if (lifting_) capture();
 
-        if (address.empty()) return;
+        return;
+    }
 
-        Followed one{std::move(address)};
+    if (!lifting_) return;
+
+    if (what.press == Press::move) {
+        const std::size_t row = nearest(what.at);
+
+        what.take();
+
+        if (row == landing_.value_or(*lifting_)) return;
+
+        landing_ = row;
+        state(State::drag, true);
+        repaint();
+
+        return;
+    }
+
+    if (what.press != Press::up) return;
+
+    const std::size_t from = *lifting_;
+    const std::optional<std::size_t> to = landing_;
+
+    lifting_.reset();
+    landing_.reset();
+    state(State::drag, false);
+    repaint();
+
+    if (!to || *to == from || std::max(from, *to) >= extent()) return;
+
+    what.take();
+
+    Reordered one{from, *to};
+
+    current = *to;
+    notified(one);
+}
+
+// The wheel moves the view; a click makes a row current (`clicked`) and tells `Followed` for an
+// address under it, a double click tells `Picked`.
+void List::answer_mouse(MouseEvent& what) {
+    if (what.press == Press::wheel) {
+        if (what.axis != Axis::vertical) return;
+
+        const std::size_t was = top_;
+
+        top(stepped(top_, -static_cast<long long>(wheeled) * what.steps));
+
+        if (top_ != was) what.take();
+
+        return;
+    }
+
+    if (what.button != MouseButton::left || (what.press != Press::click && what.press != Press::double_click)) return;
+
+    const std::optional<std::size_t> row = under(what.at);
+
+    if (!row) return;
+
+    what.take();
+
+    if (what.press == Press::double_click) {
+        Picked one{*row};
 
         notified(one);
-        controlling::unheeded(*this, one);
-    }));
+
+        return;
+    }
+
+    current = *row;
+    clicked(*row, what.at.x - inset().left);
+
+    const Sides in = inset();
+    const int wide = area().size.wide - in.left - in.right;
+    const std::size_t at = *row;
+
+    if (at >= extent()) return;
+
+    std::string address = controlling::addressed(wide, what.at.x - in.left, rendering(), [this, at](Canvas& onto) { drawn(onto, at, States{}); });
+
+    if (address.empty()) return;
+
+    Followed one{std::move(address)};
+
+    notified(one);
+    controlling::unheeded(*this, one);
 }
 
 // Marks the row `row` (`on`) or takes its mark away; a row past the last throws std::out_of_range.

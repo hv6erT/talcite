@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace tal::sixeling {
@@ -208,154 +210,130 @@ void flushed(char sign, std::size_t run, std::string& into) {
     into.append(run, sign);
 }
 
+// The color index of a transparent pixel, which belongs to no color.
+constexpr std::uint16_t transparent = std::numeric_limits<std::uint16_t>::max();
+
+// Whether the pixel `at` of `bytes` (RGBA) is seen: solid enough to be drawn.
+bool seen_at(const Bytes& bytes, std::size_t at) { return sample(bytes[at * 4 + 3]) >= solid; }
+
+// The color of the pixel `at` of `bytes` (RGBA).
+Tone tone_at(const Bytes& bytes, std::size_t at) {
+    return Tone{sample(bytes[at * 4]), sample(bytes[at * 4 + 1]), sample(bytes[at * 4 + 2])};
 }
 
-// Encodes frame `still` of the image as a complete sixel sequence (DCS to ST) with at most `colors`
-// colors (clamped to 1-256). Returns an empty string when the image is empty or has no such frame.
-std::string sixel(const media::Pixels& one, std::size_t still, std::size_t colors) {
-    if (!one.held() || still >= one.stills().size()) return {};
+// The bucket of 5x5x5 bits of `tone`.
+std::size_t bin_of(Tone tone) {
+    return (static_cast<std::size_t>(tone.red >> 3) << 10) | (static_cast<std::size_t>(tone.green >> 3) << 5) |
+           static_cast<std::size_t>(tone.blue >> 3);
+}
 
-    const media::Size size = one.size();
-    const Bytes& bytes = one.stills()[still].rgba;
-
-    const std::size_t wide = size.width;
-    const std::size_t full = size.height;
-    const std::size_t high = full >= 6 ? full - full % 6 : full;
-
-    colors = std::clamp<std::size_t>(colors, 1, 256);
-
-    const std::size_t count = wide * high;
-
-    const auto seen = [&bytes](std::size_t at) { return sample(bytes[at * 4 + 3]) >= solid; };
-
-    const auto tone_at = [&bytes](std::size_t at) {
-        return Tone{sample(bytes[at * 4]), sample(bytes[at * 4 + 1]), sample(bytes[at * 4 + 2])};
-    };
-
-    const auto key_of = [](Tone tone) {
-        return (static_cast<std::size_t>(tone.red >> 3) << 10) | (static_cast<std::size_t>(tone.green >> 3) << 5) |
-               static_cast<std::size_t>(tone.blue >> 3);
-    };
-
-    // The color index of every pixel; `none` is a transparent pixel.
-    constexpr std::uint16_t none = std::numeric_limits<std::uint16_t>::max();
-
-    std::vector<std::uint16_t> picked(count, none);
+// The palette of an image and the index of every pixel in it (`transparent` for one not seen).
+struct Paletted {
+    std::vector<std::uint16_t> picked;
     std::vector<Tone> palette;
+};
 
-    // First the exact attempt: colors are counted directly as long as there are no more than
-    // allowed. A logo or an icon ends here, with a palette in color order and the index found by
-    // binary search.
+// The first `count` pixels of `bytes` by their own colors, when they have no more than `colors`: a
+// logo or an icon ends here, with a palette in color order and the index found by binary search.
+// None for more colors.
+std::optional<Paletted> exactly_paletted(const Bytes& bytes, std::size_t count, std::size_t colors) {
     std::unordered_map<std::uint32_t, std::size_t> exact;
-    bool fits = true;
 
     exact.reserve(colors * 2);
 
-    for (std::size_t at = 0; at < count && fits; ++at) {
-        if (!seen(at)) continue;
+    for (std::size_t at = 0; at < count; ++at) {
+        if (!seen_at(bytes, at)) continue;
 
-        const Tone tone = tone_at(at);
+        const Tone tone = tone_at(bytes, at);
 
         ++exact[(static_cast<std::uint32_t>(tone.red) << 16) | (static_cast<std::uint32_t>(tone.green) << 8) | tone.blue];
-        fits = exact.size() <= colors;
+
+        if (exact.size() > colors) return std::nullopt;
     }
 
-    if (fits) {
-        for (const auto& [key, many] : exact)
-            palette.push_back(Tone{static_cast<std::uint8_t>(key >> 16), static_cast<std::uint8_t>(key >> 8),
-                                   static_cast<std::uint8_t>(key)});
+    Paletted made{std::vector<std::uint16_t>(count, transparent), {}};
 
-        std::sort(palette.begin(), palette.end());
+    for (const auto& [key, many] : exact)
+        made.palette.push_back(Tone{static_cast<std::uint8_t>(key >> 16), static_cast<std::uint8_t>(key >> 8),
+                                    static_cast<std::uint8_t>(key)});
 
-        for (std::size_t at = 0; at < count; ++at)
-            if (seen(at))
-                picked[at] = static_cast<std::uint16_t>(std::lower_bound(palette.begin(), palette.end(), tone_at(at)) -
-                                                        palette.begin());
-    } else {
-        // A photo: colors go into 5x5x5-bit buckets with channel sums, so median cut splits at most
-        // 32768 buckets rather than hundreds of thousands of colors, and a box's mean still comes
-        // out exact. A bucket gets its nearest palette color once, for its own mean.
-        struct Bin {
-            std::size_t many = 0;
-            std::uint64_t sums[3] = {};
-        };
+    std::sort(made.palette.begin(), made.palette.end());
 
-        std::vector<Bin> bins(32 * 32 * 32);
+    for (std::size_t at = 0; at < count; ++at)
+        if (seen_at(bytes, at))
+            made.picked[at] = static_cast<std::uint16_t>(
+                std::lower_bound(made.palette.begin(), made.palette.end(), tone_at(bytes, at)) - made.palette.begin());
 
-        for (std::size_t at = 0; at < count; ++at) {
-            if (!seen(at)) continue;
+    return made;
+}
 
-            const Tone tone = tone_at(at);
-            Bin& bin = bins[key_of(tone)];
+// The first `count` pixels of `bytes` of a photo by a palette of `colors`: colors go into 5x5x5-bit
+// buckets with channel sums, so median cut splits at most 32768 buckets rather than hundreds of
+// thousands of colors, and a box's mean still comes out exact. A bucket gets its nearest palette
+// color once, for its own mean.
+Paletted binned_paletted(const Bytes& bytes, std::size_t count, std::size_t colors) {
+    struct Bin {
+        std::size_t many = 0;
+        std::uint64_t sums[3] = {};
+    };
 
-            ++bin.many;
-            bin.sums[0] += tone.red;
-            bin.sums[1] += tone.green;
-            bin.sums[2] += tone.blue;
-        }
+    std::vector<Bin> bins(32 * 32 * 32);
 
-        std::vector<Counted> all;
-        std::vector<std::size_t> keys;
+    for (std::size_t at = 0; at < count; ++at) {
+        if (!seen_at(bytes, at)) continue;
 
-        for (std::size_t key = 0; key < bins.size(); ++key) {
-            const Bin& bin = bins[key];
+        const Tone tone = tone_at(bytes, at);
+        Bin& bin = bins[bin_of(tone)];
 
-            if (bin.many == 0) continue;
-
-            const auto mean = [&bin](std::uint64_t sum) {
-                return static_cast<std::uint8_t>((sum + bin.many / 2) / bin.many);
-            };
-
-            all.push_back(Counted{Tone{mean(bin.sums[0]), mean(bin.sums[1]), mean(bin.sums[2])}, bin.many});
-            keys.push_back(key);
-        }
-
-        std::vector<Tone> means;
-
-        means.reserve(all.size());
-
-        for (const Counted& counted : all) means.push_back(counted.tone);
-
-        palette = palette_of(std::move(all), colors);
-
-        std::vector<std::uint16_t> chosen(bins.size(), none);
-
-        for (std::size_t at = 0; at < keys.size(); ++at)
-            chosen[keys[at]] = static_cast<std::uint16_t>(nearest(means[at], palette));
-
-        for (std::size_t at = 0; at < count; ++at)
-            if (seen(at)) picked[at] = chosen[key_of(tone_at(at))];
+        ++bin.many;
+        bin.sums[0] += tone.red;
+        bin.sums[1] += tone.green;
+        bin.sums[2] += tone.blue;
     }
 
-    std::string made = "\x1bP0;1;0q\"1;1;";
+    std::vector<Counted> all;
+    std::vector<std::size_t> keys;
 
-    number(wide, made);
-    made += ';';
-    number(high, made);
+    for (std::size_t key = 0; key < bins.size(); ++key) {
+        const Bin& bin = bins[key];
 
-    for (std::size_t at = 0; at < palette.size(); ++at) {
-        const auto percent = [](std::uint8_t value) { return static_cast<std::size_t>((value * 100 + 127) / 255); };
+        if (bin.many == 0) continue;
 
-        made += '#';
-        number(at, made);
-        made += ";2;";
-        number(percent(palette[at].red), made);
-        made += ';';
-        number(percent(palette[at].green), made);
-        made += ';';
-        number(percent(palette[at].blue), made);
+        const auto mean = [&bin](std::uint64_t sum) { return static_cast<std::uint8_t>((sum + bin.many / 2) / bin.many); };
+
+        all.push_back(Counted{Tone{mean(bin.sums[0]), mean(bin.sums[1]), mean(bin.sums[2])}, bin.many});
+        keys.push_back(key);
     }
 
-    // Each band is walked once: every pixel adds its bit to the column of its color, and each color
-    // remembers its first and last occupied column. A color's pass starts with the empty columns as
-    // one ! repeat and ends at the last occupied column; empty columns at the end draw nothing, so
-    // they are not written.
-    std::vector<std::uint8_t> bits(palette.size() * wide);
-    std::vector<std::size_t> first(palette.size(), wide);
-    std::vector<std::size_t> last(palette.size(), 0);
+    std::vector<Tone> means;
+
+    means.reserve(all.size());
+
+    for (const Counted& counted : all) means.push_back(counted.tone);
+
+    Paletted made{std::vector<std::uint16_t>(count, transparent), palette_of(std::move(all), colors)};
+    std::vector<std::uint16_t> chosen(bins.size(), transparent);
+
+    for (std::size_t at = 0; at < keys.size(); ++at) chosen[keys[at]] = static_cast<std::uint16_t>(nearest(means[at], made.palette));
+
+    for (std::size_t at = 0; at < count; ++at)
+        if (seen_at(bytes, at)) made.picked[at] = chosen[bin_of(tone_at(bytes, at))];
+
+    return made;
+}
+
+// Writes into `made` the bands of six rows of the image `wide` by `high` whose pixels are `picked`
+// of a palette of `colors`. Each band is walked once: every pixel adds its bit to the column of its
+// color, and each color remembers its first and last occupied column. A color's pass starts with
+// the empty columns as one ! repeat and ends at the last occupied column; empty columns at the end
+// draw nothing, so they are not written.
+void write_bands(std::string& made, const std::vector<std::uint16_t>& picked, std::size_t colors, std::size_t wide, std::size_t high) {
+    std::vector<std::uint8_t> bits(colors * wide);
+    std::vector<std::size_t> first(colors, wide);
+    std::vector<std::size_t> last(colors, 0);
     std::vector<std::uint16_t> used;
 
-    used.reserve(palette.size());
+    used.reserve(colors);
 
     for (std::size_t top = 0; top < high; top += 6) {
         const std::size_t rows = std::min<std::size_t>(6, high - top);
@@ -366,7 +344,7 @@ std::string sixel(const media::Pixels& one, std::size_t still, std::size_t color
             for (std::size_t x = 0; x < wide; ++x) {
                 const std::uint16_t which = picked[(top + row) * wide + x];
 
-                if (which == none) continue;
+                if (which == transparent) continue;
 
                 if (first[which] == wide) used.push_back(which);
 
@@ -419,7 +397,49 @@ std::string sixel(const media::Pixels& one, std::size_t still, std::size_t color
 
         if (top + 6 < high) made += '-';
     }
+}
 
+}
+
+// Encodes frame `still` of the image as a complete sixel sequence (DCS to ST) with at most `colors`
+// colors (clamped to 1-256): its own colors when they fit (`exactly_paletted`), else a palette cut
+// of them (`binned_paletted`), the bands of six rows after the palette (`write_bands`). Returns an
+// empty string when the image is empty or has no such frame.
+std::string sixel(const media::Pixels& one, std::size_t still, std::size_t colors) {
+    if (!one.held() || still >= one.stills().size()) return {};
+
+    const media::Size size = one.size();
+    const Bytes& bytes = one.stills()[still].rgba;
+    const std::size_t wide = size.width;
+    const std::size_t full = size.height;
+    const std::size_t high = full >= 6 ? full - full % 6 : full;
+    const std::size_t count = wide * high;
+
+    colors = std::clamp<std::size_t>(colors, 1, 256);
+
+    std::optional<Paletted> exact = exactly_paletted(bytes, count, colors);
+    const Paletted paletted = exact ? std::move(*exact) : binned_paletted(bytes, count, colors);
+    const std::vector<Tone>& palette = paletted.palette;
+    std::string made = "\x1bP0;1;0q\"1;1;";
+
+    number(wide, made);
+    made += ';';
+    number(high, made);
+
+    for (std::size_t at = 0; at < palette.size(); ++at) {
+        const auto percent = [](std::uint8_t value) { return static_cast<std::size_t>((value * 100 + 127) / 255); };
+
+        made += '#';
+        number(at, made);
+        made += ";2;";
+        number(percent(palette[at].red), made);
+        made += ';';
+        number(percent(palette[at].green), made);
+        made += ';';
+        number(percent(palette[at].blue), made);
+    }
+
+    write_bands(made, paletted.picked, palette.size(), wide, high);
     made += "\x1b\\";
 
     return made;

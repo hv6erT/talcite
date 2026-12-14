@@ -686,20 +686,25 @@ Bytes id3v1_edited(std::span<const std::byte> old, const Edit& edit) {
     return made;
 }
 
-// The plan of an MP3 (or anything behind an ID3v2 tag): the tag made anew in its own version (2.4
-// for a file without one), the frames `edit` changes in place of theirs, the rest as they were,
-// room left after them; the sound kept; an ID3v1 tag at the end changed too. A tag of 2.2 is not
-// written.
-Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
-    const Bytes head = co_await from.read(0, 10);
+// The ID3v2 tag at the start of a file: its version (4 for a file without one), its frames and
+// where the sound starts after it (and its footer).
+struct Id3Held {
     std::uint8_t version = 4;
     std::vector<Frame> frames;
     std::uint64_t sound = 0;
+};
+
+// The ID3v2 tag at the start of `from`, `size` long, its frames read past an extended header and
+// resynchronized in 2.3. Throws Trouble unsupported for a version other than 2.3 and 2.4, Trouble
+// malformed for a tag or its extended header running past their ends.
+Task<Id3Held> id3_held(Reader& from, std::uint64_t size) {
+    const Bytes head = co_await from.read(0, 10);
+    Id3Held made;
 
     if (begins(head, 0, "ID3") && head.size() == 10) {
-        version = byte_at(head, 3);
+        made.version = byte_at(head, 3);
 
-        if (version < 3 || version > 4) throw Trouble{Kind::unsupported, "An ID3v2." + std::to_string(version) + " tag is not written."};
+        if (made.version < 3 || made.version > 4) throw Trouble{Kind::unsupported, "An ID3v2." + std::to_string(made.version) + " tag is not written."};
 
         const std::uint8_t flags = byte_at(head, 5);
         const std::uint64_t length = synchsafe_at(head, 6);
@@ -708,17 +713,31 @@ Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& 
 
         Bytes body = co_await from.read(10, static_cast<std::size_t>(length));
 
-        if (version == 3 && (flags & 0x80) != 0) body = resynchronized(body);
+        if (made.version == 3 && (flags & 0x80) != 0) body = resynchronized(body);
 
         std::size_t start = 0;
 
-        if ((flags & 0x40) != 0 && body.size() >= 4) start = version == 4 ? static_cast<std::size_t>(synchsafe_at(body, 0)) : 4 + static_cast<std::size_t>(big_at(body, 0, 4));
+        if ((flags & 0x40) != 0 && body.size() >= 4) start = made.version == 4 ? static_cast<std::size_t>(synchsafe_at(body, 0)) : 4 + static_cast<std::size_t>(big_at(body, 0, 4));
 
         if (start > body.size()) throw Trouble{Kind::malformed, "The extended header of the ID3v2 tag runs past it."};
 
-        frames = frames_of(std::span<const std::byte>{body}.subspan(start), version);
-        sound = 10 + length + (version == 4 && (flags & 0x10) != 0 ? 10 : 0);
+        made.frames = frames_of(std::span<const std::byte>{body}.subspan(start), made.version);
+        made.sound = 10 + length + (made.version == 4 && (flags & 0x10) != 0 ? 10 : 0);
     }
+
+    co_return made;
+}
+
+// The plan of an MP3 (or anything behind an ID3v2 tag): the tag made anew in its own version (2.4
+// for a file without one), the frames `edit` changes in place of theirs, the rest as they were,
+// room left after them; the sound kept; an ID3v1 tag at the end changed too. A tag of 2.2 is not
+// written.
+Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
+    Task<Id3Held> reading = id3_held(from, size);
+    Id3Held held = co_await std::move(reading);
+    const std::uint8_t version = held.version;
+    std::vector<Frame>& frames = held.frames;
+    const std::uint64_t sound = held.sound;
 
     std::vector<Bytes> written;
     const auto dropped = [&frames](const std::vector<std::string_view>& ids, const std::function<bool(const Frame&)>& also) {

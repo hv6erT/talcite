@@ -194,10 +194,134 @@ Task<Bytes> Held::read(std::uint64_t at, std::size_t much) {
     co_return Bytes(bytes_.begin() + static_cast<std::ptrdiff_t>(from), bytes_.begin() + static_cast<std::ptrdiff_t>(from + taken));
 }
 
+namespace tagging {
+
+namespace {
+
+// Reads into `out` what `from` (`size` long) holds when it is a container known by its magic bytes
+// at `audio` (the first of them, `head`) and stands after no ID3v2 tag: Ogg, a picture (JPEG, PNG,
+// WebP, TIFF and its raws, HEIF and AVIF), MP4, Matroska, AVI, a sidecar of XMP, an MPEG transport
+// stream. Whether it is one of them.
+Task<bool> gather_container(Reader& from, std::uint64_t size, std::uint64_t audio, const Bytes& head, Gathered& out) {
+    if (starts(head, "OggS")) {
+        co_await ogg(from, size, out);
+
+        co_return true;
+    }
+
+    if (starts(head, "\xFF\xD8\xFF")) {
+        co_await jpeg(from, size, out);
+
+        co_return true;
+    }
+
+    if (starts(head, "\x89PNG\r\n\x1A\n")) {
+        co_await png(from, size, out);
+
+        co_return true;
+    }
+
+    if (starts(head, "RIFF") && starts(head, "WEBP", 8)) {
+        co_await webp(from, size, out);
+
+        co_return true;
+    }
+
+    if ((starts(head, std::string_view{"II*\0", 4}) || starts(head, std::string_view{"MM\0*", 4}) || starts(head, "IIRO") ||
+                    starts(head, "IIRS") || starts(head, "MMOR") || starts(head, std::string_view{"IIU\0", 4}))) {
+        co_await tiff(from, size, out);
+
+        co_return true;
+    }
+
+    if (starts(head, "ftyp", 4)) {
+        const std::string_view brand = head.size() >= 12 ? std::string_view{reinterpret_cast<const char*>(head.data()) + 8, 4} : std::string_view{};
+        const bool avif = brand == "avif" || brand == "avis";
+
+        if (avif || brand == "heic" || brand == "heix" || brand == "heim" || brand == "heis" || brand == "hevc" || brand == "hevx" || brand == "mif1" ||
+            brand == "msf1") {
+            co_await heif(from, size, avif, out);
+
+            co_return true;
+        }
+
+        co_await mp4(from, size, out);
+
+        co_return true;
+    }
+
+    if (starts(head, "\x1A\x45\xDF\xA3")) {
+        co_await matroska(from, size, out);
+
+        co_return true;
+    }
+
+    if (starts(head, "RIFF") && starts(head, "AVI ", 8)) {
+        co_await avi(from, size, out);
+
+        co_return true;
+    }
+
+    const Bytes start = co_await from.read(audio, 1024);
+
+    if (xmp_marked(std::string_view{reinterpret_cast<const char*>(start.data()), start.size()})) {
+        co_await sidecar(from, size, out);
+
+        co_return true;
+    }
+
+    if (head.size() > 4 && (head[0] == std::byte{0x47} || head[4] == std::byte{0x47})) {
+        const Bytes opening = co_await from.read(0, 3 * 192);
+
+        for (const std::size_t step : {std::size_t{188}, std::size_t{192}}) {
+            if (!transported(opening, step)) continue;
+
+            co_await mpegts(from, size, step, out);
+
+            co_return true;
+        }
+    }
+
+    co_return false;
+}
+
+// Reads into `out` the MPEG audio of `from` (`size` long) from `audio`, with the trailing tags,
+// which belong to it only when there are frames or an ID3v2 tag stood before (`tagged`). MPEG
+// audio has no signature, so we look for frames; the trailing tags mark the end of the stream, so
+// they are read first, collected aside and joined only after recognition. The aside picture list
+// starts with the pictures already gathered, so that picture numbers from APE continue after those
+// from ID3v2.
+Task<void> gather_mpeg(Reader& from, std::uint64_t size, std::uint64_t audio, bool tagged, Gathered& out) {
+    Description trail;
+    Gathered after{trail, out};
+
+    trail.pictures = out.into.pictures;
+
+    const std::uint64_t end = co_await trailing(from, size, after);
+    Walk stream{from, size, audio, end};
+    const bool heard = co_await mpeg(stream, out);
+
+    if (!heard && !tagged) co_return;
+
+    for (Field& one : trail.fields) out.into.fields.push_back(std::move(one));
+
+    for (std::size_t at = out.into.pictures.size(); at < trail.pictures.size(); ++at) out.into.pictures.push_back(std::move(trail.pictures[at]));
+
+    out.found = out.found || after.found;
+    out.refused = out.refused.empty() ? after.refused : out.refused;
+
+    if (trail.damaged) out.damaged();
+}
+
+}
+
+}
+
 // Reads the whole file into `out`: ID3v2 and a leading APE tag first, then the container recognized
 // by its magic bytes, which decides whether the trailing tags are read and where the stream ends;
-// a sidecar of XMP by its packet. Describing a file and handing out a picture both go through here. The size of the file sets the
-// budget of unpacking (`unpackable`).
+// a sidecar of XMP by its packet (`gather_container`), MPEG audio last (`gather_mpeg`). Describing
+// a file and handing out a picture both go through here. The size of the file sets the budget of
+// unpacking (`unpackable`).
 Task<void> tagging::gathered(Reader& from, Gathered& out) {
     Walk walk = co_await Walk::over(from);
     const std::uint64_t size = walk.size();
@@ -223,86 +347,7 @@ Task<void> tagging::gathered(Reader& from, Gathered& out) {
         co_return;
     }
 
-    if (!tagged && starts(head, "OggS")) {
-        co_await ogg(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged && starts(head, "\xFF\xD8\xFF")) {
-        co_await jpeg(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged && starts(head, "\x89PNG\r\n\x1A\n")) {
-        co_await png(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged && starts(head, "RIFF") && starts(head, "WEBP", 8)) {
-        co_await webp(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged && (starts(head, std::string_view{"II*\0", 4}) || starts(head, std::string_view{"MM\0*", 4}) || starts(head, "IIRO") ||
-                    starts(head, "IIRS") || starts(head, "MMOR") || starts(head, std::string_view{"IIU\0", 4}))) {
-        co_await tiff(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged && starts(head, "ftyp", 4)) {
-        const std::string_view brand = head.size() >= 12 ? std::string_view{reinterpret_cast<const char*>(head.data()) + 8, 4} : std::string_view{};
-        const bool avif = brand == "avif" || brand == "avis";
-
-        if (avif || brand == "heic" || brand == "heix" || brand == "heim" || brand == "heis" || brand == "hevc" || brand == "hevx" || brand == "mif1" ||
-            brand == "msf1") {
-            co_await heif(from, size, avif, out);
-
-            co_return;
-        }
-
-        co_await mp4(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged && starts(head, "\x1A\x45\xDF\xA3")) {
-        co_await matroska(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged && starts(head, "RIFF") && starts(head, "AVI ", 8)) {
-        co_await avi(from, size, out);
-
-        co_return;
-    }
-
-    if (!tagged) {
-        const Bytes start = co_await from.read(audio, 1024);
-
-        if (xmp_marked(std::string_view{reinterpret_cast<const char*>(start.data()), start.size()})) {
-            co_await sidecar(from, size, out);
-
-            co_return;
-        }
-    }
-
-    if (!tagged && head.size() > 4 && (head[0] == std::byte{0x47} || head[4] == std::byte{0x47})) {
-        const Bytes opening = co_await from.read(0, 3 * 192);
-
-        for (const std::size_t step : {std::size_t{188}, std::size_t{192}}) {
-            if (!transported(opening, step)) continue;
-
-            co_await mpegts(from, size, step, out);
-
-            co_return;
-        }
-    }
+    if (!tagged && co_await gather_container(from, size, audio, head, out)) co_return;
 
     if (starts(head, "wvpk")) {
         const std::uint64_t end = co_await trailing(from, size, out);
@@ -339,30 +384,7 @@ Task<void> tagging::gathered(Reader& from, Gathered& out) {
         }
     }
 
-    // MPEG audio has no signature, so we look for frames, and only when there are some (or an ID3v2
-    // tag stood before the content) do the trailing tags belong to this file. They have to be read
-    // earlier, though, because they mark the end of the stream, so they are collected aside and
-    // joined only after recognition. The aside picture list starts with the pictures already
-    // gathered, so that picture numbers from APE continue after those from ID3v2.
-    Description trail;
-    Gathered after{trail, out};
-
-    trail.pictures = out.into.pictures;
-
-    const std::uint64_t end = co_await trailing(from, size, after);
-    Walk stream{from, size, audio, end};
-    const bool heard = co_await mpeg(stream, out);
-
-    if (!heard && !tagged) co_return;
-
-    for (Field& one : trail.fields) out.into.fields.push_back(std::move(one));
-
-    for (std::size_t at = out.into.pictures.size(); at < trail.pictures.size(); ++at) out.into.pictures.push_back(std::move(trail.pictures[at]));
-
-    out.found = out.found || after.found;
-    out.refused = out.refused.empty() ? after.refused : out.refused;
-
-    if (trail.damaged) out.damaged();
+    co_await gather_mpeg(from, size, audio, tagged, out);
 }
 
 // The description of what `from` holds, read on the pool. Never refuses what it reads: an unknown

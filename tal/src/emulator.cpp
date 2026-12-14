@@ -334,6 +334,18 @@ struct Emulator::Held {
 
     void dispatched(char32_t final, Fed& fed);
 
+    void soft_reset();
+
+    void form_cursor();
+
+    void dispatch_plain(char32_t final, Fed& fed);
+
+    void insert_cells(int many);
+
+    void delete_cells(int many);
+
+    void erase_cells(int many);
+
     void reported(bool asked_private, Fed& fed) const;
 
     void moded(bool on, Fed& fed);
@@ -895,10 +907,11 @@ int Emulator::Held::number(std::size_t at, int fallback) const {
     return parameters[at].front();
 }
 
-// A control sequence.
+// A control sequence: a question about a mode, a private mode set (`moded`), the secondary device
+// attributes, a soft reset, the cursor's form, one of neither a prefix nor an intermediate
+// (`dispatch_plain`). Anything else with an intermediate the screen does not keep, so it is read
+// and dropped.
 void Emulator::Held::dispatched(char32_t final, Fed& fed) {
-    const int one = number(0, 1);
-
     if (intermediates == "$" && final == U'p' && (prefix == '?' || prefix == 0)) {
         reported(prefix == '?', fed);
 
@@ -920,59 +933,89 @@ void Emulator::Held::dispatched(char32_t final, Fed& fed) {
 
     if (prefix != 0) return;
 
-    if (intermediates == "!" && final == U'p') {
-        // A soft reset: the modes, the region and the look, not the screen.
-        modes.insert = false;
-        modes.origin = false;
-        modes.wrap = true;
-        modes.cursor = true;
-        modes.cursor_keys = false;
-        modes.keypad = false;
-        top = 0;
-        bottom = size.high - 1;
-        look = Look{};
-        concealed = false;
-        special = spare = shifted = false;
+    if (intermediates == "!" && final == U'p') soft_reset();
+    else if (intermediates == " " && final == U'q') form_cursor();
+    else if (intermediates.empty()) dispatch_plain(final, fed);
+}
 
-        return;
+// A soft reset (DECSTR): the modes, the region and the look, not the screen.
+void Emulator::Held::soft_reset() {
+    modes.insert = false;
+    modes.origin = false;
+    modes.wrap = true;
+    modes.cursor = true;
+    modes.cursor_keys = false;
+    modes.keypad = false;
+    top = 0;
+    bottom = size.high - 1;
+    look = Look{};
+    concealed = false;
+    special = spare = shifted = false;
+}
+
+// The cursor's form the program asks for (DECSCUSR): 0 the terminal's usual one, 1 and 2 a block,
+// 3 and 4 an underline, 5 and 6 a bar, the odd ones blinking.
+void Emulator::Held::form_cursor() {
+    const int asked = number(0, 0);
+
+    if (asked >= 1 && asked <= 6) {
+        modes.form = asked <= 2 ? Caret::Form::block : asked <= 4 ? Caret::Form::underline : Caret::Form::bar;
+        modes.blink = asked % 2 == 1;
+    } else {
+        modes.form = Caret::Form::usual;
+        modes.blink = true;
     }
+}
 
-    if (intermediates == " " && final == U'q') {
-        // The cursor's form the program asks for (DECSCUSR): 0 the terminal's usual one, 1 and 2 a
-        // block, 3 and 4 an underline, 5 and 6 a bar, the odd ones blinking.
-        const int asked = number(0, 0);
+// `many` blank cells inserted at the cursor (ICH), those past the edge of the line lost.
+void Emulator::Held::insert_cells(int many) {
+    Line& row = screen()[static_cast<std::size_t>(y)];
 
-        if (asked >= 1 && asked <= 6) {
-            modes.form = asked <= 2 ? Caret::Form::block : asked <= 4 ? Caret::Form::underline : Caret::Form::bar;
-            modes.blink = asked % 2 == 1;
-        } else {
-            modes.form = Caret::Form::usual;
-            modes.blink = true;
-        }
+    many = std::min(many, size.wide - x);
+    row.cells.erase(row.cells.end() - many, row.cells.end());
+    row.cells.insert(row.cells.begin() + x, static_cast<std::size_t>(many), erased());
+    row.wrapped = row.spilled = false;
+    mended(row);
+    pending = false;
+}
 
-        return;
-    }
+// `many` cells deleted at the cursor (DCH), blank ones coming in at the edge of the line.
+void Emulator::Held::delete_cells(int many) {
+    Line& row = screen()[static_cast<std::size_t>(y)];
 
-    // Anything else with an intermediate the screen does not keep, so it is read and dropped.
-    if (!intermediates.empty()) return;
+    many = std::min(many, size.wide - x);
+    row.cells.erase(row.cells.begin() + x, row.cells.begin() + x + many);
+    row.cells.insert(row.cells.end(), static_cast<std::size_t>(many), erased());
+    row.wrapped = row.spilled = false;
+    mended(row);
+    pending = false;
+}
 
+// `many` cells erased from the cursor on (ECH), within the line.
+void Emulator::Held::erase_cells(int many) {
+    Line& row = screen()[static_cast<std::size_t>(y)];
+    const int wide = size.wide;
+
+    for (int at = x; at < std::min(x + many, wide); ++at) row.cells[static_cast<std::size_t>(at)] = erased();
+
+    if (x + many >= wide) row.wrapped = row.spilled = false;
+
+    mended(row);
+    pending = false;
+}
+
+// A control sequence of neither a prefix nor an intermediate, by its final character `final`: the
+// cursor moved, cells and lines inserted, deleted and erased, the screen scrolled, tabs, the look
+// (`graphic`), modes of ANSI, the region, the cursor saved and restored, and answers in
+// `Fed::replies` to what the program asks of the terminal.
+void Emulator::Held::dispatch_plain(char32_t final, Fed& fed) {
+    const int one = number(0, 1);
     const int high = size.high;
     const int wide = size.wide;
     const int origin = modes.origin ? top : 0;
 
     switch (final) {
-        case U'@': {
-            Line& row = screen()[static_cast<std::size_t>(y)];
-            const int many = std::min(one, wide - x);
-
-            row.cells.erase(row.cells.end() - many, row.cells.end());
-            row.cells.insert(row.cells.begin() + x, static_cast<std::size_t>(many), erased());
-            row.wrapped = row.spilled = false;
-            mended(row);
-            pending = false;
-
-            return;
-        }
+        case U'@': insert_cells(one); return;
         case U'A': placed(x, std::max(y - one, y >= top ? top : 0)); return;
         case U'B':
         case U'e': placed(x, std::min(y + one, y <= bottom ? bottom : high - 1)); return;
@@ -996,32 +1039,10 @@ void Emulator::Held::dispatched(char32_t final, Fed& fed) {
         case U'K': erase_line(number(0, 0)); return;
         case U'L': inserted_lines(one); return;
         case U'M': deleted_lines(one); return;
-        case U'P': {
-            Line& row = screen()[static_cast<std::size_t>(y)];
-            const int many = std::min(one, wide - x);
-
-            row.cells.erase(row.cells.begin() + x, row.cells.begin() + x + many);
-            row.cells.insert(row.cells.end(), static_cast<std::size_t>(many), erased());
-            row.wrapped = row.spilled = false;
-            mended(row);
-            pending = false;
-
-            return;
-        }
+        case U'P': delete_cells(one); return;
         case U'S': scroll_up(one); return;
         case U'T': scroll_down(one); return;
-        case U'X': {
-            Line& row = screen()[static_cast<std::size_t>(y)];
-
-            for (int at = x; at < std::min(x + one, wide); ++at) row.cells[static_cast<std::size_t>(at)] = erased();
-
-            if (x + one >= wide) row.wrapped = row.spilled = false;
-
-            mended(row);
-            pending = false;
-
-            return;
-        }
+        case U'X': erase_cells(one); return;
         case U'Z':
             for (int turn = 0; turn < one && x > 0; ++turn) {
                 --x;

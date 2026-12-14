@@ -1089,96 +1089,90 @@ Task<std::optional<Bytes>> stream_data(Session& session, const Object* object, b
     return one && std::isfinite(*one) ? *one : 0;
 }
 
-// The font of the dictionary `dict`, read as the text version needs it.
-Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
-    auto made = std::make_unique<Font>();
+// Reads into `made` what the composite font of `dict` needs: its writing (horizontal or vertical,
+// by the name of its encoding), its code space (of an embedded encoding, else two bytes) and the
+// widths of its descendant, with the one for codes it does not list.
+Task<void> read_composite(Session& session, const Dict& dict, Font& made) {
     pdf::File& file = session.file;
-    const Name* subtype = pdf::name_of(*co_await file.resolved(dict.find("Subtype")));
-    const bool composite = subtype != nullptr && subtype->text == "Type0";
 
-    const std::optional<Bytes> cmap = co_await stream_data(session, dict.find("ToUnicode"));
+    made.composite = true;
 
-    if (cmap && cmap->size() <= most_cmap) mapped(std::span<const std::byte>{*cmap}, *made, true);
+    const Object* encoding = co_await file.resolved(dict.find("Encoding"));
 
-    if (composite) {
-        made->composite = true;
+    if (const Name* name = pdf::name_of(*encoding)) {
+        made.vertical = name->text.ends_with("-V");
+    } else if (pdf::stream_of(*encoding) != nullptr && made.codespace.empty()) {
+        const std::optional<Bytes> embedded = co_await stream_data(session, encoding);
 
-        const Object* encoding = co_await file.resolved(dict.find("Encoding"));
-
-        if (const Name* name = pdf::name_of(*encoding)) {
-            made->vertical = name->text.ends_with("-V");
-        } else if (pdf::stream_of(*encoding) != nullptr && made->codespace.empty()) {
-            const std::optional<Bytes> embedded = co_await stream_data(session, encoding);
-
-            if (embedded && embedded->size() <= most_cmap) mapped(std::span<const std::byte>{*embedded}, *made, false);
-        }
-
-        if (made->codespace.empty()) made->codespace.push_back(Codespace{2, 0, 0xFFFF});
-
-        const Array* descendants = pdf::array_of(*co_await file.resolved(dict.find("DescendantFonts")));
-        const Object* first_descendant = descendants == nullptr || descendants->empty() ? nullptr : &descendants->front();
-        const Dict* descendant = pdf::dict_of(*co_await file.resolved(first_descendant));
-
-        if (descendant != nullptr) {
-            const std::optional<double> fallback = pdf::number_of(*co_await file.resolved(descendant->find("DW")));
-
-            if (fallback && std::isfinite(*fallback)) made->fallback = *fallback;
-
-            const Array* widths = pdf::array_of(*co_await file.resolved(descendant->find("W")));
-
-            for (std::size_t at = 0; widths != nullptr && at < widths->size() && made->wide.size() < 65536;) {
-                const std::optional<std::int64_t> first = pdf::integer_of(*co_await file.resolved(&(*widths)[at]));
-
-                if (!first || *first < 0 || at + 1 >= widths->size()) break;
-
-                const Object* next = co_await file.resolved(&(*widths)[at + 1]);
-
-                if (const Array* each = pdf::array_of(*next)) {
-                    for (std::size_t one = 0; one < each->size() && made->wide.size() < 65536; ++one) {
-                        const std::optional<double> width = pdf::number_of(*co_await file.resolved(&(*each)[one]));
-                        const auto code = static_cast<std::uint32_t>(*first + static_cast<std::int64_t>(one));
-
-                        if (width) made->wide.push_back(Wide{code, code, *width});
-                    }
-
-                    at += 2;
-                } else {
-                    const std::optional<std::int64_t> last = pdf::integer_of(*next);
-                    const Object* third = at + 2 < widths->size() ? &(*widths)[at + 2] : nullptr;
-                    const std::optional<double> width = pdf::number_of(*co_await file.resolved(third));
-
-                    if (!last || !width || *last < *first) break;
-
-                    made->wide.push_back(Wide{static_cast<std::uint32_t>(*first), static_cast<std::uint32_t>(std::min<std::int64_t>(*last, 0xFFFFFFFF)), *width});
-                    at += 3;
-                }
-            }
-        }
-
-        co_return made;
+        if (embedded && embedded->size() <= most_cmap) mapped(std::span<const std::byte>{*embedded}, made, false);
     }
 
-    const Dict* descriptor = pdf::dict_of(*co_await file.resolved(dict.find("FontDescriptor")));
+    if (made.codespace.empty()) made.codespace.push_back(Codespace{2, 0, 0xFFFF});
 
-    const bool type3 = subtype != nullptr && subtype->text == "Type3";
+    const Array* descendants = pdf::array_of(*co_await file.resolved(dict.find("DescendantFonts")));
+    const Object* first_descendant = descendants == nullptr || descendants->empty() ? nullptr : &descendants->front();
+    const Dict* descendant = pdf::dict_of(*co_await file.resolved(first_descendant));
+
+    if (descendant != nullptr) {
+        const std::optional<double> fallback = pdf::number_of(*co_await file.resolved(descendant->find("DW")));
+
+        if (fallback && std::isfinite(*fallback)) made.fallback = *fallback;
+
+        const Array* widths = pdf::array_of(*co_await file.resolved(descendant->find("W")));
+
+        for (std::size_t at = 0; widths != nullptr && at < widths->size() && made.wide.size() < 65536;) {
+            const std::optional<std::int64_t> first = pdf::integer_of(*co_await file.resolved(&(*widths)[at]));
+
+            if (!first || *first < 0 || at + 1 >= widths->size()) break;
+
+            const Object* next = co_await file.resolved(&(*widths)[at + 1]);
+
+            if (const Array* each = pdf::array_of(*next)) {
+                for (std::size_t one = 0; one < each->size() && made.wide.size() < 65536; ++one) {
+                    const std::optional<double> width = pdf::number_of(*co_await file.resolved(&(*each)[one]));
+                    const auto code = static_cast<std::uint32_t>(*first + static_cast<std::int64_t>(one));
+
+                    if (width) made.wide.push_back(Wide{code, code, *width});
+                }
+
+                at += 2;
+            } else {
+                const std::optional<std::int64_t> last = pdf::integer_of(*next);
+                const Object* third = at + 2 < widths->size() ? &(*widths)[at + 2] : nullptr;
+                const std::optional<double> width = pdf::number_of(*co_await file.resolved(third));
+
+                if (!last || !width || *last < *first) break;
+
+                made.wide.push_back(Wide{static_cast<std::uint32_t>(*first), static_cast<std::uint32_t>(std::min<std::int64_t>(*last, 0xFFFFFFFF)), *width});
+                at += 3;
+            }
+        }
+    }
+}
+
+// Reads into `made` the widths of the simple font of `dict`, described by `descriptor`: the scale
+// of a font of Type 3 (`type3`), the width of a glyph missing, the first code and the widths of
+// the codes from it.
+Task<void> read_widths(Session& session, const Dict& dict, const Dict* descriptor, bool type3, Font& made) {
+    pdf::File& file = session.file;
 
     if (type3) {
-        made->missing = 0;
+        made.missing = 0;
 
         const Array* matrix = pdf::array_of(*co_await file.resolved(dict.find("FontMatrix")));
         const Object* first_number = matrix != nullptr && !matrix->empty() ? &matrix->front() : nullptr;
         const std::optional<double> scale = pdf::number_of(*co_await file.resolved(first_number));
 
-        if (scale && std::isfinite(*scale) && *scale != 0) made->scale = *scale;
+        if (scale && std::isfinite(*scale) && *scale != 0) made.scale = *scale;
     }
 
     const std::optional<double> missing = pdf::number_of(*co_await file.resolved(descriptor != nullptr ? descriptor->find("MissingWidth") : nullptr));
 
-    if (missing && std::isfinite(*missing)) made->missing = *missing;
+    if (missing && std::isfinite(*missing)) made.missing = *missing;
 
     const std::optional<std::int64_t> first = pdf::integer_of(*co_await file.resolved(dict.find("FirstChar")));
 
-    if (first && *first >= 0 && *first < 256) made->first = static_cast<std::uint32_t>(*first);
+    if (first && *first >= 0 && *first < 256) made.first = static_cast<std::uint32_t>(*first);
 
     const Array* widths = pdf::array_of(*co_await file.resolved(dict.find("Widths")));
 
@@ -1186,10 +1180,17 @@ Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
         for (std::size_t at = 0; at < std::min<std::size_t>(widths->size(), 256); ++at) {
             const std::optional<double> width = pdf::number_of(*co_await file.resolved(&(*widths)[at]));
 
-            made->widths.push_back(width && std::isfinite(*width) ? *width : made->missing);
+            made.widths.push_back(width && std::isfinite(*width) ? *width : made.missing);
         }
     }
+}
 
+// Reads into `made` the text of each code of the simple font of `dict` (of the type `subtype`,
+// described by `descriptor`): by its base encoding, else by the encoding its embedded program
+// builds in, else the standard one; then its differences, by the names of their glyphs (of a font
+// of Type 3, by codes in the names, when they name letters).
+Task<void> read_encoding(Session& session, const Dict& dict, const Dict* descriptor, const Name* subtype, bool type3, Font& made) {
+    pdf::File& file = session.file;
     const Object* encoding = co_await file.resolved(dict.find("Encoding"));
     const Dict* differing = pdf::dict_of(*encoding);
     const Object* based = co_await file.resolved(differing != nullptr ? differing->find("BaseEncoding") : nullptr);
@@ -1226,10 +1227,10 @@ Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
                 std::string text;
 
                 put(text, one);
-                made->simple[code] = std::move(text);
+                made.simple[code] = std::move(text);
             }
         } else {
-            made->simple[code] = program[code];
+            made.simple[code] = program[code];
         }
     }
 
@@ -1247,9 +1248,9 @@ Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
                 if (code >= 0 && code < 256) {
                     const auto at = static_cast<std::size_t>(code);
 
-                    made->simple[at] = glyph_text(name->text);
+                    made.simple[at] = glyph_text(name->text);
 
-                    if (!made->simple[at] && type3) coded.emplace_back(at, name->text);
+                    if (!made.simple[at] && type3) coded.emplace_back(at, name->text);
 
                     letters = letters || (at >= 'A' && at <= 'Z') || (at >= 'a' && at <= 'z');
                 }
@@ -1259,8 +1260,34 @@ Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
         }
 
         if (letters)
-            for (const auto& [at, name] : coded) made->simple[at] = coded_glyph(name);
+            for (const auto& [at, name] : coded) made.simple[at] = coded_glyph(name);
     }
+}
+
+// The font of the dictionary `dict`, read as the text version needs it: its ToUnicode map, then
+// a composite font (`read_composite`), or a simple one's widths and encoding (`read_widths`,
+// `read_encoding`).
+Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
+    auto made = std::make_unique<Font>();
+    pdf::File& file = session.file;
+    const Name* subtype = pdf::name_of(*co_await file.resolved(dict.find("Subtype")));
+    const bool composite = subtype != nullptr && subtype->text == "Type0";
+
+    const std::optional<Bytes> cmap = co_await stream_data(session, dict.find("ToUnicode"));
+
+    if (cmap && cmap->size() <= most_cmap) mapped(std::span<const std::byte>{*cmap}, *made, true);
+
+    if (composite) {
+        co_await read_composite(session, dict, *made);
+
+        co_return made;
+    }
+
+    const Dict* descriptor = pdf::dict_of(*co_await file.resolved(dict.find("FontDescriptor")));
+    const bool type3 = subtype != nullptr && subtype->text == "Type3";
+
+    co_await read_widths(session, dict, descriptor, type3, *made);
+    co_await read_encoding(session, dict, descriptor, subtype, type3, *made);
 
     co_return made;
 }

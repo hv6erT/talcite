@@ -122,6 +122,10 @@ struct Font::Data {
 private:
     void gathered(std::uint32_t glyph, int depth, std::vector<Contour>& into, std::size_t& points) const;
 
+    void gather_simple(std::size_t at, std::size_t end, int contours, std::vector<Contour>& into, std::size_t& points) const;
+
+    void gather_composite(std::size_t at, std::size_t end, int depth, std::vector<Contour>& into, std::size_t& points) const;
+
     [[nodiscard]] std::optional<int> paired(std::size_t subtable, std::uint32_t first, std::uint32_t second) const;
 };
 
@@ -605,8 +609,9 @@ std::vector<Contour> Font::Data::contours(std::uint32_t glyph) const {
     return made;
 }
 
-// The contours of `glyph` added to `into`, a composite's parts `depth` deep. Throws Trouble
-// malformed for a glyph out of its table, too deep, of too many points or cut short.
+// The contours of `glyph` added to `into`, a composite's parts `depth` deep (`gather_simple`,
+// `gather_composite`). Throws Trouble malformed for a glyph out of its table, too deep, of too many
+// points or cut short.
 void Font::Data::gathered(std::uint32_t glyph, int depth, std::vector<Contour>& into, std::size_t& points) const {
     if (depth > most_depth) throw Trouble{Kind::malformed, "A glyph of parts nested too deep."};
 
@@ -624,92 +629,105 @@ void Font::Data::gathered(std::uint32_t glyph, int depth, std::vector<Contour>& 
     const std::size_t end = glyf.at + to;
     const int contours = read.i16(at);
 
-    if (contours >= 0) {
-        std::vector<std::size_t> ends;
+    if (contours >= 0) gather_simple(at, end, contours, into, points);
+    else gather_composite(at, end, depth, into, points);
+}
 
-        for (int one = 0; one < contours; ++one) ends.push_back(read.u16(at + 10 + 2 * static_cast<std::size_t>(one)));
+// The `contours` contours of the simple glyph at `at` (to `end`) added to `into`, their points
+// counted in `points`: the flags of its points (repeated as they say), then their x and y, each a
+// step from the one before. Throws Trouble malformed for contours ending out of order, too many
+// points or a glyph cut short.
+void Font::Data::gather_simple(std::size_t at, std::size_t end, int contours, std::vector<Contour>& into, std::size_t& points) const {
+    const Reading read = reading();
+    std::vector<std::size_t> ends;
 
-        if (ends.empty()) return;
+    for (int one = 0; one < contours; ++one) ends.push_back(read.u16(at + 10 + 2 * static_cast<std::size_t>(one)));
 
-        for (std::size_t one = 1; one < ends.size(); ++one)
-            if (ends[one] < ends[one - 1]) throw Trouble{Kind::malformed, "A glyph whose contours end out of order."};
+    if (ends.empty()) return;
 
-        const std::size_t count = ends.back() + 1;
+    for (std::size_t one = 1; one < ends.size(); ++one)
+        if (ends[one] < ends[one - 1]) throw Trouble{Kind::malformed, "A glyph whose contours end out of order."};
 
-        points += count;
+    const std::size_t count = ends.back() + 1;
 
-        if (points > most_points) throw Trouble{Kind::malformed, "A glyph of too many points."};
+    points += count;
 
-        std::size_t cursor = at + 10 + 2 * static_cast<std::size_t>(contours);
-        const std::size_t instructions = read.u16(cursor);
+    if (points > most_points) throw Trouble{Kind::malformed, "A glyph of too many points."};
 
-        cursor += 2 + instructions;
+    std::size_t cursor = at + 10 + 2 * static_cast<std::size_t>(contours);
+    const std::size_t instructions = read.u16(cursor);
 
-        std::vector<std::uint32_t> flags;
+    cursor += 2 + instructions;
 
-        flags.reserve(count);
+    std::vector<std::uint32_t> flags;
 
-        while (flags.size() < count) {
-            if (cursor >= end) throw Trouble{Kind::malformed, "A glyph cut short."};
+    flags.reserve(count);
 
-            const std::uint32_t flag = read.u8(cursor++);
+    while (flags.size() < count) {
+        if (cursor >= end) throw Trouble{Kind::malformed, "A glyph cut short."};
 
-            flags.push_back(flag);
+        const std::uint32_t flag = read.u8(cursor++);
 
-            if ((flag & 0x08) != 0) {
-                const std::uint32_t repeat = read.u8(cursor++);
+        flags.push_back(flag);
 
-                for (std::uint32_t one = 0; one < repeat && flags.size() < count; ++one) flags.push_back(flag);
-            }
+        if ((flag & 0x08) != 0) {
+            const std::uint32_t repeat = read.u8(cursor++);
+
+            for (std::uint32_t one = 0; one < repeat && flags.size() < count; ++one) flags.push_back(flag);
         }
-
-        std::vector<Dot> dots(count);
-        int x = 0;
-        int y = 0;
-
-        for (std::size_t one = 0; one < count; ++one) {
-            const std::uint32_t flag = flags[one];
-
-            if ((flag & 0x02) != 0) {
-                const int step = static_cast<int>(read.u8(cursor++));
-
-                x += (flag & 0x10) != 0 ? step : -step;
-            } else if ((flag & 0x10) == 0) {
-                x += read.i16(cursor);
-                cursor += 2;
-            }
-
-            dots[one].x = x;
-            dots[one].on = (flag & 0x01) != 0;
-        }
-
-        for (std::size_t one = 0; one < count; ++one) {
-            const std::uint32_t flag = flags[one];
-
-            if ((flag & 0x04) != 0) {
-                const int step = static_cast<int>(read.u8(cursor++));
-
-                y += (flag & 0x20) != 0 ? step : -step;
-            } else if ((flag & 0x20) == 0) {
-                y += read.i16(cursor);
-                cursor += 2;
-            }
-
-            dots[one].y = y;
-        }
-
-        if (cursor > end) throw Trouble{Kind::malformed, "A glyph cut short."};
-
-        std::size_t start = 0;
-
-        for (const std::size_t last : ends) {
-            into.emplace_back(dots.begin() + static_cast<std::ptrdiff_t>(start), dots.begin() + static_cast<std::ptrdiff_t>(last) + 1);
-            start = last + 1;
-        }
-
-        return;
     }
 
+    std::vector<Dot> dots(count);
+    int x = 0;
+    int y = 0;
+
+    for (std::size_t one = 0; one < count; ++one) {
+        const std::uint32_t flag = flags[one];
+
+        if ((flag & 0x02) != 0) {
+            const int step = static_cast<int>(read.u8(cursor++));
+
+            x += (flag & 0x10) != 0 ? step : -step;
+        } else if ((flag & 0x10) == 0) {
+            x += read.i16(cursor);
+            cursor += 2;
+        }
+
+        dots[one].x = x;
+        dots[one].on = (flag & 0x01) != 0;
+    }
+
+    for (std::size_t one = 0; one < count; ++one) {
+        const std::uint32_t flag = flags[one];
+
+        if ((flag & 0x04) != 0) {
+            const int step = static_cast<int>(read.u8(cursor++));
+
+            y += (flag & 0x20) != 0 ? step : -step;
+        } else if ((flag & 0x20) == 0) {
+            y += read.i16(cursor);
+            cursor += 2;
+        }
+
+        dots[one].y = y;
+    }
+
+    if (cursor > end) throw Trouble{Kind::malformed, "A glyph cut short."};
+
+    std::size_t start = 0;
+
+    for (const std::size_t last : ends) {
+        into.emplace_back(dots.begin() + static_cast<std::ptrdiff_t>(start), dots.begin() + static_cast<std::ptrdiff_t>(last) + 1);
+        start = last + 1;
+    }
+}
+
+// The contours of the composite glyph at `at` (to `end`) added to `into`, its parts `depth` deep:
+// each part's contours (`gathered`) transformed by its matrix and moved by its offsets, or so that
+// a point of it lies on a point of those before. Throws Trouble malformed for a composite cut
+// short or matching points it does not have.
+void Font::Data::gather_composite(std::size_t at, std::size_t end, int depth, std::vector<Contour>& into, std::size_t& points) const {
+    const Reading read = reading();
     std::size_t cursor = at + 10;
 
     for (bool more = true; more;) {

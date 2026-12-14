@@ -448,12 +448,12 @@ namespace {
 // turns `cancel()` on the promise into an interrupted wait rather than an interrupted system call.
 // An empty result means the end of the pipe, not an error: the program has ended and nobody will
 // write anything more.
+#ifdef _WIN32
+
 Bytes sipped(Living& held, bool errors, std::size_t most) {
     Bytes made;
 
     if (most == 0) return made;
-
-#ifdef _WIN32
 
     HANDLE one = nullptr;
 
@@ -538,8 +538,14 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
 
         return made;
     }
+}
 
 #else
+
+Bytes sipped(Living& held, bool errors, std::size_t most) {
+    Bytes made;
+
+    if (most == 0) return made;
 
     int one = -1;
 
@@ -604,9 +610,9 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
 
         return made;
     }
+}
 
 #endif
-}
 
 #ifndef _WIN32
 
@@ -681,10 +687,10 @@ private:
 // Writes all of the bytes into the program's input, in chunks of at most `brim`, and returns how
 // many were written. Throws when the input is closed, before or during the write, or the write
 // fails; throws `Cancelled` when the worker's bell rings.
+#ifdef _WIN32
+
 std::size_t poured(Living& held, const Bytes& what) {
     if (what.empty()) return 0;
-
-#ifdef _WIN32
 
     HANDLE one = nullptr;
     HANDLE wake = nullptr;
@@ -781,8 +787,12 @@ std::size_t poured(Living& held, const Bytes& what) {
     }
 
     return done;
+}
 
 #else
+
+std::size_t poured(Living& held, const Bytes& what) {
+    if (what.empty()) return 0;
 
     int one = -1;
     int wake = -1;
@@ -863,9 +873,9 @@ std::size_t poured(Living& held, const Bytes& what) {
     }
 
     return done;
+}
 
 #endif
-}
 
 // Waiting for the end. It occupies its own pool worker for the whole life of the program: the pool
 // grows without limit for blocking work, so this starves nobody, and polling every so often would
@@ -1793,26 +1803,14 @@ void unblocked(std::initializer_list<int> ours) {
 
 #endif
 
-// Starting. `ahead` means "this program gets our terminal": then we create no pipes at all, because
-// its input is the keyboard and its output the screen, and we also put it in the foreground, so
-// that Ctrl-C goes to it and not to us. `terminal` means "this program gets a pseudoterminal of its
-// own, of that size": one stream each way instead of three pipes, the program leads a session of
-// its own with that terminal as its controlling one (on Windows, a pseudoconsole), and line
-// editing, echo and Ctrl-C are the terminal's business, as in any terminal window.
-std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Size> terminal = std::nullopt) {
-    auto held = std::make_shared<Living>();
-
-    held->program = what.program;
-    held->merge = what.merge;
-    held->terminal = terminal.has_value();
-
-    if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
-
+// Starts the program of `what` for `held`, as `reared` says: on our terminal (`ahead`), on a
+// pseudoterminal of its own (`terminal`), or with three pipes; its ends and its grave in `held`.
 #ifdef _WIN32
 
+void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> terminal) {
     Plumbing ends;
 
-    plumbed(ends, what, ahead, terminal, *held);
+    plumbed(ends, what, ahead, terminal, held);
 
     Launch launch;
 
@@ -1882,18 +1880,20 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
     closed(ends.out_write);
     closed(ends.err_write);
 
-    held->into = ends.in_write;
-    held->from = ends.out_read;
-    held->wrong = ends.err_read;
+    held.into = ends.in_write;
+    held.from = ends.out_read;
+    held.wrong = ends.err_read;
 
-    held->grave->which = static_cast<std::int64_t>(told.dwProcessId);
-    held->grave->process = told.hProcess;
-    held->grave->job = job;
-    held->grave->grouped = !ahead && !terminal;
-    held->grave->console = ends.console;
+    held.grave->which = static_cast<std::int64_t>(told.dwProcessId);
+    held.grave->process = told.hProcess;
+    held.grave->job = job;
+    held.grave->grouped = !ahead && !terminal;
+    held.grave->console = ends.console;
+}
 
 #else
 
+void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> terminal) {
     // Put together before any descriptor, so that a failure here leaves none open.
     const Startup start{what};
 
@@ -1947,30 +1947,48 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
     closed(ends.err_pipe[1]);
     closed(ends.slave);
 
-    held->into = ends.in_pipe[1];
-    held->from = ends.out_pipe[0];
-    held->wrong = ends.err_pipe[0];
+    held.into = ends.in_pipe[1];
+    held.from = ends.out_pipe[0];
+    held.wrong = ends.err_pipe[0];
 
     // The master side is both the input and the output. The output gets a copy of its own, so that
     // closing one side never closes the other's number under it.
     if (terminal) {
-        held->into = ends.master;
-        held->from = ::fcntl(ends.master, F_DUPFD_CLOEXEC, 0);
+        held.into = ends.master;
+        held.from = ::fcntl(ends.master, F_DUPFD_CLOEXEC, 0);
 
         ends.master = -1;
     }
 
-    unblocked({held->into, held->from, held->wrong});
+    unblocked({held.into, held.from, held.wrong});
 
     // The wake-up pipe for `close_input()`. If it cannot be created, only the deferred close
     // remains: the writer learns about the sealing on the next turn of the loop instead of at once.
     // That is a degradation, not a failure, so we do not reject the child for it.
-    if (!sealed::piped(held->rouse, true)) held->rouse[0] = held->rouse[1] = -1;
+    if (!sealed::piped(held.rouse, true)) held.rouse[0] = held.rouse[1] = -1;
 
-    held->grave->which = static_cast<std::int64_t>(which);
-    held->grave->foreground = ahead;
+    held.grave->which = static_cast<std::int64_t>(which);
+    held.grave->foreground = ahead;
+}
 
 #endif
+
+// Starting. `ahead` means "this program gets our terminal": then we create no pipes at all, because
+// its input is the keyboard and its output the screen, and we also put it in the foreground, so
+// that Ctrl-C goes to it and not to us. `terminal` means "this program gets a pseudoterminal of its
+// own, of that size": one stream each way instead of three pipes, the program leads a session of
+// its own with that terminal as its controlling one (on Windows, a pseudoconsole), and line
+// editing, echo and Ctrl-C are the terminal's business, as in any terminal window.
+std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Size> terminal = std::nullopt) {
+    auto held = std::make_shared<Living>();
+
+    held->program = what.program;
+    held->merge = what.merge;
+    held->terminal = terminal.has_value();
+
+    if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
+
+    spawn(*held, what, ahead, terminal);
 
     const std::shared_ptr<Grave> grave = held->grave;
     const path program_named = what.program;
@@ -2011,10 +2029,10 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
 //
 // Windows: a process without a console, in its own group, taken out of our job when the job allows
 // it (otherwise it would die together with the job), without inheriting handles.
+#ifdef _WIN32
+
 std::int64_t loosed(const Command& what) {
     if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
-
-#ifdef _WIN32
 
     Launch launch = commanded(what);
 
@@ -2045,8 +2063,12 @@ std::int64_t loosed(const Command& what) {
     CloseHandle(told.hProcess);
 
     return static_cast<std::int64_t>(told.dwProcessId);
+}
 
 #else
+
+std::int64_t loosed(const Command& what) {
+    if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
 
     const std::string program = found(what.program);
     const std::string where = what.where.empty() ? std::string{} : what.where.string();
@@ -2180,9 +2202,9 @@ std::int64_t loosed(const Command& what) {
                              core::told(what.program).text(), static_cast<int>(failed)};
 
     return pid;
+}
 
 #endif
-}
 
 }
 

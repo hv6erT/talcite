@@ -1165,17 +1165,25 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
     return std::move(*made);
 }
 
-// The plan of a JPEG: its segments as they are, those of EXIF, XMP and Photoshop's resources
-// written anew where they stood, new ones after SOI and the JFIF segments.
-[[nodiscard]] Task<std::vector<Piece>> jpeg_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
-    struct Segment {
-        std::uint8_t marker = 0;
-        std::uint64_t at = 0;
-        std::uint64_t much = 0;
-        Bytes payload;
-    };
+// A segment of a JPEG: its marker, where it starts and how long it is with its marker, and the
+// payload of one of APP1 (EXIF, XMP) or APP13 (Photoshop's resources).
+struct JpegSegment {
+    std::uint8_t marker = 0;
+    std::uint64_t at = 0;
+    std::uint64_t much = 0;
+    Bytes payload;
+};
 
-    std::vector<Segment> segments;
+// The segments of a JPEG of `from`, `size` long, up to its first scan, and where the scan starts.
+struct JpegSegments {
+    std::vector<JpegSegment> segments;
+    std::uint64_t scan = 0;
+};
+
+// The segments of the JPEG of `from`, `size` long, after SOI, up to its first scan; fill bytes
+// passed. Throws Trouble malformed for broken segments or a JPEG without a scan.
+[[nodiscard]] Task<JpegSegments> jpeg_segments(Reader& from, std::uint64_t size) {
+    std::vector<JpegSegment> segments;
     std::uint64_t at = 2;
     std::uint64_t scan = size;
 
@@ -1209,7 +1217,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
 
         if (length < 2 || at + 2 + length > size) throw Trouble{Kind::malformed, "The segments of the JPEG are broken."};
 
-        Segment one{static_cast<std::uint8_t>(marker), at, 2u + length, {}};
+        JpegSegment one{static_cast<std::uint8_t>(marker), at, 2u + length, {}};
 
         if (marker == 0xE1 || marker == 0xED) one.payload = co_await exactly(from, at + 4, length - 2u);
 
@@ -1219,6 +1227,18 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
 
     if (scan == size) throw Trouble{Kind::malformed, "The JPEG has no scan."};
 
+    co_return JpegSegments{std::move(segments), scan};
+}
+
+// The plan of a JPEG: its segments as they are, those of EXIF, XMP and Photoshop's resources
+// written anew where they stood, new ones after SOI and the JFIF segments.
+[[nodiscard]] Task<std::vector<Piece>> jpeg_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
+    Task<JpegSegments> reading = jpeg_segments(from, size);
+    const JpegSegments read = co_await std::move(reading);
+    const std::vector<JpegSegment>& segments = read.segments;
+    const std::uint64_t scan = read.scan;
+
+
     std::optional<std::size_t> exif_at;
     std::optional<std::size_t> xmp_at;
     std::vector<std::size_t> photoshop_at;
@@ -1226,7 +1246,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
     Bytes photoshop;
 
     for (std::size_t index = 0; index < segments.size(); ++index) {
-        const Segment& one = segments[index];
+        const JpegSegment& one = segments[index];
 
         if (one.marker == 0xE1 && !exif_at && marked(one.payload, exif_mark)) exif_at = index;
         else if (one.marker == 0xE1 && !xmp_at && marked(one.payload, xmp_mark)) xmp_at = index;
@@ -1304,7 +1324,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
         }
 
         const std::size_t index = *item;
-        const Segment& one = segments[index];
+        const JpegSegment& one = segments[index];
 
         if (exif_at && index == *exif_at && exif_new) {
             made.push_back(written_piece(*exif_new));
@@ -1475,23 +1495,23 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
     co_return made;
 }
 
-// The plan of a WebP: VP8X first, with the flags of EXIF and XMP, made from the frame's size when
-// the file is simple; the chunks as they are (a last one cut before its pad byte gets it), EXIF
-// and XMP written anew where they stood or at the end, EXIF before XMP, as the format orders them;
-// the size of RIFF counted again. Of a frame only the first ten bytes, which hold its size, are
-// read.
-[[nodiscard]] Task<std::vector<Piece>> webp_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
-    struct Chunk {
-        std::string type;
-        std::uint64_t at = 0;
-        std::uint64_t much = 0;
-        Bytes data;
-    };
+// A chunk of a WebP: its type, where it starts and how long it is with its head and padding, and
+// what of its data is read (of a frame, the first ten bytes, which hold its size).
+struct WebpChunk {
+    std::string type;
+    std::uint64_t at = 0;
+    std::uint64_t much = 0;
+    Bytes data;
+};
 
+// The chunks of the WebP of `from`, `size` long, within the size its RIFF declares; the data of
+// VP8X, EXIF and XMP read whole. Throws Trouble malformed for broken chunks, Trouble unsupported
+// for one of those too large to rewrite.
+[[nodiscard]] Task<std::vector<WebpChunk>> webp_chunks(Reader& from, std::uint64_t size) {
     const Bytes riff = co_await exactly(from, 0, 12);
     const std::uint64_t declared = sample(riff[4]) | (sample(riff[5]) << 8) | (sample(riff[6]) << 16) | (std::uint64_t{sample(riff[7])} << 24);
     const std::uint64_t end = std::min(size, 8 + declared);
-    std::vector<Chunk> chunks;
+    std::vector<WebpChunk> chunks;
     std::uint64_t at = 12;
 
     while (at + 8 <= end) {
@@ -1501,7 +1521,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
 
         if (length > end - at - 8) throw Trouble{Kind::malformed, "The chunks of the WebP are broken."};
 
-        Chunk one{std::string{text_of(std::span<const std::byte>{head}.first(4))}, at, std::min(8 + padded, end - at), {}};
+        WebpChunk one{std::string{text_of(std::span<const std::byte>{head}.first(4))}, at, std::min(8 + padded, end - at), {}};
 
         if (one.type == "VP8 " || one.type == "VP8L") {
             one.data = co_await exactly(from, at + 8, std::min<std::uint64_t>(length, 10));
@@ -1514,6 +1534,18 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
         chunks.push_back(std::move(one));
         at += 8 + padded;
     }
+
+    co_return chunks;
+}
+
+// The plan of a WebP: VP8X first, with the flags of EXIF and XMP, made from the frame's size when
+// the file is simple; the chunks as they are (a last one cut before its pad byte gets it), EXIF
+// and XMP written anew where they stood or at the end, EXIF before XMP, as the format orders them;
+// the size of RIFF counted again. Of a frame only the first ten bytes, which hold its size, are
+// read.
+[[nodiscard]] Task<std::vector<Piece>> webp_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
+    Task<std::vector<WebpChunk>> reading = webp_chunks(from, size);
+    const std::vector<WebpChunk> chunks = co_await std::move(reading);
 
     const auto find = [&chunks](std::string_view type) -> std::optional<std::size_t> {
         for (std::size_t index = 0; index < chunks.size(); ++index)
@@ -1594,7 +1626,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
     std::vector<Piece> body{written_piece(flags_chunk)};
 
     for (std::size_t index = 0; index < chunks.size(); ++index) {
-        const Chunk& one = chunks[index];
+        const WebpChunk& one = chunks[index];
 
         if (canvas && index == *canvas) continue;
 
