@@ -1,7 +1,6 @@
 #pragma once
 
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -28,9 +27,6 @@ private:
     std::atomic<std::uint64_t> total_{0};
 };
 
-// A pause of long work, held from another thread by whoever runs the work: the work rests at its
-// next piece while the pause is held and goes on once it is released. Work cancelled while it
-// rests stops resting within a twentieth of a second.
 class Pause {
 public:
     Pause() = default;
@@ -38,46 +34,13 @@ public:
     Pause(const Pause&) = delete;
     Pause& operator=(const Pause&) = delete;
 
-    // Holds the pause: the work rests at its next piece.
-    void hold() {
-        const std::lock_guard<std::mutex> kept{guard_};
+    void hold();
 
-        held_ = true;
-    }
+    void release();
 
-    // Releases the pause: the work resting goes on.
-    void release() {
-        {
-            const std::lock_guard<std::mutex> kept{guard_};
+    [[nodiscard]] bool held() const;
 
-            held_ = false;
-        }
-
-        woken_.notify_all();
-    }
-
-    // Whether the pause is held.
-    [[nodiscard]] bool held() const {
-        const std::lock_guard<std::mutex> kept{guard_};
-
-        return held_;
-    }
-
-    // Rests while the pause is held: true once it is released, false when `stopped` comes true
-    // (the work was cancelled).
-    [[nodiscard]] bool rested(const std::atomic<bool>* stopped) const {
-        using namespace std::chrono_literals;
-
-        std::unique_lock<std::mutex> kept{guard_};
-
-        while (held_) {
-            if (stopped != nullptr && stopped->load()) return false;
-
-            (void)woken_.wait_for(kept, 50ms);
-        }
-
-        return stopped == nullptr || !stopped->load();
-    }
+    [[nodiscard]] bool rested(const std::atomic<bool>* stopped) const;
 
 private:
     mutable std::mutex guard_;

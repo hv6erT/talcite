@@ -66,8 +66,6 @@ public:
 
     [[nodiscard]] std::uint32_t le32();
 
-    [[nodiscard]] std::uint64_t le64();
-
     [[nodiscard]] Bytes bytes(std::size_t much);
 
     [[nodiscard]] std::string chars(std::size_t much);

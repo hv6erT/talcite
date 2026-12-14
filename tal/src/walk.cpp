@@ -228,14 +228,6 @@ std::uint32_t Walk::le32() {
     return got == nullptr ? 0u : sample(got[0]) | (sample(got[1]) << 8) | (sample(got[2]) << 16) | (sample(got[3]) << 24);
 }
 
-// A little-endian 64-bit number, read as two 32-bit halves, the low one first; a half past the
-// bound is zero.
-std::uint64_t Walk::le64() {
-    const std::uint64_t low = le32();
-
-    return low | (static_cast<std::uint64_t>(le32()) << 32);
-}
-
 // `much` bytes from the window; past the bound what there is, with the flag.
 Bytes Walk::bytes(std::size_t much) {
     if (much > left()) {

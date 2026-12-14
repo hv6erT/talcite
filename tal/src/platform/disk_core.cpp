@@ -218,16 +218,6 @@ Kind kind_at(const path& where) {
     return Kind::special;
 }
 
-// The size of the file in bytes; throws when it cannot be read.
-std::uintmax_t size_at(const path& where) {
-    std::error_code trouble;
-
-    const std::uintmax_t told = stood::file_size(long_form(where), trouble);
-    if (trouble) amiss("Cannot read the file size.", where, trouble);
-
-    return told;
-}
-
 // On Windows the attributes are one bit word. On POSIX hiding is a naming convention (a leading
 // dot), and read-only is taken from the owner's write permission. POSIX has no system flag, and we
 // do not pretend it has.
@@ -311,16 +301,6 @@ bool equivalent_at(const path& one, const path& two) {
 
     const bool told = stood::equivalent(long_form(one), long_form(two), trouble);
     if (trouble) amiss("Cannot compare the paths.", one, trouble);
-
-    return told;
-}
-
-// Where a symlink points; throws "Not a link." when the entry is not one.
-path target_at(const path& where) {
-    std::error_code trouble;
-
-    const path told = stood::read_symlink(long_form(where), trouble);
-    if (trouble) amiss("Not a link.", where, trouble);
 
     return told;
 }
@@ -488,16 +468,6 @@ stood::space_info spaced(const path& where, std::error_code& trouble) {
 #endif
 }
 
-}
-
-// The total and available space of the volume under the path; throws when it cannot be read.
-Space space_at(const path& where) {
-    std::error_code trouble;
-
-    const stood::space_info told = spaced(long_form(where), trouble);
-    if (trouble) amiss("Cannot check the free space.", where, trouble);
-
-    return Space{told.capacity, told.available};
 }
 
 #ifdef _WIN32
@@ -817,6 +787,12 @@ thread_local const Pause* pausing = nullptr;
 
 // Lets the work on this thread rest by `one`: the pause while the work runs, none afterwards.
 void paused_by(const Pause* one) { pausing = one; }
+
+// The pause the work on this thread rests by while it lives (`rested`), none afterwards.
+Resting::Resting(const Pause* one) { paused_by(one); }
+
+// The work on this thread rests by no pause any more.
+Resting::~Resting() { paused_by(nullptr); }
 
 // A place where long work on files rests between pieces while its pause is held; false when the
 // work is stopped, also while it rests.

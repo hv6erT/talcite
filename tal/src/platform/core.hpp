@@ -151,8 +151,6 @@ void linking_at(const path& where, const path& onto, bool hard);
 
 void unmade_at(const path& where);
 
-[[nodiscard]] path target_at(const path& where);
-
 [[nodiscard]] std::optional<path> known_at(fs::Known which);
 
 [[nodiscard]] std::shared_ptr<fs::Watching> watched(const path& where, bool deep);
@@ -199,13 +197,9 @@ private:
 
 [[nodiscard]] std::chrono::sys_seconds modified_at(const path& where);
 
-[[nodiscard]] Space space_at(const path& where);
-
 [[nodiscard]] Mount mount_at(const path& where);
 
 [[nodiscard]] path mounting_at(const path& where);
-
-[[nodiscard]] std::uintmax_t size_at(const path& where);
 
 inline constexpr std::size_t on_disk = 1024 * 1024;
 inline constexpr std::size_t afar = 1024 * 1024;
@@ -306,11 +300,10 @@ void stamp_at(const path& where, Instant when);
 
 void paused_by(const Pause* one);
 
-// The pause the work on this thread rests by while it lives (`rested`), none afterwards.
 struct Resting {
-    explicit Resting(const Pause* one) { paused_by(one); }
+    explicit Resting(const Pause* one);
 
-    ~Resting() { paused_by(nullptr); }
+    ~Resting();
 
     Resting(const Resting&) = delete;
     Resting& operator=(const Resting&) = delete;
