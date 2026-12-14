@@ -166,7 +166,7 @@ public:
         if (first < 0) {
             if (spent()) return false;
 
-            amiss("Cannot watch.", where);
+            throw ::tal::Trouble{core::last_error(), "Cannot watch.", core::told(where).text()};
         }
 
         made.emplace_back(first, where);
@@ -651,14 +651,14 @@ public:
                                    nullptr, OPEN_EXISTING,
                                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
 
-        if (post->handle == INVALID_HANDLE_VALUE) amiss("Cannot watch.", where);
+        if (post->handle == INVALID_HANDLE_VALUE) throw ::tal::Trouble{core::last_error(), "Cannot watch.", core::told(where).text()};
 
         post->which = which;
 
         if (CreateIoCompletionPort(post->handle, port_, static_cast<ULONG_PTR>(which), 0) ==
             nullptr) {
             CloseHandle(post->handle);
-            amiss("Cannot watch.", where);
+            throw ::tal::Trouble{core::last_error(), "Cannot watch.", core::told(where).text()};
         }
 
         {

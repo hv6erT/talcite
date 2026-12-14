@@ -61,7 +61,7 @@ Task<Bytes> exact(fs::File file, Path where, std::uint64_t at, std::size_t much)
     while (made.size() < much) {
         const Bytes got = co_await file.read(at + made.size(), much - made.size());
 
-        if (got.empty()) damaged("The zip archive is cut short.", where);
+        if (got.empty()) throw Trouble{Kind::malformed, "The zip archive is cut short.", where.text()};
 
         made.insert(made.end(), got.begin(), got.end());
     }
@@ -200,7 +200,7 @@ void apart_in(const Archive::Held& held, std::uint64_t directory) {
         const std::uint64_t next = at + 1 < spans.size() ? spans[at + 1].first : directory;
         const std::uint64_t ends = spans[at].first + local_size + spans[at].second;
 
-        if (ends < spans[at].first || ends > next) damaged("Members of the zip archive overlap, as in a zip bomb.", held.where);
+        if (ends < spans[at].first || ends > next) throw Trouble{Kind::malformed, "Members of the zip archive overlap, as in a zip bomb.", held.where.text()};
     }
 }
 
@@ -213,13 +213,13 @@ void apart_in(const Archive::Held& held, std::uint64_t directory) {
 // members whose data overlap, are damage, and so is a directory past 512 MiB: each makes a small
 // file cost the memory or the disk of the whole computer.
 Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size) {
-    if (size < end_size) damaged("Not a zip archive.", held.where);
+    if (size < end_size) throw Trouble{Kind::malformed, "Not a zip archive.", held.where.text()};
 
     const std::uint64_t tail_at = size - std::min<std::uint64_t>(size, tail_most);
     const Bytes tail = co_await exact(file, held.where, tail_at, static_cast<std::size_t>(size - tail_at));
     const std::optional<std::size_t> end = end_in(tail);
 
-    if (!end) damaged("Not a zip archive.", held.where);
+    if (!end) throw Trouble{Kind::malformed, "Not a zip archive.", held.where.text()};
 
     const std::uint64_t end_at = tail_at + *end;
     std::uint64_t count = le(tail, *end + 10, 2);
@@ -228,19 +228,19 @@ Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size) {
     std::uint64_t shift = 0;
 
     if (count == wide16 || length == wide32 || offset == wide32) {
-        if (end_at < locator_size) damaged("The ZIP64 locator is missing.", held.where);
+        if (end_at < locator_size) throw Trouble{Kind::malformed, "The ZIP64 locator is missing.", held.where.text()};
 
         const Bytes locator = co_await exact(file, held.where, end_at - locator_size, locator_size);
 
-        if (le(locator, 0, 4) != locator_mark) damaged("The ZIP64 locator is missing.", held.where);
+        if (le(locator, 0, 4) != locator_mark) throw Trouble{Kind::malformed, "The ZIP64 locator is missing.", held.where.text()};
 
         const std::uint64_t at = le(locator, 8, 8);
 
-        if (at > size || size - at < end64_size) damaged("The ZIP64 end record lies outside the file.", held.where);
+        if (at > size || size - at < end64_size) throw Trouble{Kind::malformed, "The ZIP64 end record lies outside the file.", held.where.text()};
 
         const Bytes end64 = co_await exact(file, held.where, at, end64_size);
 
-        if (le(end64, 0, 4) != end64_mark) damaged("The ZIP64 end record is damaged.", held.where);
+        if (le(end64, 0, 4) != end64_mark) throw Trouble{Kind::malformed, "The ZIP64 end record is damaged.", held.where.text()};
 
         count = le(end64, 32, 8);
         length = le(end64, 40, 8);
@@ -249,17 +249,17 @@ Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size) {
         shift = end_at - (offset + length);
     }
 
-    if (offset > size || length > size || offset + shift + length > size) damaged("The central directory lies outside the file.", held.where);
+    if (offset > size || length > size || offset + shift + length > size) throw Trouble{Kind::malformed, "The central directory lies outside the file.", held.where.text()};
 
-    if (count > members_most) damaged("The archive holds too many members.", held.where);
+    if (count > members_most) throw Trouble{Kind::malformed, "The archive holds too many members.", held.where.text()};
 
-    if (length > directory_most) damaged("The central directory is too large.", held.where);
+    if (length > directory_most) throw Trouble{Kind::malformed, "The central directory is too large.", held.where.text()};
 
     const Bytes table = co_await exact(file, held.where, offset + shift, static_cast<std::size_t>(length));
     std::size_t at = 0;
 
     for (std::uint64_t entry = 0; entry < count; ++entry) {
-        if (at + central_size > table.size() || le(table, at, 4) != central_mark) damaged("The central directory is damaged.", held.where);
+        if (at + central_size > table.size() || le(table, at, 4) != central_mark) throw Trouble{Kind::malformed, "The central directory is damaged.", held.where.text()};
 
         Told told;
 
@@ -278,7 +278,7 @@ Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size) {
         const auto extra = static_cast<std::size_t>(le(table, at + 30, 2));
         const auto comment = static_cast<std::size_t>(le(table, at + 32, 2));
 
-        if (at + central_size + name + extra + comment > table.size()) damaged("The central directory is damaged.", held.where);
+        if (at + central_size + name + extra + comment > table.size()) throw Trouble{Kind::malformed, "The central directory is damaged.", held.where.text()};
 
         told.raw = text::of(std::span<const std::byte>{table}.subspan(at + central_size, name));
         extras(std::span<const std::byte>{table}.subspan(at + central_size + name, extra), told);

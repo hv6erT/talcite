@@ -30,6 +30,9 @@ namespace tal::net::cpacing {
 
 namespace {
 
+// The one refusal of every failure alike: each looks like a wrong password.
+constexpr std::string_view refusal = "The other side does not share the password.";
+
 constexpr std::size_t wide = 32;
 
 // Appends `what` to `into`.
@@ -112,9 +115,6 @@ std::optional<Bytes> multiplied(crypto::Cipher& cipher, const Bytes& scalar, con
 
 namespace {
 
-// The refusal of every failure alike: each looks like a wrong password.
-[[noreturn]] void refused() { throw Trouble{Kind::denied, "The other side does not share the password."}; }
-
 // One side of CPace.
 class Cpace final : public Handshake {
 public:
@@ -136,7 +136,7 @@ public:
 
         crypto::wiped(g);
 
-        if (!share) refused();
+        if (!share) throw Trouble{Kind::denied, std::string{refusal}};
 
         mine_ = *share;
     }
@@ -183,7 +183,7 @@ public:
     // not match and anything out of turn are the refusal, as a wrong password is.
     void heard(const Bytes& one) override {
         if (side_ == Side::answering && step_ == 0) {
-            if (one.size() != wide) refused();
+            if (one.size() != wide) throw Trouble{Kind::denied, std::string{refusal}};
 
             theirs_ = one;
             derived(transcript(theirs_, {}, mine_, {}));
@@ -193,12 +193,12 @@ public:
         }
 
         if (side_ == Side::calling && step_ == 1) {
-            if (one.size() != wide + 64) refused();
+            if (one.size() != wide + 64) throw Trouble{Kind::denied, std::string{refusal}};
 
             theirs_ = Bytes(one.begin(), one.begin() + wide);
             derived(transcript(mine_, {}, theirs_, {}));
 
-            if (!crypto::same(Bytes(one.begin() + wide, one.end()), tag(theirs_))) refused();
+            if (!crypto::same(Bytes(one.begin() + wide, one.end()), tag(theirs_))) throw Trouble{Kind::denied, std::string{refusal}};
 
             step_ = 2;
 
@@ -206,7 +206,7 @@ public:
         }
 
         if (side_ == Side::answering && step_ == 2) {
-            if (!crypto::same(one, tag(theirs_))) refused();
+            if (!crypto::same(one, tag(theirs_))) throw Trouble{Kind::denied, std::string{refusal}};
 
             step_ = 3;
             ready_ = true;
@@ -214,7 +214,7 @@ public:
             return;
         }
 
-        refused();
+        throw Trouble{Kind::denied, std::string{refusal}};
     }
 
     // Whether both confirmations were checked.
@@ -233,7 +233,7 @@ private:
     void derived(const Bytes& told) {
         std::optional<Bytes> k = multiplied(*cipher_, scalar_, theirs_);
 
-        if (!k) refused();
+        if (!k) throw Trouble{Kind::denied, std::string{refusal}};
 
         Bytes isk = intermediate({}, *k, told);
         Bytes mac_input = bytes("CPaceMac");

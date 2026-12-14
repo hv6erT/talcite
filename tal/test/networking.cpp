@@ -865,7 +865,7 @@ TRIAL("Local socket: a conversation with our own user, whose file goes with the 
         OUGHT(false);
     } catch (const tal::Trouble& why) {
         if (why.kind() != tal::Kind::missing)
-            ::tal::testing::fell(__FILE__, __LINE__, "not missing: " + std::string{tal::spoken(why.kind())} + ", " + why.what() + " (" + std::to_string(why.code()) + ")");
+            throw ::tal::testing::Failed{__FILE__, __LINE__, "not missing: " + std::string{tal::spoken(why.kind())} + ", " + why.what() + " (" + std::to_string(why.code()) + ")"};
     }
 }
 

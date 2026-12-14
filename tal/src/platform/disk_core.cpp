@@ -227,7 +227,7 @@ Attributes attributes_at(const path& where) {
 #ifdef _WIN32
 
     const DWORD told = GetFileAttributesW(longly(where).c_str());
-    if (told == INVALID_FILE_ATTRIBUTES) amiss("Cannot read attributes.", where);
+    if (told == INVALID_FILE_ATTRIBUTES) throw ::tal::Trouble{core::last_error(), "Cannot read attributes.", core::told(where).text()};
 
     made.hidden = (told & FILE_ATTRIBUTE_HIDDEN) != 0;
     made.readonly = (told & FILE_ATTRIBUTE_READONLY) != 0;
@@ -238,7 +238,7 @@ Attributes attributes_at(const path& where) {
     std::error_code trouble;
 
     const stood::file_status told = stood::status(where, trouble);
-    if (trouble) amiss("Cannot read attributes.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot read attributes.", core::told(where).text()};
 
     const std::string named = where.filename().string();
 
@@ -258,7 +258,7 @@ void attributed_at(const path& where, Attributes what) {
     const std::wstring named = longly(where);
 
     DWORD told = GetFileAttributesW(named.c_str());
-    if (told == INVALID_FILE_ATTRIBUTES) amiss("Cannot read attributes.", where);
+    if (told == INVALID_FILE_ATTRIBUTES) throw ::tal::Trouble{core::last_error(), "Cannot read attributes.", core::told(where).text()};
 
     const auto sway = [&told](DWORD flag, bool on) {
         if (on) told |= flag;
@@ -272,14 +272,14 @@ void attributed_at(const path& where, Attributes what) {
     if (told == 0) told = FILE_ATTRIBUTE_NORMAL;
 
     if (SetFileAttributesW(named.c_str(), told) == 0)
-        amiss("Cannot set attributes.", where);
+        throw ::tal::Trouble{core::last_error(), "Cannot set attributes.", core::told(where).text()};
 
 #else
 
     std::error_code trouble;
 
     const stood::file_status told = stood::status(where, trouble);
-    if (trouble) amiss("Cannot read attributes.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot read attributes.", core::told(where).text()};
 
     constexpr stood::perms writing = stood::perms::owner_write | stood::perms::group_write |
                                      stood::perms::others_write;
@@ -290,7 +290,7 @@ void attributed_at(const path& where, Attributes what) {
     else rights |= stood::perms::owner_write;
 
     stood::permissions(where, rights, trouble);
-    if (trouble) amiss("Cannot set attributes.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot set attributes.", core::told(where).text()};
 
 #endif
 }
@@ -300,7 +300,7 @@ bool equivalent_at(const path& one, const path& two) {
     std::error_code trouble;
 
     const bool told = stood::equivalent(long_form(one), long_form(two), trouble);
-    if (trouble) amiss("Cannot compare the paths.", one, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot compare the paths.", core::told(one).text()};
 
     return told;
 }
@@ -314,7 +314,7 @@ void linking_at(const path& where, const path& onto, bool hard) {
     else if (kind_at(onto) == Kind::folder) stood::create_directory_symlink(onto, long_form(where), trouble);
     else stood::create_symlink(onto, long_form(where), trouble);
 
-    if (trouble) amiss("Cannot create the link.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot create the link.", core::told(where).text()};
 }
 
 #ifdef _WIN32
@@ -411,13 +411,13 @@ Instant instant_at(const path& where) {
     WIN32_FILE_ATTRIBUTE_DATA told{};
 
     if (GetFileAttributesExW(longly(where).c_str(), GetFileExInfoStandard, &told) == 0)
-        amiss("Cannot read the write time.", where);
+        throw ::tal::Trouble{core::last_error(), "Cannot read the write time.", core::told(where).text()};
 
     return instant_of(told.ftLastWriteTime);
 #else
     struct stat told {};
 
-    if (::stat(where.c_str(), &told) != 0) amiss("Cannot read the write time.", where);
+    if (::stat(where.c_str(), &told) != 0) throw ::tal::Trouble{core::last_error(), "Cannot read the write time.", core::told(where).text()};
 
 #ifdef __APPLE__
     const timespec& when = told.st_mtimespec;
@@ -866,18 +866,6 @@ std::error_code last_error() {
 #endif
 }
 
-// Throws a trouble of the given kind about the path, with the sentence a person may read.
-void amiss(const std::string& said, const path& where, ::tal::Kind kind) { throw Trouble{kind, said, told(where).text()}; }
-
-// Throws a trouble about the path of the kind the system error is, with its number.
-void amiss(const std::string& said, const path& where, const std::error_code& why) {
-    throw Trouble{kind_of(why), said, told(where).text(), why.value()};
-}
-
-// Throws a trouble about the path of the kind of the error the system reported last; the call
-// that failed must be the last one before.
-void amiss(const std::string& said, const path& where) { amiss(said, where, last_error()); }
-
 #ifndef _WIN32
 
 // The kind of entry straight from the mode, as in stat(2): a symlink is recognized before anything
@@ -986,7 +974,7 @@ std::vector<Entry> found_in(const path& where, bool quiet) {
     if (trouble) {
         if (quiet) return made;
 
-        amiss("Cannot open the directory.", where, trouble);
+        throw ::tal::Trouble{trouble, "Cannot open the directory.", core::told(where).text()};
     }
 
     for (const stood::directory_iterator end; !trouble && at != end; at.increment(trouble)) {
@@ -995,7 +983,7 @@ std::vector<Entry> found_in(const path& where, bool quiet) {
         made.push_back(noted(*at));
     }
 
-    if (trouble) amiss("Cannot read the directory.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot read the directory.", core::told(where).text()};
 
     return made;
 }
@@ -1188,7 +1176,7 @@ std::vector<Entry> found_in(const path& where, bool quiet) {
     if (looking == INVALID_HANDLE_VALUE) {
         if (quiet) return made;
 
-        amiss("Cannot open the directory.", where);
+        throw ::tal::Trouble{core::last_error(), "Cannot open the directory.", core::told(where).text()};
     }
 
     do {
@@ -1209,7 +1197,7 @@ std::vector<Entry> found_in(const path& where, bool quiet) {
     FindClose(looking);
 
     if (why != ERROR_NO_MORE_FILES && !stopped())
-        amiss("Cannot read the directory.", where, std::error_code{static_cast<int>(why), std::system_category()});
+        throw ::tal::Trouble{std::error_code{static_cast<int>(why), std::system_category()}, "Cannot read the directory.", core::told(where).text()};
 
     return made;
 }
@@ -1273,7 +1261,7 @@ bool folder_at(const path& where) {
 // "Not a directory." for anything else. A directory that cannot be opened or read to the end is a
 // refusal with the place, on every system (`found_in`). Stops early when the work is cancelled.
 std::vector<Entry> list_at(const path& where) {
-    if (!folder_at(where)) amiss("Not a directory.", where, ::tal::Kind::other);
+    if (!folder_at(where)) throw ::tal::Trouble{::tal::Kind::other, "Not a directory.", core::told(where).text()};
 
     std::vector<Entry> made = found_in(where, false);
 
@@ -1297,7 +1285,7 @@ struct Reader::Held {
 Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>()) {
     held_->looking = FindFirstFileExW(patterned(where).c_str(), FindExInfoBasic, &held_->told, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
 
-    if (held_->looking == INVALID_HANDLE_VALUE) amiss("Cannot open the directory.", where);
+    if (held_->looking == INVALID_HANDLE_VALUE) throw ::tal::Trouble{core::last_error(), "Cannot open the directory.", core::told(where).text()};
 
     held_->pending = true;
 }
@@ -1320,7 +1308,7 @@ std::vector<Entry> Reader::more(std::size_t most) {
 
                 over_ = true;
 
-                if (why != ERROR_NO_MORE_FILES) amiss("Cannot read the directory.", where_, std::error_code{static_cast<int>(why), std::system_category()});
+                if (why != ERROR_NO_MORE_FILES) throw ::tal::Trouble{std::error_code{static_cast<int>(why), std::system_category()}, "Cannot read the directory.", core::told(where_).text()};
 
                 break;
             }
@@ -1350,7 +1338,7 @@ Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>(
 
     held_->at = stood::directory_iterator{where, trouble};
 
-    if (trouble) amiss("Cannot open the directory.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot open the directory.", core::told(where).text()};
 }
 
 // Closes the directory.
@@ -1375,7 +1363,7 @@ std::vector<Entry> Reader::more(std::size_t most) {
 
         if (trouble) {
             over_ = true;
-            amiss("Cannot read the directory.", where_, trouble);
+            throw ::tal::Trouble{trouble, "Cannot read the directory.", core::told(where_).text()};
         }
     }
 
@@ -1388,7 +1376,7 @@ std::vector<Entry> Reader::more(std::size_t most) {
 // even at the root, because copying and moving a tree must not follow a link out of it. A
 // cancelled reading gives what it got; the caller asks `stopped`.
 std::vector<Entry> list_whole_at(const path& where) {
-    if (kind_at(where) != Kind::folder) amiss("Not a directory.", where, ::tal::Kind::other);
+    if (kind_at(where) != Kind::folder) throw ::tal::Trouble{::tal::Kind::other, "Not a directory.", core::told(where).text()};
 
     std::vector<Entry> made = found_in(where, false);
 
@@ -1402,7 +1390,7 @@ std::vector<Entry> list_whole_at(const path& where) {
 // root (`folder_at`); deeper down it stays an entry, because a link to an ancestor would close a
 // loop.
 std::vector<Entry> walk_at(const path& where) {
-    if (!folder_at(where)) amiss("Not a directory.", where, ::tal::Kind::other);
+    if (!folder_at(where)) throw ::tal::Trouble{::tal::Kind::other, "Not a directory.", core::told(where).text()};
 
     std::vector<Entry> made;
     std::vector<path> waiting{where};
@@ -1433,7 +1421,7 @@ std::vector<Entry> walk_at(const path& where) {
 // a junction or a mount point, which `kind_at` may read as neither. A parent that someone else
 // creates in the meantime is fine too.
 void make_folder_at(const path& where) {
-    if (where.empty()) amiss("Cannot create the directory.", where, ::tal::Kind::malformed);
+    if (where.empty()) throw ::tal::Trouble{::tal::Kind::malformed, "Cannot create the directory.", core::told(where).text()};
 
     std::vector<path> missing;
 
@@ -1452,14 +1440,14 @@ void make_folder_at(const path& where) {
 
         if (kind == Kind::folder || stood::is_directory(stood::status(long_form(at), trouble))) break;
 
-        amiss("Cannot create the directory.", where, ::tal::Kind::exists);
+        throw ::tal::Trouble{::tal::Kind::exists, "Cannot create the directory.", core::told(where).text()};
     }
 
     for (auto at = missing.rbegin(); at != missing.rend(); ++at) {
         std::error_code trouble;
 
         if (!stood::create_directory(long_form(*at), trouble) && kind_at(*at) != Kind::folder)
-            amiss("Cannot create the directory.", where, trouble);
+            throw ::tal::Trouble{trouble, "Cannot create the directory.", core::told(where).text()};
     }
 }
 
@@ -1472,7 +1460,7 @@ void unmade_at(const path& where) {
 
     if (what == Kind::none) return;
 
-    if (what != Kind::folder) amiss("Not a folder.", where, ::tal::Kind::other);
+    if (what != Kind::folder) throw ::tal::Trouble{::tal::Kind::other, "Not a folder.", core::told(where).text()};
 
 #ifdef _WIN32
     if (RemoveDirectoryW(longly(where).c_str()) != 0) return;
@@ -1481,9 +1469,9 @@ void unmade_at(const path& where) {
 
     if (why == ERROR_FILE_NOT_FOUND || why == ERROR_PATH_NOT_FOUND) return;
 
-    if (why == ERROR_DIR_NOT_EMPTY) amiss("The folder is not empty.", where, ::tal::Kind::other);
+    if (why == ERROR_DIR_NOT_EMPTY) throw ::tal::Trouble{::tal::Kind::other, "The folder is not empty.", core::told(where).text()};
 
-    amiss("Cannot remove the folder.", where, std::error_code{static_cast<int>(why), std::system_category()});
+    throw ::tal::Trouble{std::error_code{static_cast<int>(why), std::system_category()}, "Cannot remove the folder.", core::told(where).text()};
 #else
     if (::rmdir(where.c_str()) == 0) return;
 
@@ -1491,11 +1479,11 @@ void unmade_at(const path& where) {
 
     if (why == ENOENT) return;
 
-    if (why == ENOTEMPTY || why == EEXIST) amiss("The folder is not empty.", where, ::tal::Kind::other);
+    if (why == ENOTEMPTY || why == EEXIST) throw ::tal::Trouble{::tal::Kind::other, "The folder is not empty.", core::told(where).text()};
 
-    if (why == ENOTDIR) amiss("Not a folder.", where, ::tal::Kind::other);
+    if (why == ENOTDIR) throw ::tal::Trouble{::tal::Kind::other, "Not a folder.", core::told(where).text()};
 
-    amiss("Cannot remove the folder.", where, std::error_code{why, std::generic_category()});
+    throw ::tal::Trouble{std::error_code{why, std::generic_category()}, "Cannot remove the folder.", core::told(where).text()};
 #endif
 }
 
@@ -1518,7 +1506,7 @@ path settled_on(const path& to, Conflict how) {
     switch (how) {
         case Conflict::overwrite: return to;
         case Conflict::skip: return {};
-        case Conflict::fail: amiss("The target already exists.", to, ::tal::Kind::exists);
+        case Conflict::fail: throw ::tal::Trouble{::tal::Kind::exists, "The target already exists.", core::told(to).text()};
         case Conflict::rename: break;
     }
 
@@ -1528,7 +1516,7 @@ path settled_on(const path& to, Conflict how) {
         if (kind_at(other) == Kind::none) return other;
     }
 
-    amiss("No free name beside the target.", to, ::tal::Kind::exists);
+    throw ::tal::Trouble{::tal::Kind::exists, "No free name beside the target.", core::told(to).text()};
 }
 
 namespace {
@@ -1822,7 +1810,7 @@ Shift confirmed(const path& from, const path& to, Shift made) {
 
     const auto move = [](const path& one, const path& two) { return pushed(one, two) == Push::done; };
 
-    if (!respelled_twice(from, to, move, spelled_exactly)) amiss("Cannot rename.", from);
+    if (!respelled_twice(from, to, move, spelled_exactly)) throw ::tal::Trouble{core::last_error(), "Cannot rename.", core::told(from).text()};
 
     return made;
 }
@@ -1833,13 +1821,13 @@ Shift confirmed(const path& from, const path& to, Shift made) {
 // non-empty `where` means only a different medium, and the caller copies. Every other refusal is
 // reported here, because only a different medium allows moving by a copy.
 Shift shifted(const path& from, const path& to, Conflict how) {
-    if (within(from, to)) amiss("Cannot move an entry into itself.", from, ::tal::Kind::other);
+    if (within(from, to)) throw ::tal::Trouble{::tal::Kind::other, "Cannot move an entry into itself.", core::told(from).text()};
 
     if (how == Conflict::overwrite) {
         switch (replaced(from, to)) {
             case Push::done: return {to, true};
             case Push::away: return {to, false};
-            default: amiss("Cannot rename.", from);
+            default: throw ::tal::Trouble{core::last_error(), "Cannot rename.", core::told(from).text()};
         }
     }
 
@@ -1851,7 +1839,7 @@ Shift shifted(const path& from, const path& to, Conflict how) {
             case Push::refused: break;
         }
 
-        amiss("Cannot rename.", from);
+        throw ::tal::Trouble{core::last_error(), "Cannot rename.", core::told(from).text()};
     };
 
     if (const std::optional<Shift> made = settled(to)) return confirmed(from, to, *made);
@@ -1863,7 +1851,7 @@ Shift shifted(const path& from, const path& to, Conflict how) {
         std::error_code trouble;
 
         stood::rename(from, to, trouble);
-        if (trouble) amiss("Cannot rename.", from, trouble);
+        if (trouble) throw ::tal::Trouble{trouble, "Cannot rename.", core::told(from).text()};
 
         return confirmed(from, to, {to, true});
     }
@@ -1871,7 +1859,7 @@ Shift shifted(const path& from, const path& to, Conflict how) {
 
     switch (how) {
         case Conflict::skip: return {};
-        case Conflict::fail: amiss("The target already exists.", to, ::tal::Kind::exists);
+        case Conflict::fail: throw ::tal::Trouble{::tal::Kind::exists, "The target already exists.", core::told(to).text()};
         case Conflict::overwrite:
         case Conflict::rename: break;
     }
@@ -1879,7 +1867,7 @@ Shift shifted(const path& from, const path& to, Conflict how) {
     for (int at = 2; at <= 100; ++at)
         if (const std::optional<Shift> made = settled(beside(to, at))) return *made;
 
-    amiss("No free name beside the target.", to, ::tal::Kind::exists);
+    throw ::tal::Trouble{::tal::Kind::exists, "No free name beside the target.", core::told(to).text()};
 }
 
 // Replaces the target with a rename, durably; false when the system refused.
@@ -1895,7 +1883,7 @@ bool placed_at(const path& from, const path& to) {
         case Push::refused: break;
     }
 
-    amiss("Cannot put the file in its place.", to);
+    throw ::tal::Trouble{core::last_error(), "Cannot put the file in its place.", core::told(to).text()};
 }
 
 }
@@ -2407,14 +2395,14 @@ void stamp_at(const path& where, Instant when) {
                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                                    FILE_FLAG_BACKUP_SEMANTICS, nullptr);
 
-    if (one == INVALID_HANDLE_VALUE) amiss("Cannot set the write time.", where);
+    if (one == INVALID_HANDLE_VALUE) throw ::tal::Trouble{core::last_error(), "Cannot set the write time.", core::told(where).text()};
 
     const FILETIME told = filetime_of(when);
     const BOOL done = SetFileTime(one, nullptr, nullptr, &told);
 
     CloseHandle(one);
 
-    if (done == 0) amiss("Cannot set the write time.", where);
+    if (done == 0) throw ::tal::Trouble{core::last_error(), "Cannot set the write time.", core::told(where).text()};
 #else
     const auto whole = std::chrono::floor<std::chrono::seconds>(when);
 
@@ -2422,7 +2410,7 @@ void stamp_at(const path& where, Instant when) {
                               {static_cast<time_t>(whole.time_since_epoch().count()),
                                static_cast<long>((when - whole).count())}};
 
-    if (::utimensat(AT_FDCWD, where.c_str(), told, 0) != 0) amiss("Cannot set the write time.", where);
+    if (::utimensat(AT_FDCWD, where.c_str(), told, 0) != 0) throw ::tal::Trouble{core::last_error(), "Cannot set the write time.", core::told(where).text()};
 #endif
 }
 

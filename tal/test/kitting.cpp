@@ -162,11 +162,11 @@ Change awaited(tal::Loop& loop, tal::docs::Browsed& view, std::uint64_t after, W
 
         Change made = tal::wait(loop, tal::first(std::move(racing)));
 
-        if (made.sequence == 0) tal::testing::fell(__FILE__, __LINE__, made.title);
+        if (made.sequence == 0) throw ::tal::testing::Failed{__FILE__, __LINE__, made.title};
 
         if (wanted(made)) return made;
 
-        if (std::chrono::steady_clock::now() > latest) tal::testing::fell(__FILE__, __LINE__, "the change never came: " + made.title + " " + made.address);
+        if (std::chrono::steady_clock::now() > latest) throw ::tal::testing::Failed{__FILE__, __LINE__, "the change never came: " + made.title + " " + made.address};
 
         after = made.sequence;
     }

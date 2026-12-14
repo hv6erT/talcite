@@ -146,7 +146,7 @@ void starting();
 
 [[nodiscard]] ::tal::Kind kind_of(int code);
 
-[[noreturn]] void failed(const std::string& said, int code, const Address& where = {});
+[[nodiscard]] std::string failure_said(const std::string& said, int code);
 
 [[nodiscard]] int aborted();
 

@@ -630,7 +630,7 @@ TRIAL("PDF text: three articles set by pdfLaTeX read as the texts they are known
 
         const std::string made = tal::written(tal::wait(loop, prose->page(0))).text;
 
-        if (made != expected) tal::testing::fell(__FILE__, __LINE__, ("the text of " + std::string{name} + " differs:\n" + made).c_str());
+        if (made != expected) throw ::tal::testing::Failed{__FILE__, __LINE__, ("the text of " + std::string{name} + " differs:\n" + made).c_str()};
     }
 }
 

@@ -52,15 +52,13 @@ public:
 
 class Failed : public std::exception {
 public:
-    explicit Failed(std::string said);
+    Failed(std::string_view file, int line, const std::string& said);
 
     [[nodiscard]] const char* what() const noexcept override;
 
 private:
     std::string said_;
 };
-
-[[noreturn]] void fell(std::string_view file, int line, std::string said);
 
 template <typename Held>
 [[nodiscard]] std::string spelled(const Held& one) {
@@ -79,7 +77,7 @@ template <typename Left, typename Right>
 void matched(std::string_view file, int line, std::string_view shown, const Left& left, const Right& right) {
     if (left == right) return;
 
-    fell(file, line, std::string{shown} + "\n        left:  " + spelled(left) + "\n        right: " + spelled(right));
+    throw Failed{file, line, std::string{shown} + "\n        left:  " + spelled(left) + "\n        right: " + spelled(right)};
 }
 
 [[nodiscard]] const Path& mine();
@@ -94,7 +92,7 @@ void waited(std::string_view file, int line, std::string_view shown, Loop& loop,
     while (!done()) {
         const auto now = std::chrono::steady_clock::now();
 
-        if (now >= latest) fell(file, line, std::string{shown});
+        if (now >= latest) throw Failed{file, line, std::string{shown}};
 
         (void)loop.turn(std::min(latest, now + std::chrono::milliseconds{10}));
     }
@@ -118,7 +116,7 @@ template <typename Condition>
 template <typename Condition>
 void waited(std::string_view file, int line, std::string_view shown, Condition done,
             std::chrono::milliseconds patience = std::chrono::seconds{10}) {
-    if (!came(std::move(done), patience)) fell(file, line, std::string{shown});
+    if (!came(std::move(done), patience)) throw Failed{file, line, std::string{shown}};
 }
 
 }
@@ -134,7 +132,7 @@ void waited(std::string_view file, int line, std::string_view shown, Condition d
 
 #define OUGHT(...)                                                                                                     \
     do {                                                                                                               \
-        if (!(__VA_ARGS__)) ::tal::testing::fell(__FILE__, __LINE__, "not true: " #__VA_ARGS__);                       \
+        if (!(__VA_ARGS__)) throw ::tal::testing::Failed(__FILE__, __LINE__, "not true: " #__VA_ARGS__);               \
     } while (false)
 
 #define SAME(given, wanted)                                                                                            \
@@ -148,7 +146,7 @@ void waited(std::string_view file, int line, std::string_view shown, Condition d
         } catch (const std::exception&) {                                                                              \
             tal_thrown = true;                                                                                         \
         }                                                                                                              \
-        if (!tal_thrown) ::tal::testing::fell(__FILE__, __LINE__, "did not throw: " #__VA_ARGS__);                     \
+        if (!tal_thrown) throw ::tal::testing::Failed(__FILE__, __LINE__, "did not throw: " #__VA_ARGS__);             \
     } while (false)
 
 #define UNTIL(loop, ...)                                                                                               \

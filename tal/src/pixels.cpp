@@ -147,13 +147,11 @@ std::string named(Format format) {
     return "an unknown format";
 }
 
-// The refusal of an image that no decoder takes: unsupported, naming the format when tal knows it.
-Trouble refused(std::span<const std::byte> head) {
+// Why no decoder takes the image of `head`, naming the format when tal knows it.
+std::string refusal_said(std::span<const std::byte> head) {
     const Format format = format_of(head);
 
-    if (format == Format::none) return Trouble{Kind::unsupported, "Not an image tal knows."};
-
-    return Trouble{Kind::unsupported, "No decoder of " + named(format) + "."};
+    return format == Format::none ? std::string{"Not an image tal knows."} : "No decoder of " + named(format) + ".";
 }
 
 // A GIF decoded whole, whatever is wanted: its frames are shrunk as they come (`decoded`).
@@ -180,7 +178,7 @@ public:
     // format allows it (`reduction`); throws `Trouble` unsupported for an image of another format,
     // and the decoder's own.
     void decoded(std::span<const std::byte> given, const Taking& each, Size most) override {
-        if (!takes(given)) throw refused(given);
+        if (!takes(given)) throw Trouble{Kind::unsupported, refusal_said(given)};
 
         decoder_(given, each, most);
     }
@@ -365,7 +363,7 @@ std::optional<Size> size_of(std::span<const std::byte> head) {
 // does not take the image (`takes`), and the decoder's own (malformed for damage, full for a canvas
 // over the ceiling).
 void decoded(std::span<const std::byte> given, const Taking& each, Optional<Decoding> decoding, Size most) {
-    if (!decoding || !decoding->takes(given)) throw refused(given);
+    if (!decoding || !decoding->takes(given)) throw Trouble{Kind::unsupported, refusal_said(given)};
 
     if (!each) return;
 
@@ -497,7 +495,7 @@ void Chain::decoded(std::span<const std::byte> given, const Taking& each) { deco
 void Chain::decoded(std::span<const std::byte> given, const Taking& each, Size most) {
     Decoding* one = taking(given);
 
-    if (one == nullptr) throw refused(given);
+    if (one == nullptr) throw Trouble{Kind::unsupported, refusal_said(given)};
 
     one->decoded(given, each, most);
 }

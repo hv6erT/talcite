@@ -161,7 +161,11 @@ Task<Address> leaving(Address toward) {
 
         const netting::Handle one = netting::opened(toward.family(), false);
 
-        if (one == netting::nothing) netting::failed("Cannot open a socket", netting::amiss(), toward);
+        if (one == netting::nothing) {
+            const int why = netting::amiss();
+
+            throw Trouble{netting::kind_of(why), netting::failure_said("Cannot open a socket", why), toward.spelled(), why};
+        }
 
         Address made = netting::joined(one, toward) ? netting::named(one, false) : Address{};
 
@@ -263,10 +267,11 @@ std::string pmp_said(std::uint32_t code) {
     }
 }
 
-// The trouble of a router that refused the port with `code` (2, not authorized, is denied).
-Trouble refusal(std::uint32_t code, const std::string& said) {
-    return Trouble{code == 2 ? Kind::denied : Kind::refused, "The router refused the port (" + said + ").", {}, static_cast<int>(code)};
-}
+// The kind of trouble of a router that refused the port with `code`: 2, not authorized, is denied.
+Kind refusal_kind(std::uint32_t code) { return code == 2 ? Kind::denied : Kind::refused; }
+
+// That the router refused the port, with what it said (`said`), as a sentence.
+std::string refusal_said(const std::string& said) { return "The router refused the port (" + said + ")."; }
 
 // What a router's datagram is to a request: not its answer, or its answer.
 enum class Verdict { foreign, answered };
@@ -383,7 +388,7 @@ Task<PcpOutcome> pcp(Kept held, Address mine, Carrier carrier, std::uint16_t ins
             return Verdict::foreign;
 
         if (const std::uint32_t code = got8(came, 3); code != 0) {
-            refused = refusal(code, "PCP: " + pcp_said(code));
+            refused = Trouble{refusal_kind(code), refusal_said("PCP: " + pcp_said(code)), {}, static_cast<int>(code)};
 
             return Verdict::answered;
         }
@@ -420,7 +425,7 @@ Task<std::optional<Opening>> pmp(Kept held, Carrier carrier, std::uint16_t insid
         if (came.size() < 16 || came[0] != std::byte{0} || got8(came, 1) != 128 + op) return Verdict::foreign;
 
         if (const std::uint32_t code = got16(came, 2); code != 0) {
-            refused = refusal(code, "NAT-PMP: " + pmp_said(code));
+            refused = Trouble{refusal_kind(code), refusal_said("NAT-PMP: " + pmp_said(code)), {}, static_cast<int>(code)};
 
             return Verdict::answered;
         }

@@ -30,6 +30,9 @@ namespace tal::net {
 
 namespace {
 
+// The one refusal of every failure alike, so that the other side learns nothing of what went wrong.
+constexpr std::string_view refusal = "The other side does not share the key.";
+
 constexpr std::size_t wide = 32;
 
 // Appends `what` to `into`.
@@ -45,12 +48,9 @@ void framed(Bytes& into, const Bytes& what) {
     appended(into, what);
 }
 
-// The refusal of every failure alike, so that the other side learns nothing of what went wrong.
-[[noreturn]] void refused() { throw Trouble{Kind::denied, "The other side does not share the key."}; }
-
 // `much` bytes of `from` at `at`; a message too short is the refusal.
 Bytes slice(const Bytes& from, std::size_t at, std::size_t much) {
-    if (at + much > from.size()) refused();
+    if (at + much > from.size()) throw Trouble{Kind::denied, std::string{refusal}};
 
     return Bytes(from.begin() + static_cast<std::ptrdiff_t>(at), from.begin() + static_cast<std::ptrdiff_t>(at + much));
 }
@@ -114,7 +114,7 @@ public:
     // checked. Anything out of turn, malformed or unconfirmed is the refusal.
     void heard(const Bytes& one) override {
         if (side_ == Side::answering && step_ == 0) {
-            if (one.size() != wide) refused();
+            if (one.size() != wide) throw Trouble{Kind::denied, std::string{refusal}};
 
             calling_ = one;
             answering_ = mine_->mine();
@@ -125,12 +125,12 @@ public:
         }
 
         if (side_ == Side::calling && step_ == 1) {
-            if (one.size() != 2 * wide) refused();
+            if (one.size() != 2 * wide) throw Trouble{Kind::denied, std::string{refusal}};
 
             answering_ = slice(one, 0, wide);
             derived_from(answering_);
 
-            if (!crypto::same(slice(one, wide, wide), confirm_answering_)) refused();
+            if (!crypto::same(slice(one, wide, wide), confirm_answering_)) throw Trouble{Kind::denied, std::string{refusal}};
 
             step_ = 2;
 
@@ -138,7 +138,7 @@ public:
         }
 
         if (side_ == Side::answering && step_ == 2) {
-            if (!crypto::same(one, confirm_calling_)) refused();
+            if (!crypto::same(one, confirm_calling_)) throw Trouble{Kind::denied, std::string{refusal}};
 
             step_ = 3;
             ready_ = true;
@@ -146,7 +146,7 @@ public:
             return;
         }
 
-        refused();
+        throw Trouble{Kind::denied, std::string{refusal}};
     }
 
     // Whether the handshake is over and the keys may be read.
@@ -164,7 +164,7 @@ private:
     void derived_from(const Bytes& theirs) {
         std::optional<Bytes> shared = mine_->shared(theirs);
 
-        if (!shared) refused();
+        if (!shared) throw Trouble{Kind::denied, std::string{refusal}};
 
         Bytes info = bytes("talcite keyed 1");
 

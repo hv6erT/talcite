@@ -198,9 +198,6 @@ namespace {
 // needed".
 constexpr std::size_t brim = 64 * 1024;
 
-// Throws a trouble about the program of the kind of the error the system reported last.
-[[noreturn]] void amiss(const std::string& said, const path& where) { core::amiss(said, where); }
-
 #ifdef _WIN32
 
 // The attribute that hands a pseudoconsole to a new process. Older SDK headers, MinGW's among them,
@@ -473,7 +470,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
     // and an idle one costs nothing while it waits.
     const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 
-    if (ready == nullptr) amiss("Cannot read from the program.", held.program);
+    if (ready == nullptr) throw ::tal::Trouble{core::last_error(), "Cannot read from the program.", core::told(held.program).text()};
 
     // It is closed on every way out, including an exception from `amiss`.
     const std::shared_ptr<void> closing{ready, [](void* which) { CloseHandle(which); }};
@@ -505,7 +502,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
                 return made;
             }
 
-            if (why != ERROR_IO_PENDING) amiss("Cannot read from the program.", held.program);
+            if (why != ERROR_IO_PENDING) throw ::tal::Trouble{core::last_error(), "Cannot read from the program.", core::told(held.program).text()};
 
             const HANDLE these[2] = {ready, stop != nullptr ? static_cast<HANDLE>(stop->waited()) : nullptr};
             const DWORD many = stop != nullptr ? 2 : 1;
@@ -521,7 +518,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
 
                 if (which == WAIT_OBJECT_0 + 1) throw Cancelled{};
 
-                amiss("Cannot read from the program.", held.program);
+                throw ::tal::Trouble{core::last_error(), "Cannot read from the program.", core::told(held.program).text()};
             }
         }
 
@@ -532,7 +529,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
 
             if (why == ERROR_BROKEN_PIPE || why == ERROR_HANDLE_EOF) return made;
 
-            amiss("Cannot read from the program.", held.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot read from the program.", core::told(held.program).text()};
         }
 
         if (given == 0) continue;
@@ -572,7 +569,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
         if (ready < 0) {
             if (errno == EINTR) continue;
 
-            amiss("Cannot read from the program.", held.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot read from the program.", core::told(held.program).text()};
         }
 
         if (many == 2 && (watched[1].revents & POLLIN) != 0) throw Cancelled{};
@@ -583,7 +580,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
         // not a hypothetical state: the pipes are closed by `close_input()` and by the destructor,
         // both from a thread other than this one.
         if ((watched[0].revents & POLLNVAL) != 0)
-            amiss("The program output is already closed.", held.program);
+            throw ::tal::Trouble{core::last_error(), "The program output is already closed.", core::told(held.program).text()};
 
         if ((watched[0].revents & (POLLIN | POLLHUP | POLLERR)) == 0) continue;
 
@@ -600,7 +597,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
             // that is its end, as an empty read is a pipe's.
             if (errno == EIO && held.terminal) return made;
 
-            amiss("Cannot read from the program.", held.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot read from the program.", core::told(held.program).text()};
         }
 
         made.resize(static_cast<std::size_t>(given));
@@ -696,7 +693,7 @@ std::size_t poured(Living& held, const Bytes& what) {
         const std::lock_guard<std::mutex> kept{held.guard};
 
         if (held.sealing || held.into == nullptr)
-            amiss("The program input is already closed.", held.program);
+            throw ::tal::Trouble{core::last_error(), "The program input is already closed.", core::told(held.program).text()};
 
         one = held.into;
         wake = held.rouse;
@@ -711,7 +708,7 @@ std::size_t poured(Living& held, const Bytes& what) {
     // The event for the completion of a write. Our own, not shared: each chunk waits for its own.
     const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 
-    if (ready == nullptr) amiss("Cannot write to the program.", held.program);
+    if (ready == nullptr) throw ::tal::Trouble{core::last_error(), "Cannot write to the program.", core::told(held.program).text()};
 
     // It is closed on every way out, including an exception from `amiss`.
     const std::shared_ptr<void> closing{ready, [](void* which) { CloseHandle(which); }};
@@ -735,7 +732,7 @@ std::size_t poured(Living& held, const Bytes& what) {
         // result one call below, so as not to have two ways out.
         if (WriteFile(one, what.data() + done, asked, &given, &over) == 0) {
             if (GetLastError() != ERROR_IO_PENDING)
-                amiss("Cannot write to the program.", held.program);
+                throw ::tal::Trouble{core::last_error(), "Cannot write to the program.", core::told(held.program).text()};
 
             // We wait for three things at once: the chunk going through, the sealing and the
             // worker's bell. This is the same shape as `poll` on POSIX, and for the same reason:
@@ -771,14 +768,14 @@ std::size_t poured(Living& held, const Bytes& what) {
                 if (rung != none && which == WAIT_OBJECT_0 + rung) throw Cancelled{};
 
                 if (sealed != none && which == WAIT_OBJECT_0 + sealed)
-                    amiss("The program input is already closed.", held.program);
+                    throw ::tal::Trouble{core::last_error(), "The program input is already closed.", core::told(held.program).text()};
 
-                amiss("Cannot write to the program.", held.program);
+                throw ::tal::Trouble{core::last_error(), "Cannot write to the program.", core::told(held.program).text()};
             }
         }
 
         if (GetOverlappedResult(one, &over, &given, TRUE) == 0 || given == 0)
-            amiss("Cannot write to the program.", held.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot write to the program.", core::told(held.program).text()};
 
         done += given;
     }
@@ -794,7 +791,7 @@ std::size_t poured(Living& held, const Bytes& what) {
         const std::lock_guard<std::mutex> kept{held.guard};
 
         if (held.sealing || held.into < 0)
-            amiss("The program input is already closed.", held.program);
+            throw ::tal::Trouble{core::last_error(), "The program input is already closed.", core::told(held.program).text()};
 
         one = held.into;
         wake = held.rouse[0];
@@ -837,7 +834,7 @@ std::size_t poured(Living& held, const Bytes& what) {
         if (ready < 0) {
             if (errno == EINTR) continue;
 
-            amiss("Cannot write to the program.", held.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot write to the program.", core::told(held.program).text()};
         }
 
         if (stop != nullptr && (watched[1].revents & POLLIN) != 0) throw Cancelled{};
@@ -845,12 +842,12 @@ std::size_t poured(Living& held, const Bytes& what) {
         // The wake-up pipe is level-triggered and never drained: the byte dropped by
         // `close_input()` stays in it forever, so it wakes every writer, not just the first.
         if (roused >= 0 && (watched[roused].revents & POLLIN) != 0)
-            amiss("The program input is already closed.", held.program);
+            throw ::tal::Trouble{core::last_error(), "The program input is already closed.", core::told(held.program).text()};
 
         // A close between turns of the loop: then `poll` returns with this at once. `poll` does not
         // notice a close during its own wait; that is what the wake-up pipe is for.
         if ((watched[0].revents & POLLNVAL) != 0)
-            amiss("The program input is already closed.", held.program);
+            throw ::tal::Trouble{core::last_error(), "The program input is already closed.", core::told(held.program).text()};
 
         if ((watched[0].revents & (POLLOUT | POLLERR | POLLHUP)) == 0) continue;
 
@@ -859,7 +856,7 @@ std::size_t poured(Living& held, const Bytes& what) {
         if (given < 0) {
             if (errno == EINTR || errno == EAGAIN) continue;
 
-            amiss("Cannot write to the program.", held.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot write to the program.", core::told(held.program).text()};
         }
 
         done += static_cast<std::size_t>(given);
@@ -893,7 +890,7 @@ Exit buried(const std::shared_ptr<Grave>& grave, const path& program) {
     }
 
     if (WaitForSingleObject(one, INFINITE) != WAIT_OBJECT_0)
-        amiss("Cannot wait for the program to end.", program);
+        throw ::tal::Trouble{core::last_error(), "Cannot wait for the program to end.", core::told(program).text()};
 
     DWORD code = 0;
 
@@ -1084,7 +1081,7 @@ std::wstring sought(const path& program) {
 
     // Not found: we refuse here. A bare name passed on would make `CreateProcessW` go back to the
     // current folder, exactly where we must not take it from.
-    amiss("Cannot start the program.", program);
+    throw ::tal::Trouble{core::last_error(), "Cannot start the program.", core::told(program).text()};
 }
 
 // Whether the program is a batch file (.bat or .cmd), which only cmd.exe can run.
@@ -1105,7 +1102,7 @@ bool batched(const std::wstring& program) {
 // would make of it.
 void batch_quoted(const std::wstring& one, std::wstring& into, const path& program) {
     if (one.find_first_of(L"\"%\r\n") != std::wstring::npos || one.find(L'\0') != std::wstring::npos)
-        amiss("This argument cannot be passed to a batch file.", program);
+        throw ::tal::Trouble{core::last_error(), "This argument cannot be passed to a batch file.", core::told(program).text()};
 
     into += L'"';
     into += one;
@@ -1376,23 +1373,23 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
         // program: it reads what we write, writes what the program shows, and the program sees a
         // console. Nothing is inherited: the program reaches the pseudoconsole through the
         // attribute below, not through handles.
-        if (consoles().open == nullptr) amiss("This system has no pseudoconsole (Windows 10 1809 or later).", what.program);
+        if (consoles().open == nullptr) throw ::tal::Trouble{core::last_error(), "This system has no pseudoconsole (Windows 10 1809 or later).", core::told(what.program).text()};
 
         how.bInheritHandle = FALSE;
 
         if (!paired(false, how, ends.in_write, ends.in_read)) {
             ends.undone();
-            amiss("Cannot create the input pipe.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the input pipe.", core::told(what.program).text()};
         }
 
         if (!paired(true, how, ends.out_read, ends.out_write)) {
             ends.undone();
-            amiss("Cannot create the output pipe.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the output pipe.", core::told(what.program).text()};
         }
 
         if (FAILED(consoles().open(measured(*terminal), ends.in_read, ends.out_write, 0, &ends.console))) {
             ends.undone();
-            amiss("Cannot create the pseudoconsole.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the pseudoconsole.", core::told(what.program).text()};
         }
 
         // The pseudoconsole holds its own copies of its two ends.
@@ -1407,17 +1404,17 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
         // once instead of waiting for the child.
         if (!paired(false, how, ends.in_write, ends.in_read)) {
             ends.undone();
-            amiss("Cannot create the input pipe.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the input pipe.", core::told(what.program).text()};
         }
 
         if (!paired(true, how, ends.out_read, ends.out_write)) {
             ends.undone();
-            amiss("Cannot create the output pipe.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the output pipe.", core::told(what.program).text()};
         }
 
         if (!what.merge && !paired(true, how, ends.err_read, ends.err_write)) {
             ends.undone();
-            amiss("Cannot create the error pipe.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the error pipe.", core::told(what.program).text()};
         }
 
         // Our ends must not be inherited: a child holding the write end of its own output would
@@ -1459,7 +1456,7 @@ void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passe
         if (InitializeProcThreadAttributeList(setting.lpAttributeList, 1, 0, &much) == 0) {
             ends.undone();
             ends.unconsoled();
-            amiss("Cannot prepare the pseudoconsole.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot prepare the pseudoconsole.", core::told(what.program).text()};
         }
 
         if (UpdateProcThreadAttribute(setting.lpAttributeList, 0, given_console, ends.console, sizeof(ends.console),
@@ -1467,7 +1464,7 @@ void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passe
             DeleteProcThreadAttributeList(setting.lpAttributeList);
             ends.undone();
             ends.unconsoled();
-            amiss("Cannot pass the pseudoconsole.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot pass the pseudoconsole.", core::told(what.program).text()};
         }
 
         // The program's standard handles are said to be none, so that it takes the pseudoconsole's.
@@ -1500,7 +1497,7 @@ void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passe
 
         if (InitializeProcThreadAttributeList(setting.lpAttributeList, 1, 0, &much) == 0) {
             ends.undone();
-            amiss("Cannot prepare the handle list.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot prepare the handle list.", core::told(what.program).text()};
         }
 
         if (UpdateProcThreadAttribute(setting.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
@@ -1508,7 +1505,7 @@ void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passe
                                       nullptr) == 0) {
             DeleteProcThreadAttributeList(setting.lpAttributeList);
             ends.undone();
-            amiss("Cannot pass the handle list.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot pass the handle list.", core::told(what.program).text()};
         }
     }
 }
@@ -1570,13 +1567,13 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
     if (terminal) {
         ends.master = mastered();
 
-        if (ends.master < 0) amiss("Cannot open a pseudoterminal.", what.program);
+        if (ends.master < 0) throw ::tal::Trouble{core::last_error(), "Cannot open a pseudoterminal.", core::told(what.program).text()};
 
         ends.slave = slaved(ends.master);
 
         if (ends.slave < 0) {
             ends.undone();
-            amiss("Cannot open a pseudoterminal.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot open a pseudoterminal.", core::told(what.program).text()};
         }
 
         const winsize size = measured(*terminal);
@@ -1588,16 +1585,16 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
     // the same moment from another thread will not get the ends of this one. The child moves its
     // ends to 0, 1 and 2, and `dup2` does not carry the flag over.
     if (!ahead && !terminal) {
-        if (!sealed::piped(ends.in_pipe, false)) amiss("Cannot create the input pipe.", what.program);
+        if (!sealed::piped(ends.in_pipe, false)) throw ::tal::Trouble{core::last_error(), "Cannot create the input pipe.", core::told(what.program).text()};
 
         if (!sealed::piped(ends.out_pipe, false)) {
             ends.undone();
-            amiss("Cannot create the output pipe.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the output pipe.", core::told(what.program).text()};
         }
 
         if (!what.merge && !sealed::piped(ends.err_pipe, false)) {
             ends.undone();
-            amiss("Cannot create the error pipe.", what.program);
+            throw ::tal::Trouble{core::last_error(), "Cannot create the error pipe.", core::told(what.program).text()};
         }
     }
 
@@ -1608,7 +1605,7 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
     // the reason.
     if (!sealed::piped(ends.starting, false)) {
         ends.undone();
-        amiss("Cannot create the start pipe.", what.program);
+        throw ::tal::Trouble{core::last_error(), "Cannot create the start pipe.", core::told(what.program).text()};
     }
 }
 
@@ -1809,7 +1806,7 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
     held->merge = what.merge;
     held->terminal = terminal.has_value();
 
-    if (what.program.empty()) amiss("No program given.", what.program);
+    if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
 
 #ifdef _WIN32
 
@@ -1859,7 +1856,7 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
     if (done == 0) {
         ends.undone();
         ends.unconsoled();
-        amiss("Cannot start the program.", what.program);
+        throw ::tal::Trouble{core::last_error(), "Cannot start the program.", core::told(what.program).text()};
     }
 
     const HANDLE job = jobbed(told.hProcess);
@@ -1875,7 +1872,7 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
 
         ends.undone();
         ends.unconsoled();
-        amiss("Cannot limit the memory of the program.", what.program);
+        throw ::tal::Trouble{core::last_error(), "Cannot limit the memory of the program.", core::told(what.program).text()};
     }
 
     ResumeThread(told.hThread);
@@ -1908,7 +1905,7 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
 
     if (which < 0) {
         ends.undone();
-        amiss("Cannot start the program.", what.program);
+        throw ::tal::Trouble{core::last_error(), "Cannot start the program.", core::told(what.program).text()};
     }
 
     if (which == 0) begun(ends, start, what.merge, ahead, terminal.has_value());
@@ -2015,7 +2012,7 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
 // Windows: a process without a console, in its own group, taken out of our job when the job allows
 // it (otherwise it would die together with the job), without inheriting handles.
 std::int64_t loosed(const Command& what) {
-    if (what.program.empty()) amiss("No program given.", what.program);
+    if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
 
 #ifdef _WIN32
 
@@ -2042,7 +2039,7 @@ std::int64_t loosed(const Command& what) {
         done = CreateProcessW(launch.application.c_str(), launch.line.data(), nullptr, nullptr, FALSE, flags,
                               around.data(), where.empty() ? nullptr : where.c_str(), &setting, &told);
 
-    if (done == 0) amiss("Cannot start the program.", what.program);
+    if (done == 0) throw ::tal::Trouble{core::last_error(), "Cannot start the program.", core::told(what.program).text()};
 
     CloseHandle(told.hThread);
     CloseHandle(told.hProcess);
@@ -2074,7 +2071,7 @@ std::int64_t loosed(const Command& what) {
 
     int told[2] = {-1, -1};
 
-    if (!sealed::piped(told, false)) amiss("Cannot create the start pipe.", what.program);
+    if (!sealed::piped(told, false)) throw ::tal::Trouble{core::last_error(), "Cannot create the start pipe.", core::told(what.program).text()};
 
     // A character and eight bytes. No memory allocation: this runs between `fork` and `exec`.
     const auto say = [&told](char kind, std::int64_t value) {
@@ -2093,7 +2090,7 @@ std::int64_t loosed(const Command& what) {
         ::close(told[0]);
         ::close(told[1]);
 
-        amiss("Cannot start the program.", what.program);
+        throw ::tal::Trouble{core::last_error(), "Cannot start the program.", core::told(what.program).text()};
     }
 
     if (middle == 0) {
@@ -2478,7 +2475,7 @@ std::int64_t opened(const ::tal::Command& what) {
     how.lpFile = wide.c_str();
     how.nShow = SW_SHOWNORMAL;
 
-    if (ShellExecuteExW(&how) == 0) core::amiss("Cannot open it.", path{wide});
+    if (ShellExecuteExW(&how) == 0) throw ::tal::Trouble{core::last_error(), "Cannot open it.", core::told(path{wide}).text()};
 
     return 0;
 #else

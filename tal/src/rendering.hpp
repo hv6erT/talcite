@@ -165,7 +165,7 @@ struct Hello {
 
 [[nodiscard]] Bytes failed_with(const Trouble& trouble);
 
-[[nodiscard]] Trouble locked(bool none);
+[[nodiscard]] std::string locked_said(bool none);
 
 [[nodiscard]] media::Pixels pictured(Reading& from, media::Size size);
 

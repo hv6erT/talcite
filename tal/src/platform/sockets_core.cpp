@@ -264,12 +264,11 @@ int aborted() {
 #endif
 }
 
-// Throws `Trouble` saying `said` and the system's sentence for `code`, of the kind the code means,
-// at the address `where`.
-void failed(const std::string& said, int code, const Address& where) {
+// `said` and the system's sentence for `code` after it, a sentence.
+std::string failure_said(const std::string& said, int code) {
     const std::string sentence = spoken(code);
 
-    throw Trouble{kind_of(code), said + (sentence.empty() ? "." : ": " + sentence + "."), where.spelled(), code};
+    return said + (sentence.empty() ? "." : ": " + sentence + ".");
 }
 
 // The text of `where` a local socket's structure takes: the bytes of the path outside Windows, its

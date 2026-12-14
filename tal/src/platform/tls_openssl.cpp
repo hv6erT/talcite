@@ -48,25 +48,17 @@ std::string spoken() {
     return made.empty() ? std::string{"OpenSSL failed."} : made;
 }
 
-// The trouble of a failed exchange of `ssl`: a certificate that did not pass is denied, with the
-// reason its check gave; no common version or cipher is unsupported; the rest is broken. Read
-// before `spoken` empties the errors.
-Trouble classified(const SSL* ssl) {
-    switch (ERR_GET_REASON(ERR_peek_error())) {
-        case SSL_R_CERTIFICATE_VERIFY_FAILED: {
-            const long result = SSL_get_verify_result(ssl);
-
-            (void)spoken();
-
-            return Trouble{Kind::denied, std::string{"The certificate does not pass: "} + X509_verify_cert_error_string(result) + "."};
-        }
-
+// The kind of trouble of a failed exchange whose first error has the reason `reason`: a
+// certificate that did not pass is denied; no common version or cipher is unsupported; the rest is
+// broken.
+Kind exchange_kind(int reason) {
+    switch (reason) {
+        case SSL_R_CERTIFICATE_VERIFY_FAILED: return Kind::denied;
         case SSL_R_SSLV3_ALERT_HANDSHAKE_FAILURE:
         case SSL_R_TLSV1_ALERT_PROTOCOL_VERSION:
         case SSL_R_NO_SHARED_CIPHER:
-        case SSL_R_UNSUPPORTED_PROTOCOL: return Trouble{Kind::unsupported, spoken()};
-
-        default: return Trouble{Kind::broken, spoken()};
+        case SSL_R_UNSUPPORTED_PROTOCOL: return Kind::unsupported;
+        default: return Kind::broken;
     }
 }
 
@@ -235,7 +227,15 @@ private:
 
         if (why == SSL_ERROR_WANT_READ || why == SSL_ERROR_WANT_WRITE || why == SSL_ERROR_ZERO_RETURN || why == SSL_ERROR_NONE) return;
 
-        if (!failed_) failed_ = classified(ssl_);
+        if (failed_) return;
+
+        // The reason is read before `spoken` empties the errors; a certificate that did not pass
+        // says the reason its check gave instead.
+        const Kind kind = exchange_kind(ERR_GET_REASON(ERR_peek_error()));
+        const std::string checked = kind == Kind::denied ? std::string{"The certificate does not pass: "} + X509_verify_cert_error_string(SSL_get_verify_result(ssl_)) + "." : std::string{};
+        const std::string heard = spoken();
+
+        failed_ = Trouble{kind, checked.empty() ? heard : checked};
     }
 
     SSL* ssl_ = nullptr;

@@ -1574,7 +1574,7 @@ bool ScriptedRenderer::takes(std::span<const std::byte>) const { return true; }
 Task<std::shared_ptr<Document>> ScriptedRenderer::opened(std::shared_ptr<meta::Reader>, std::string given) {
     ++opening;
 
-    if (given != password) throw rendering::locked(given.empty());
+    if (given != password) throw Trouble{Kind::denied, rendering::locked_said(given.empty())};
 
     co_return std::make_shared<Played>(pages, letters);
 }

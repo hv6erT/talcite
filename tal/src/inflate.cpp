@@ -34,8 +34,8 @@ constexpr std::array<std::uint8_t, 30> distance_extra{0, 0, 0, 0, 1, 1, 2, 2, 3,
 // The order in which the lengths of the code of code lengths come.
 constexpr std::array<std::uint8_t, 19> order{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
 
-// Throws `Trouble` (malformed) saying `why`.
-[[noreturn]] void broken(const std::string& why) { throw Trouble{Kind::malformed, "The compressed data is damaged: " + why + "."}; }
+// What a damaged compressed stream is said to be, with `why`.
+std::string damage_said(const std::string& why) { return "The compressed data is damaged: " + why + "."; }
 
 // The table of the CRC-32 of zip and gzip (the reflected polynomial 0xEDB88320), made once.
 const std::array<std::uint32_t, 256>& crc_table() {
@@ -144,7 +144,7 @@ void Inflater::fed(std::span<const std::byte> given, Bytes& out) {
 
             if (how_ != Wrapping::gzip && rest_ == Rest::left) break;
 
-            if (how_ != Wrapping::gzip) broken("something follows the end");
+            if (how_ != Wrapping::gzip) throw Trouble{Kind::malformed, damage_said("something follows the end")};
 
             stage_ = Stage::header;
         }
@@ -225,7 +225,7 @@ int Inflater::decoded(const Table& table) {
         code <<= 1;
     }
 
-    broken("a code that the table does not hold");
+    throw Trouble{Kind::malformed, damage_said("a code that the table does not hold")};
 }
 
 // A gzip member's header: its magic, deflate as the method, no reserved flags, and the extra
@@ -243,24 +243,24 @@ void Inflater::headed() {
         const std::uint32_t method = byte();
         const std::uint32_t flags = byte();
 
-        if ((method & 0x0FU) != 8 || (method >> 4) > 7) broken("not zlib deflate");
+        if ((method & 0x0FU) != 8 || (method >> 4) > 7) throw Trouble{Kind::malformed, damage_said("not zlib deflate")};
 
-        if ((method * 256 + flags) % 31 != 0) broken("the check of a zlib header differs");
+        if ((method * 256 + flags) % 31 != 0) throw Trouble{Kind::malformed, damage_said("the check of a zlib header differs")};
 
-        if ((flags & 0x20U) != 0) broken("a zlib preset dictionary");
+        if ((flags & 0x20U) != 0) throw Trouble{Kind::malformed, damage_said("a zlib preset dictionary")};
 
         stage_ = Stage::block;
 
         return;
     }
 
-    if (byte() != 0x1F || byte() != 0x8B) broken("not gzip");
+    if (byte() != 0x1F || byte() != 0x8B) throw Trouble{Kind::malformed, damage_said("not gzip")};
 
-    if (byte() != 8) broken("a gzip method other than deflate");
+    if (byte() != 8) throw Trouble{Kind::malformed, damage_said("a gzip method other than deflate")};
 
     const std::uint32_t flags = byte();
 
-    if ((flags & 0xE0U) != 0) broken("reserved gzip flags");
+    if ((flags & 0xE0U) != 0) throw Trouble{Kind::malformed, damage_said("reserved gzip flags")};
 
     for (int skip = 0; skip < 6; ++skip) (void)byte();
 
@@ -276,7 +276,7 @@ void Inflater::headed() {
         if ((flags & flag) == 0) continue;
 
         for (std::size_t taken = 0; byte() != 0; ++taken)
-            if (taken >= longest_named) broken("a gzip name or comment too long");
+            if (taken >= longest_named) throw Trouble{Kind::malformed, damage_said("a gzip name or comment too long")};
     }
 
     if ((flags & 0x02U) != 0) (void)bits(16);
@@ -300,7 +300,7 @@ void Inflater::blocked() {
 
         const std::uint32_t length = bits(16);
 
-        if ((length ^ 0xFFFFU) != bits(16)) broken("a stored block's length and its complement differ");
+        if ((length ^ 0xFFFFU) != bits(16)) throw Trouble{Kind::malformed, damage_said("a stored block's length and its complement differ")};
 
         left_ = length;
         last_ = last;
@@ -309,7 +309,7 @@ void Inflater::blocked() {
         return;
     }
 
-    if (type == 3) broken("a block of the reserved type");
+    if (type == 3) throw Trouble{Kind::malformed, damage_said("a block of the reserved type")};
 
     std::array<std::uint16_t, 320> lengths{};
     std::size_t literals = 288;
@@ -327,7 +327,7 @@ void Inflater::blocked() {
 
         const std::uint32_t coding = bits(4) + 4;
 
-        if (literals > 286 || distances > 30) broken("too many codes");
+        if (literals > 286 || distances > 30) throw Trouble{Kind::malformed, damage_said("too many codes")};
 
         std::array<std::uint16_t, 19> coded{};
 
@@ -335,7 +335,7 @@ void Inflater::blocked() {
 
         Table lengthy;
 
-        if (built(lengthy.counts, lengthy.symbols, lengthy.longest, coded) != 0) broken("the code of code lengths is not complete");
+        if (built(lengthy.counts, lengthy.symbols, lengthy.longest, coded) != 0) throw Trouble{Kind::malformed, damage_said("the code of code lengths is not complete")};
 
         for (std::size_t at = 0; at < literals + distances;) {
             const int symbol = decoded(lengthy);
@@ -350,7 +350,7 @@ void Inflater::blocked() {
             std::uint32_t times = 0;
 
             if (symbol == 16) {
-                if (at == 0) broken("a repeat with no length before it");
+                if (at == 0) throw Trouble{Kind::malformed, damage_said("a repeat with no length before it")};
 
                 repeated = lengths[at - 1];
                 times = 3 + bits(2);
@@ -358,12 +358,12 @@ void Inflater::blocked() {
                 times = symbol == 17 ? 3 + bits(3) : 11 + bits(7);
             }
 
-            if (at + times > literals + distances) broken("a repeat past the last length");
+            if (at + times > literals + distances) throw Trouble{Kind::malformed, damage_said("a repeat past the last length")};
 
             for (std::uint32_t one = 0; one < times; ++one) lengths[at++] = repeated;
         }
 
-        if (lengths[256] == 0) broken("a block without the code of its end");
+        if (lengths[256] == 0) throw Trouble{Kind::malformed, damage_said("a block without the code of its end")};
     }
 
     const std::span<const std::uint16_t> all{lengths};
@@ -372,11 +372,11 @@ void Inflater::blocked() {
 
     if (const int left = built(literal.counts, literal.symbols, literal.longest, all.subspan(0, literals));
         left < 0 || (left > 0 && type == 2 && literals != std::size_t{literal.counts[0]} + literal.counts[1]))
-        broken("the code of lengths is not complete");
+        throw Trouble{Kind::malformed, damage_said("the code of lengths is not complete")};
 
     if (const int left = built(distance.counts, distance.symbols, distance.longest, all.subspan(type == 1 ? 288 : literals, distances));
         left < 0 || (left > 0 && type == 2 && distances != std::size_t{distance.counts[0]} + distance.counts[1]))
-        broken("the code of distances is not complete");
+        throw Trouble{Kind::malformed, damage_said("the code of distances is not complete")};
 
     lengths_ = std::move(literal);
     distances_ = std::move(distance);
@@ -422,16 +422,16 @@ void Inflater::coded(Bytes& out) {
 
     const auto at = static_cast<std::size_t>(symbol - 257);
 
-    if (at >= length_base.size()) broken("a length symbol out of range");
+    if (at >= length_base.size()) throw Trouble{Kind::malformed, damage_said("a length symbol out of range")};
 
     const std::uint32_t length = length_base[at] + bits(length_extra[at]);
     const auto far = static_cast<std::size_t>(decoded(distances_));
 
-    if (far >= distance_base.size()) broken("a distance symbol out of range");
+    if (far >= distance_base.size()) throw Trouble{Kind::malformed, damage_said("a distance symbol out of range")};
 
     const std::uint32_t distance = distance_base[far] + bits(distance_extra[far]);
 
-    if (distance > history_.size()) broken("a distance back before the start");
+    if (distance > history_.size()) throw Trouble{Kind::malformed, damage_said("a distance back before the start")};
 
     for (std::uint32_t one = 0; one < length; ++one) history_.push_back(history_[history_.size() - distance]);
 
@@ -451,7 +451,7 @@ void Inflater::trailed() {
 
         for (int one = 0; one < 4; ++one) adler = (adler << 8) | bits(8);
 
-        if (adler != adler_) broken("the Adler-32 of a zlib stream differs");
+        if (adler != adler_) throw Trouble{Kind::malformed, damage_said("the Adler-32 of a zlib stream differs")};
 
         stage_ = Stage::done;
 
@@ -465,9 +465,9 @@ void Inflater::trailed() {
     const std::uint32_t size_low = bits(16);
     const std::uint32_t size = size_low | (bits(16) << 16);
 
-    if (crc != ~crc_) broken("the CRC-32 of a gzip member differs");
+    if (crc != ~crc_) throw Trouble{Kind::malformed, damage_said("the CRC-32 of a gzip member differs")};
 
-    if (size != size_) broken("the size of a gzip member differs");
+    if (size != size_) throw Trouble{Kind::malformed, damage_said("the size of a gzip member differs")};
 
     stage_ = Stage::done;
 }

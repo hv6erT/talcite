@@ -3,6 +3,7 @@
 #include <exception>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace tal {
 
@@ -11,6 +12,8 @@ enum class Kind { missing, denied, exists, busy, full, refused, broken, malforme
 class Trouble : public std::exception {
 public:
     Trouble(Kind kind, std::string said, std::string where = {}, int code = 0);
+
+    Trouble(std::error_code why, std::string said, std::string where = {});
 
     [[nodiscard]] Kind kind() const { return kind_; }
 

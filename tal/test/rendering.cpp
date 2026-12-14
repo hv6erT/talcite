@@ -360,7 +360,7 @@ Task<int> toy(Wire& wire, Told told) {
             std::optional<Bytes> refused;
 
             if (password != told.password) {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, got->id, tal::rendering::failed_with(tal::rendering::locked(password.empty())))));
+                co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, got->id, tal::rendering::failed_with(tal::Trouble{tal::Kind::denied, tal::rendering::locked_said(password.empty())}))));
                 continue;
             }
 

@@ -1,5 +1,7 @@
 #include "tal/style.hpp"
 
+#include "placed.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -32,9 +34,9 @@ constexpr std::array<std::string_view, 4> border_names{"none", "thin", "twin", "
 
 constexpr std::array<std::string_view, 2> caption_names{"middle", "bar"};
 
-// Throws `Trouble` of kind `malformed` for a mistake in the sheet at the place of `where`.
-[[noreturn]] void refused(const Value& where, std::string_view why) {
-    throw Trouble{Kind::malformed, "line " + std::to_string(where.line()) + ", column " + std::to_string(where.column()) + ": " + std::string{why}};
+// A mistake in the sheet (`why`) at the place of `where`, as a sentence (`placed_said`).
+std::string located(const Value& where, std::string_view why) {
+    return placed_said(static_cast<std::size_t>(where.line()), static_cast<std::size_t>(where.column()), why);
 }
 
 constexpr std::array<std::string_view, 16> basics{
@@ -200,15 +202,15 @@ std::vector<std::string_view> split(std::string_view said, std::string_view by) 
 // Takes the selector `[ancestor ]class(.class)*(:state)*(::part)?` apart into `into`, with its
 // weight: states and part, then classes of the node, then the ancestor.
 void selected(const Value& where, Rule& into) {
-    if (where.kind() != json::Kind::string) refused(where, "\"select\" is not a string");
+    if (where.kind() != json::Kind::string) throw Trouble{Kind::malformed, located(where, "\"select\" is not a string")};
 
     std::string_view said = where.string();
     const std::vector<std::string_view> spaced = split(said, " ");
 
-    if (spaced.size() > 2) refused(where, "a selector has at most one ancestor");
+    if (spaced.size() > 2) throw Trouble{Kind::malformed, located(where, "a selector has at most one ancestor")};
 
     if (spaced.size() == 2) {
-        if (!named(spaced[0])) refused(where, "the ancestor is not a class name");
+        if (!named(spaced[0])) throw Trouble{Kind::malformed, located(where, "the ancestor is not a class name")};
 
         into.ancestor = std::string{spaced[0]};
         said = spaced[1];
@@ -216,10 +218,10 @@ void selected(const Value& where, Rule& into) {
 
     const std::vector<std::string_view> parted = split(said, "::");
 
-    if (parted.size() > 2) refused(where, "a selector has at most one part");
+    if (parted.size() > 2) throw Trouble{Kind::malformed, located(where, "a selector has at most one part")};
 
     if (parted.size() == 2) {
-        if (!named(parted[1])) refused(where, "the part is not a name");
+        if (!named(parted[1])) throw Trouble{Kind::malformed, located(where, "the part is not a name")};
 
         into.part = std::string{parted[1]};
     }
@@ -230,7 +232,7 @@ void selected(const Value& where, Rule& into) {
     for (std::size_t at = 1; at < stated.size(); ++at) {
         const std::optional<std::size_t> which = found(state_names, stated[at]);
 
-        if (!which) refused(where, "unknown state \"" + std::string{stated[at]} + "\"");
+        if (!which) throw Trouble{Kind::malformed, located(where, "unknown state \"" + std::string{stated[at]} + "\"")};
 
         if (!into.states.has(static_cast<State>(*which))) ++many_states;
 
@@ -238,7 +240,7 @@ void selected(const Value& where, Rule& into) {
     }
 
     for (const std::string_view one : split(stated[0], ".")) {
-        if (!named(one)) refused(where, "the selector needs class names");
+        if (!named(one)) throw Trouble{Kind::malformed, located(where, "the selector needs class names")};
 
         into.classes.emplace_back(one);
     }
@@ -250,7 +252,7 @@ void selected(const Value& where, Rule& into) {
 // A whole non-negative number of cells, at most a thousand.
 int counted(const Value& one) {
     if ((one.kind() != json::Kind::integer && one.kind() != json::Kind::number) || one.number() < 0 || one.number() > 1000 || std::floor(one.number()) != one.number())
-        refused(one, "a size is a whole number from 0 to 1000");
+        throw Trouble{Kind::malformed, located(one, "a size is a whole number from 0 to 1000")};
 
     return static_cast<int>(one.number());
 }
@@ -264,14 +266,14 @@ Sides sided(const Value& one) {
     }
 
     if (one.kind() != json::Kind::array || one.size() != 4)
-        refused(one, "sides are a number or [top, right, bottom, left]");
+        throw Trouble{Kind::malformed, located(one, "sides are a number or [top, right, bottom, left]")};
 
     return Sides{counted(one.at(0)), counted(one.at(1)), counted(one.at(2)), counted(one.at(3))};
 }
 
 // What a style object says at one level. An unknown field is a mistake, since this format is ours.
 Partial partial(const Value& one) {
-    if (one.kind() != json::Kind::object) refused(one, "a style is an object");
+    if (one.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(one, "a style is an object")};
 
     Partial made;
 
@@ -280,29 +282,29 @@ Partial partial(const Value& one) {
         const Value& given = one.at(at);
 
         if (name == "ink" || name == "paper") {
-            if (given.kind() != json::Kind::string) refused(given, "a color is a string");
+            if (given.kind() != json::Kind::string) throw Trouble{Kind::malformed, located(given, "a color is a string")};
 
             const std::optional<std::optional<Color>> color = colored(given.string());
 
-            if (!color) refused(given, "unknown color \"" + given.string() + "\"");
+            if (!color) throw Trouble{Kind::malformed, located(given, "unknown color \"" + given.string() + "\"")};
 
             (name == "ink" ? made.ink : made.paper) = *color;
         } else if (const std::optional<std::size_t> flag = found(flag_names, name)) {
-            if (given.kind() != json::Kind::boolean) refused(given, "\"" + name + "\" is true or false");
+            if (given.kind() != json::Kind::boolean) throw Trouble{Kind::malformed, located(given, "\"" + name + "\" is true or false")};
 
             made.flags[*flag] = given.boolean();
         } else if (name == "border") {
             const std::optional<std::size_t> kind = given.kind() == json::Kind::string ? found(border_names, given.string())
                                                                                         : std::nullopt;
 
-            if (!kind) refused(given, "a border is none, thin, twin or thick");
+            if (!kind) throw Trouble{Kind::malformed, located(given, "a border is none, thin, twin or thick")};
 
             made.border = static_cast<Border>(*kind);
         } else if (name == "caption") {
             const std::optional<std::size_t> kind = given.kind() == json::Kind::string ? found(caption_names, given.string())
                                                                                         : std::nullopt;
 
-            if (!kind) refused(given, "a caption is middle or bar");
+            if (!kind) throw Trouble{Kind::malformed, located(given, "a caption is middle or bar")};
 
             made.caption = static_cast<Caption>(*kind);
         } else if (name == "padding") {
@@ -310,15 +312,15 @@ Partial partial(const Value& one) {
         } else if (name == "margin") {
             made.margin = sided(given);
         } else if (name == "shadow") {
-            if (given.kind() != json::Kind::boolean) refused(given, "\"shadow\" is true or false");
+            if (given.kind() != json::Kind::boolean) throw Trouble{Kind::malformed, located(given, "\"shadow\" is true or false")};
 
             made.shadow = given.boolean();
         } else if (name == "veil") {
-            if (given.kind() != json::Kind::boolean) refused(given, "\"veil\" is true or false");
+            if (given.kind() != json::Kind::boolean) throw Trouble{Kind::malformed, located(given, "\"veil\" is true or false")};
 
             made.veil = given.boolean();
         } else {
-            refused(given, "unknown field \"" + name + "\"");
+            throw Trouble{Kind::malformed, located(given, "unknown field \"" + name + "\"")};
         }
     }
 
@@ -328,7 +330,7 @@ Partial partial(const Value& one) {
 // The levels of a style: one flat style for every level, or an object of levels, each the style
 // from that level up to the next one given.
 std::array<std::optional<Partial>, 4> leveled(const Value& one) {
-    if (one.kind() != json::Kind::object) refused(one, "a style is an object");
+    if (one.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(one, "a style is an object")};
 
     std::array<std::optional<Partial>, 4> made;
     const bool by_level = std::any_of(one.names().begin(), one.names().end(),
@@ -343,7 +345,7 @@ std::array<std::optional<Partial>, 4> leveled(const Value& one) {
     for (std::size_t at = 0; at < one.names().size(); ++at) {
         const std::optional<std::size_t> level = found(levels, one.names()[at]);
 
-        if (!level) refused(one.at(at), "a style by levels holds only mono, 16, 256 and rgb");
+        if (!level) throw Trouble{Kind::malformed, located(one.at(at), "a style by levels holds only mono, 16, 256 and rgb")};
 
         made[*level] = partial(one.at(at));
     }
@@ -354,7 +356,7 @@ std::array<std::optional<Partial>, 4> leveled(const Value& one) {
 // One glyph string: one cluster of letters, or none for a glyph left out.
 std::string lettered(const Value& one) {
     if (one.kind() != json::Kind::string || text::clusters(one.string()).size() > 1)
-        refused(one, "a glyph is one character or none");
+        throw Trouble{Kind::malformed, located(one, "a glyph is one character or none")};
 
     return one.string();
 }
@@ -368,7 +370,7 @@ Sign glyphed(const Value& one) {
     }
 
     if (one.kind() != json::Kind::object || one.names().empty())
-        refused(one, "a glyph is a string or an object with ascii and unicode");
+        throw Trouble{Kind::malformed, located(one, "a glyph is a string or an object with ascii and unicode")};
 
     Sign made;
 
@@ -378,7 +380,7 @@ Sign glyphed(const Value& one) {
         } else if (one.names()[at] == "unicode") {
             made.unicode = lettered(one.at(at));
         } else {
-            refused(one.at(at), "a glyph holds only ascii and unicode");
+            throw Trouble{Kind::malformed, located(one.at(at), "a glyph holds only ascii and unicode")};
         }
     }
 
@@ -389,7 +391,7 @@ Sign glyphed(const Value& one) {
 Kept kept(std::string_view said) {
     const Value doc = json::parsed(said);
 
-    if (doc.kind() != json::Kind::object) refused(doc, "a style sheet is an object");
+    if (doc.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(doc, "a style sheet is an object")};
 
     Kept made;
 
@@ -398,20 +400,20 @@ Kept kept(std::string_view said) {
         const Value& one = doc.at(at);
 
         if (name == "description") {
-            if (one.kind() != json::Kind::string) refused(one, "the description is a string");
+            if (one.kind() != json::Kind::string) throw Trouble{Kind::malformed, located(one, "the description is a string")};
         } else if (name == "rules") {
-            if (one.kind() != json::Kind::array) refused(one, "the rules are an array");
+            if (one.kind() != json::Kind::array) throw Trouble{Kind::malformed, located(one, "the rules are an array")};
 
             for (std::size_t item = 0; item < one.size(); ++item) {
                 const Value& given = one.at(item);
 
-                if (given.kind() != json::Kind::object) refused(given, "a rule is an object");
+                if (given.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(given, "a rule is an object")};
 
                 const Value* select = given.find("select");
                 const Value* style = given.find("style");
 
                 if (select == nullptr || style == nullptr || given.names().size() != 2)
-                    refused(given, "a rule holds \"select\" and \"style\"");
+                    throw Trouble{Kind::malformed, located(given, "a rule holds \"select\" and \"style\"")};
 
                 Rule rule;
 
@@ -422,12 +424,12 @@ Kept kept(std::string_view said) {
                 made.rules.push_back(std::move(rule));
             }
         } else if (name == "glyphs") {
-            if (one.kind() != json::Kind::object) refused(one, "the glyphs are an object");
+            if (one.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(one, "the glyphs are an object")};
 
             for (std::size_t sign = 0; sign < one.names().size(); ++sign)
                 made.glyphs.emplace(one.names()[sign], glyphed(one.at(sign)));
         } else {
-            refused(one, "unknown member \"" + name + "\"");
+            throw Trouble{Kind::malformed, located(one, "unknown member \"" + name + "\"")};
         }
     }
 

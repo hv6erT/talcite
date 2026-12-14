@@ -119,12 +119,6 @@ namespace core {
 
 [[nodiscard]] std::error_code last_error();
 
-[[noreturn]] void amiss(const std::string& said, const path& where, ::tal::Kind kind);
-
-[[noreturn]] void amiss(const std::string& said, const path& where, const std::error_code& why);
-
-[[noreturn]] void amiss(const std::string& said, const path& where);
-
 [[nodiscard]] Path told(const path& native);
 
 [[nodiscard]] path native(const Path& given);

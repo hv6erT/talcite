@@ -4,6 +4,8 @@
 #include "tal/port.hpp"
 #include "tal/trouble.hpp"
 
+#include "platform/core.hpp"
+
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +37,12 @@ std::string text::of(std::span<const std::byte> given) {
 // or an address, as text) and the system's own code when there was one.
 Trouble::Trouble(Kind kind, std::string said, std::string where, int code)
     : kind_(kind), said_(std::move(said)), where_(std::move(where)), code_(code) {}
+
+// A trouble the system reported as `why`, of the kind that error is (`platform::core::kind_of`) and
+// with its number, with the sentence a person may read and the place it concerns. The error comes
+// first, so that it is taken before anything else is made that could change the system's last one.
+Trouble::Trouble(std::error_code why, std::string said, std::string where)
+    : kind_(platform::core::kind_of(why)), said_(std::move(said)), where_(std::move(where)), code_(why.value()) {}
 
 // A deadline passed: the work did not finish in the time it was given.
 Overdue::Overdue() : Trouble(Kind::overdue, "The time ran out.") {}
@@ -162,10 +170,9 @@ Defaults& defaults() {
     return *made;
 }
 
-// A port of the given kind has no adapter: neither the program's default nor a built-in one.
-void unbound(std::string_view kind) {
-    throw Trouble{Kind::missing, "No adapter is given for the port \"" + std::string{kind} + "\"."};
-}
+// That a port of the given kind has no adapter, neither the program's default nor a built-in one,
+// as a sentence.
+std::string unbound_said(std::string_view kind) { return "No adapter is given for the port \"" + std::string{kind} + "\"."; }
 
 namespace {
 

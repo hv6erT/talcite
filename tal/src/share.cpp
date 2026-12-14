@@ -116,12 +116,8 @@ std::vector<std::string> pieces(std::string_view said) {
     return made;
 }
 
-// The trouble of the kind `kind` saying `said` about `one`.
-Trouble failed(Kind kind, std::string said, const Share& one) {
-    if (said.empty()) said = "The share cannot be reached.";
-
-    return Trouble{kind, std::move(said), written(one)};
-}
+// What a share that cannot be reached is said to be: `said`, or a plain sentence when it says nothing.
+std::string unreached_said(std::string said) { return said.empty() ? std::string{"The share cannot be reached."} : said; }
 
 }
 
@@ -429,7 +425,7 @@ Path reached_at(const Share& one) {
         else code = tried;
     }
 
-    if (code != NO_ERROR) throw failed(sharing::by_windows(code), spoken(code), one);
+    if (code != NO_ERROR) throw Trouble{sharing::by_windows(code), unreached_said(spoken(code)), written(one)};
 
     return whole(one);
 }
@@ -465,7 +461,7 @@ Path connected_at(const Share& one, std::string& user, std::string& password, bo
 
     blanked(secret);
 
-    if (code != NO_ERROR) throw failed(sharing::by_windows(code), spoken(code), one);
+    if (code != NO_ERROR) throw Trouble{sharing::by_windows(code), unreached_said(spoken(code)), written(one)};
 
     if (one.name.empty()) return Path{};
 
@@ -487,7 +483,7 @@ Path asked_at(const Share& one, bool again) {
     const DWORD how = CONNECT_TEMPORARY | CONNECT_INTERACTIVE | (again ? CONNECT_PROMPT : 0);
     const DWORD code = WNetAddConnection3W(GetForegroundWindow(), &resource, nullptr, nullptr, how);
 
-    if (code != NO_ERROR) throw failed(sharing::by_windows(code), spoken(code), one);
+    if (code != NO_ERROR) throw Trouble{sharing::by_windows(code), unreached_said(spoken(code)), written(one)};
 
     return reached_at(one);
 }
@@ -570,7 +566,7 @@ std::vector<std::string> offered_at(const Share& one) {
     if (code != NERR_Success && code != ERROR_MORE_DATA) {
         if (buffer != nullptr) NetApiBufferFree(buffer);
 
-        throw failed(sharing::by_windows(code), spoken(code), one);
+        throw Trouble{sharing::by_windows(code), unreached_said(spoken(code)), written(one)};
     }
 
     std::vector<std::string> made;
@@ -684,9 +680,9 @@ Task<std::optional<Path>> looked(Share one) {
 
 // The path of `one` after `gio mount` said `said`; the trouble of its reason otherwise.
 Task<Path> settled(Share one, Said said) {
-    if (!said.started) throw failed(Kind::unsupported, "The system has no gio.", one);
+    if (!said.started) throw Trouble{Kind::unsupported, "The system has no gio.", written(one)};
 
-    if (said.code != 0 && lowered(said.text).find("already mounted") == std::string::npos) throw failed(sharing::by_gio(said.text), std::string{trimmed(said.text)}, one);
+    if (said.code != 0 && lowered(said.text).find("already mounted") == std::string::npos) throw Trouble{sharing::by_gio(said.text), unreached_said(std::string{trimmed(said.text)}), written(one)};
 
     if (one.name.empty()) co_return Path{};
 
@@ -694,12 +690,12 @@ Task<Path> settled(Share one, Said said) {
 
     if (found) co_return std::move(*found);
 
-    throw failed(Kind::unsupported, "The share is mounted, but not as a folder (GVfs without FUSE).", one);
+    throw Trouble{Kind::unsupported, "The share is mounted, but not as a folder (GVfs without FUSE).", written(one)};
 }
 
 // The path of `one`: its mount, or a `gio mount` without a login.
 Task<Path> reached_at(Share one) {
-    if (!gvfs()) throw failed(Kind::unsupported, "GVfs has no folder (XDG_RUNTIME_DIR).", one);
+    if (!gvfs()) throw Trouble{Kind::unsupported, "GVfs has no folder (XDG_RUNTIME_DIR).", written(one)};
 
     std::optional<Path> found = co_await looked(one);
 
@@ -715,7 +711,7 @@ Task<Path> connected_at(Share one, std::string user, std::string password) {
     if (!gvfs()) {
         crypto::wiped(password);
 
-        throw failed(Kind::unsupported, "GVfs has no folder (XDG_RUNTIME_DIR).", one);
+        throw Trouble{Kind::unsupported, "GVfs has no folder (XDG_RUNTIME_DIR).", written(one)};
     }
 
     std::string input = sharing::answers(user, password);
@@ -730,7 +726,7 @@ Task<Path> connected_at(Share one, std::string user, std::string password) {
 // `one` mounted by `gio mount` with the login the system holds; there is no window of the system
 // here to ask for another, so `again` is refused as unsupported.
 Task<Path> asked_at(Share one, bool again) {
-    if (again) throw failed(Kind::unsupported, "The system has no window here to ask for a login; mount the share in the file manager or with gio mount.", one);
+    if (again) throw Trouble{Kind::unsupported, "The system has no window here to ask for a login; mount the share in the file manager or with gio mount.", written(one)};
 
     co_return co_await reached_at(std::move(one));
 }
@@ -763,14 +759,14 @@ Task<std::vector<std::string>> offered_at(Share one) {
 
     const Said mounted = co_await told(asked("mount", one));
 
-    if (!mounted.started) throw failed(Kind::unsupported, "The system has no gio.", one);
+    if (!mounted.started) throw Trouble{Kind::unsupported, "The system has no gio.", written(one)};
 
     const Said said = co_await told(asked("list", one));
 
     if (said.code != 0) {
         const Said& worse = mounted.code != 0 && lowered(mounted.text).find("already mounted") == std::string::npos ? mounted : said;
 
-        throw failed(sharing::by_gio(worse.text), std::string{trimmed(worse.text)}, one);
+        throw Trouble{sharing::by_gio(worse.text), unreached_said(std::string{trimmed(worse.text)}), written(one)};
     }
 
     std::vector<std::string> made = sharing::listed(said.output);
@@ -845,7 +841,7 @@ Task<Path> connect(Share one, std::string user, std::string password, bool remem
     if (remember && !keeps_logins()) {
         crypto::wiped(password);
 
-        throw failed(Kind::other, "This build does not remember logins (TAL_REMEMBER_LOGINS).", one);
+        throw Trouble{Kind::other, "This build does not remember logins (TAL_REMEMBER_LOGINS).", written(one)};
     }
 
 #ifdef _WIN32

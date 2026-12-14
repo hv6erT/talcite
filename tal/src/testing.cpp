@@ -137,15 +137,10 @@ Pretending::Pretending(std::string_view named, int (*play)(std::span<const std::
 }
 
 // A failure of the running trial, with its place and reason.
-Failed::Failed(std::string said) : said_(std::move(said)) {}
+Failed::Failed(std::string_view file, int line, const std::string& said) : said_(std::string{bared(file)} + ":" + std::to_string(line) + "  " + said) {}
 
 // The place and the reason of the failure.
 const char* Failed::what() const noexcept { return said_.c_str(); }
-
-// Ends the running trial as failed, with the place in the source and the reason.
-void fell(std::string_view file, int line, std::string said) {
-    throw Failed{std::string{bared(file)} + ":" + std::to_string(line) + "  " + said};
-}
 
 // The trial binary as it was started, absolute, so that a trial can start it again.
 const Path& mine() { return called(); }

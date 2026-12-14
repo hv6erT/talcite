@@ -242,15 +242,12 @@ struct Wire {
     bool writing = false;
 };
 
-// Throws `Trouble` that the socket of `peer` is closed.
-[[noreturn]] void closed(const Address& peer) { throw Trouble{Kind::broken, "The connection is closed.", peer.spelled()}; }
-
 // At most `most` bytes from the connection `held`, as soon as some come; nothing once the other
 // side has ended.
 Task<Bytes> reading(std::shared_ptr<Wire> held, std::size_t most) {
     if (most == 0) throw Trouble{Kind::other, "A read of nothing says nothing."};
 
-    if (held->socket->now() == nothing) closed(held->peer);
+    if (held->socket->now() == nothing) throw Trouble{Kind::broken, "The connection is closed.", held->peer.spelled()};
 
     const std::shared_ptr<Doing> one = std::make_shared<Doing>(held->socket, Step::getting);
 
@@ -260,7 +257,7 @@ Task<Bytes> reading(std::shared_ptr<Wire> held, std::size_t most) {
 
     co_await netting::Awaited{one};
 
-    if (one->code != 0) netting::failed("Cannot read", one->code, held->peer);
+    if (one->code != 0) throw Trouble{netting::kind_of(one->code), netting::failure_said("Cannot read", one->code), held->peer.spelled(), one->code};
 
     one->buffer.resize(one->got);
 
@@ -269,7 +266,7 @@ Task<Bytes> reading(std::shared_ptr<Wire> held, std::size_t most) {
 
 // Writes all of `what` to the connection `held`; a break says how much got out.
 Task<void> writing(std::shared_ptr<Wire> held, Bytes what) {
-    if (held->socket->now() == nothing) closed(held->peer);
+    if (held->socket->now() == nothing) throw Trouble{Kind::broken, "The connection is closed.", held->peer.spelled()};
 
     const std::shared_ptr<Doing> one = std::make_shared<Doing>(held->socket, Step::putting);
     const std::size_t all = what.size();
@@ -348,7 +345,7 @@ Task<Connection> connect(Address where) {
     if (made == nothing) {
         const int why = netting::amiss();
 
-        netting::failed("Cannot open a socket", why, where);
+        throw Trouble{netting::kind_of(why), netting::failure_said("Cannot open a socket", why), where.spelled(), why};
     }
 
     auto socket = std::make_shared<Socket>(made);
@@ -358,7 +355,7 @@ Task<Connection> connect(Address where) {
 
     co_await netting::Awaited{one};
 
-    if (one->code != 0) netting::failed("Cannot connect", one->code, where);
+    if (one->code != 0) throw Trouble{netting::kind_of(one->code), netting::failure_said("Cannot connect", one->code), where.spelled(), one->code};
 
     co_return connection(std::move(socket), where);
 }
@@ -401,7 +398,7 @@ Task<Listener> Listener::opened(Address where, int waiting) {
     if (made == nothing) {
         const int why = netting::amiss();
 
-        netting::failed("Cannot open a socket", why, where);
+        throw Trouble{netting::kind_of(why), netting::failure_said("Cannot open a socket", why), where.spelled(), why};
     }
 
     if (where.family() != Family::local) netting::sharing(made);
@@ -410,7 +407,7 @@ Task<Listener> Listener::opened(Address where, int waiting) {
         const int why = netting::amiss();
 
         netting::ending(made);
-        netting::failed("Cannot listen", why, where);
+        throw Trouble{netting::kind_of(why), netting::failure_said("Cannot listen", why), where.spelled(), why};
     }
 
     auto held = std::make_shared<Held>();
@@ -434,7 +431,7 @@ Task<Connection> Listener::accepted() const {
 
         co_await netting::Awaited{one};
 
-        if (one->code != 0) netting::failed("Cannot accept a connection", one->code, held->mine);
+        if (one->code != 0) throw Trouble{netting::kind_of(one->code), netting::failure_said("Cannot accept a connection", one->code), held->mine.spelled(), one->code};
 
         auto socket = std::make_shared<Socket>(std::exchange(one->made, nothing));
 
@@ -471,14 +468,14 @@ Task<Udp> Udp::bound(Address where) {
     if (made == nothing) {
         const int why = netting::amiss();
 
-        netting::failed("Cannot open a socket", why, where);
+        throw Trouble{netting::kind_of(why), netting::failure_said("Cannot open a socket", why), where.spelled(), why};
     }
 
     if (!netting::bound(made, where)) {
         const int why = netting::amiss();
 
         netting::ending(made);
-        netting::failed("Cannot bind", why, where);
+        throw Trouble{netting::kind_of(why), netting::failure_said("Cannot bind", why), where.spelled(), why};
     }
 
     auto held = std::make_shared<Held>();
@@ -505,7 +502,7 @@ Task<void> Udp::send(Address to, Bytes what) const {
 
         co_await netting::Awaited{one};
 
-        if (one->code != 0) netting::failed("Cannot send", one->code, one->where);
+        if (one->code != 0) throw Trouble{netting::kind_of(one->code), netting::failure_said("Cannot send", one->code), one->where.spelled(), one->code};
     }(held_, std::move(to), std::move(what));
 }
 
@@ -525,7 +522,7 @@ Task<Datagram> Udp::received(std::size_t most) const {
 
         co_await netting::Awaited{one};
 
-        if (one->code != 0) netting::failed("Cannot receive", one->code, held->mine);
+        if (one->code != 0) throw Trouble{netting::kind_of(one->code), netting::failure_said("Cannot receive", one->code), held->mine.spelled(), one->code};
 
         one->buffer.resize(one->got);
 

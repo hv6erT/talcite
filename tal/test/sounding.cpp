@@ -340,7 +340,7 @@ TRIAL("Sound check: every FLAC file decodes whole to the MD5 of its STREAMINFO")
         const Bytes raw = bytes_of(file);
         const meta::Check got = checked(raw);
 
-        if (got.verdict != meta::Check::Verdict::sound) tal::testing::fell(__FILE__, __LINE__, ("not sound: " + std::string{name}).c_str());
+        if (got.verdict != meta::Check::Verdict::sound) throw ::tal::testing::Failed{__FILE__, __LINE__, ("not sound: " + std::string{name}).c_str()};
 
         SAME(got.samples, std::optional<std::uint64_t>{samples});
         OUGHT(got.md5 == lone(described(raw)).md5);

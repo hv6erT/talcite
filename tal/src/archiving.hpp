@@ -43,8 +43,6 @@ struct Laid {
 
 [[nodiscard]] std::string from_latin1(std::string_view raw);
 
-[[noreturn]] void damaged(const std::string& said, const Path& where);
-
 void fits(const fs::Volume& volume, std::uint64_t bytes, std::uint64_t largest, const Path& to);
 
 class Source {

@@ -4749,7 +4749,7 @@ TRIAL("Meta: composer, label, catalogue, ISRC and ReplayGain written into MP3, F
         OUGHT(!got.damaged);
 
         for (std::size_t at = 0; at < keys.size(); ++at)
-            if (!holding(got.fields, text(scheme, keys[at], values[at]))) tal::testing::fell(__FILE__, __LINE__, (name + " lacks " + keys[at]).c_str());
+            if (!holding(got.fields, text(scheme, keys[at], values[at]))) throw ::tal::testing::Failed{__FILE__, __LINE__, (name + " lacks " + keys[at]).c_str()};
 
         meta::Edit cleared;
 
@@ -4765,7 +4765,7 @@ TRIAL("Meta: composer, label, catalogue, ISRC and ReplayGain written into MP3, F
         const meta::Description emptied = described(rewritten(made, cleared, name));
 
         for (std::size_t at = 0; at < keys.size(); ++at)
-            if (holding(emptied.fields, text(scheme, keys[at], values[at]))) tal::testing::fell(__FILE__, __LINE__, (name + " keeps " + keys[at]).c_str());
+            if (holding(emptied.fields, text(scheme, keys[at], values[at]))) throw ::tal::testing::Failed{__FILE__, __LINE__, (name + " keeps " + keys[at]).c_str()};
     }
 }
 

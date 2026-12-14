@@ -21,7 +21,6 @@ namespace tal::platform {
 
 namespace {
 
-using core::amiss;
 
 // A path the disk takes: absolute, in the system's form.
 path absolute(const Path& given) {
@@ -91,13 +90,13 @@ std::vector<Entry> listed(const path& folder) {
 path folder_there(const path& where) {
     const platform::Kind kind = core::kind_at(where);
 
-    if (kind == platform::Kind::none) amiss("There is no such folder.", where, ::tal::Kind::missing);
+    if (kind == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such folder.", core::told(where).text()};
 
     if (kind == platform::Kind::folder) return where;
 
     if (kind == platform::Kind::link && core::entry_at(where).reach == platform::Kind::folder) return core::canonical_at(where);
 
-    amiss("Not a folder.", where, ::tal::Kind::other);
+    throw ::tal::Trouble{::tal::Kind::other, "Not a folder.", core::told(where).text()};
 }
 
 #ifndef _WIN32
@@ -109,7 +108,7 @@ void runnable(const path& where, bool given) {
     std::error_code trouble;
     const perms rights = std::filesystem::status(where, trouble).permissions();
 
-    if (trouble) amiss("Cannot read the rights.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot read the rights.", core::told(where).text()};
 
     perms made = rights & ~(perms::owner_exec | perms::group_exec | perms::others_exec);
 
@@ -121,7 +120,7 @@ void runnable(const path& where, bool given) {
 
     std::filesystem::permissions(where, made, trouble);
 
-    if (trouble) amiss("Cannot set the rights.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot set the rights.", core::told(where).text()};
 }
 
 #endif
@@ -137,7 +136,7 @@ std::pair<std::optional<path>, Conflict> settled(const path& source, const path&
     if (there == platform::Kind::none) return {target, Conflict::fail};
 
     switch (how) {
-        case fs::Conflict::fail: amiss("The target already exists.", target, ::tal::Kind::exists);
+        case fs::Conflict::fail: throw ::tal::Trouble{::tal::Kind::exists, "The target already exists.", core::told(target).text()};
         case fs::Conflict::skip: return {std::nullopt, Conflict::fail};
         case fs::Conflict::rename: return {core::settled_on(target, Conflict::rename), Conflict::fail};
         case fs::Conflict::replace: break;
@@ -185,7 +184,7 @@ public:
     // Writes at `at`, or at the end when appending; a file open to read refuses.
     Task<void> write(std::uint64_t at, Bytes what) override {
         return offloaded([held = held_, at, what = std::move(what)] {
-            if (held->mode == Mode::read) amiss("The file is open for reading only.", held->where, ::tal::Kind::denied);
+            if (held->mode == Mode::read) throw ::tal::Trouble{::tal::Kind::denied, "The file is open for reading only.", core::told(held->where).text()};
 
             (void)core::write_at(*held, at, what);
         });
@@ -312,7 +311,7 @@ public:
 
             if (kind == platform::Kind::none) return std::nullopt;
 
-            if (kind == platform::Kind::folder) amiss("Not a file.", where, ::tal::Kind::other);
+            if (kind == platform::Kind::folder) throw ::tal::Trouble{::tal::Kind::other, "Not a file.", core::told(where).text()};
 
             if (part.from == 0 && !part.much) return core::read_whole(where);
 
@@ -331,12 +330,12 @@ public:
         return offloaded([file, what = std::move(what), how] {
             const path where = absolute(file);
 
-            if (file.root() || core::kind_at(where) == platform::Kind::folder) amiss("Not a file.", where, ::tal::Kind::other);
+            if (file.root() || core::kind_at(where) == platform::Kind::folder) throw ::tal::Trouble{::tal::Kind::other, "Not a file.", core::told(where).text()};
 
             (void)folder_there(where.parent_path());
 
             if (how.conflict == fs::Conflict::replace && core::kind_at(where) == platform::Kind::file && core::attributes_at(where).readonly)
-                amiss("The file is read-only.", where, ::tal::Kind::denied);
+                throw ::tal::Trouble{::tal::Kind::denied, "The file is read-only.", core::told(where).text()};
 
             (void)core::write_whole(where, what, conflicted(how.conflict), how.rights, how.atomic);
         });
@@ -348,10 +347,10 @@ public:
             const path where = absolute(file);
             const platform::Kind found = core::kind_at(where);
 
-            if (file.root() || found == platform::Kind::folder) amiss("Not a file.", where, ::tal::Kind::other);
+            if (file.root() || found == platform::Kind::folder) throw ::tal::Trouble{::tal::Kind::other, "Not a file.", core::told(where).text()};
 
             if (how != fs::Mode::read && found == platform::Kind::file && core::attributes_at(where).readonly)
-                amiss("The file is read-only.", where, ::tal::Kind::denied);
+                throw ::tal::Trouble{::tal::Kind::denied, "The file is read-only.", core::told(where).text()};
 
             if (how != fs::Mode::read && found == platform::Kind::none) (void)folder_there(where.parent_path());
 
@@ -380,16 +379,16 @@ public:
 
             not_root(from, "moved");
 
-            if (core::kind_at(source) == platform::Kind::none) amiss("Nothing to move.", source, ::tal::Kind::missing);
+            if (core::kind_at(source) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "Nothing to move.", core::told(source).text()};
 
             (void)folder_there(target.parent_path());
 
-            if (to.within(from) && !to.same(from)) amiss("A folder cannot go inside itself.", target, ::tal::Kind::other);
+            if (to.within(from) && !to.same(from)) throw ::tal::Trouble{::tal::Kind::other, "A folder cannot go inside itself.", core::told(target).text()};
 
             if (to.same(from)) return;
 
             if (how == fs::Conflict::replace && from.within(to))
-                amiss("The target holds what would replace it.", target, ::tal::Kind::other);
+                throw ::tal::Trouble{::tal::Kind::other, "The target holds what would replace it.", core::told(target).text()};
 
             const auto [into, left] = settled(source, target, how);
 
@@ -407,16 +406,16 @@ public:
 
             not_root(from, "copied whole");
 
-            if (core::kind_at(source) == platform::Kind::none) amiss("Nothing to copy.", source, ::tal::Kind::missing);
+            if (core::kind_at(source) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "Nothing to copy.", core::told(source).text()};
 
             (void)folder_there(target.parent_path());
 
-            if (to.same(from)) amiss("The copy would be the entry itself.", target, ::tal::Kind::exists);
+            if (to.same(from)) throw ::tal::Trouble{::tal::Kind::exists, "The copy would be the entry itself.", core::told(target).text()};
 
-            if (to.within(from)) amiss("A folder cannot go inside itself.", target, ::tal::Kind::other);
+            if (to.within(from)) throw ::tal::Trouble{::tal::Kind::other, "A folder cannot go inside itself.", core::told(target).text()};
 
             if (how.conflict == fs::Conflict::replace && from.within(to))
-                amiss("The target holds what would replace it.", target, ::tal::Kind::other);
+                throw ::tal::Trouble{::tal::Kind::other, "The target holds what would replace it.", core::told(target).text()};
 
             const auto [into, left] = settled(source, target, how.conflict);
 
@@ -432,10 +431,10 @@ public:
 
             not_root(what, "removed");
 
-            if (found == platform::Kind::none) amiss("There is no such entry.", where, ::tal::Kind::missing);
+            if (found == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such entry.", core::told(where).text()};
 
             if (!how.deep && found == platform::Kind::folder && !core::list_whole_at(where).empty())
-                amiss("The folder is not empty.", where, ::tal::Kind::other);
+                throw ::tal::Trouble{::tal::Kind::other, "The folder is not empty.", core::told(where).text()};
 
             if (how.trash) {
                 (void)core::trashed_at(where);
@@ -453,7 +452,7 @@ public:
 
             not_root(what, "removed");
 
-            if (core::kind_at(where) == platform::Kind::none) amiss("There is no such entry.", where, ::tal::Kind::missing);
+            if (core::kind_at(where) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such entry.", core::told(where).text()};
 
             const path kept = core::trashed_at(where);
 
@@ -466,12 +465,12 @@ public:
     // Without a place in the trash nothing can come back.
     Task<void> restore(const fs::Trashed& one, fs::Conflict how) override {
         return offloaded([one, how] {
-            if (one.kept.empty()) amiss("The trash did not say where it keeps this.", absolute(one.from), ::tal::Kind::unsupported);
+            if (one.kept.empty()) throw ::tal::Trouble{::tal::Kind::unsupported, "The trash did not say where it keeps this.", core::told(absolute(one.from)).text()};
 
             const path source = absolute(one.kept);
             const path target = absolute(one.from);
 
-            if (core::kind_at(source) == platform::Kind::none) amiss("It is no longer in the trash.", source, ::tal::Kind::missing);
+            if (core::kind_at(source) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "It is no longer in the trash.", core::told(source).text()};
 
             (void)folder_there(target.parent_path());
 
@@ -491,7 +490,7 @@ public:
 
             not_root(what, "changed");
 
-            if (core::kind_at(where) == platform::Kind::none) amiss("There is no such entry.", where, ::tal::Kind::missing);
+            if (core::kind_at(where) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such entry.", core::told(where).text()};
 
             if (how.attributes) {
                 Attributes given = core::attributes_at(where);
@@ -513,13 +512,13 @@ public:
 
             if (how.rights) {
 #ifdef _WIN32
-                amiss("Windows has no POSIX rights.", where, ::tal::Kind::unsupported);
+                throw ::tal::Trouble{::tal::Kind::unsupported, "Windows has no POSIX rights.", core::told(where).text()};
 #else
                 std::error_code trouble;
 
                 std::filesystem::permissions(where, static_cast<std::filesystem::perms>(*how.rights), trouble);
 
-                if (trouble) amiss("Cannot set the rights.", where, trouble);
+                if (trouble) throw ::tal::Trouble{trouble, "Cannot set the rights.", core::told(where).text()};
 #endif
             }
         });
@@ -532,7 +531,7 @@ public:
 
             (void)folder_there(at.parent_path());
 
-            if (core::kind_at(at) != platform::Kind::none) amiss("The entry exists already.", at, ::tal::Kind::exists);
+            if (core::kind_at(at) != platform::Kind::none) throw ::tal::Trouble{::tal::Kind::exists, "The entry exists already.", core::told(at).text()};
 
             core::linking_at(at, core::native(onto), false);
         });
@@ -544,7 +543,7 @@ public:
             const path where = absolute(one);
             std::error_code trouble;
 
-            if (!std::filesystem::exists(where, trouble)) amiss("The path leads nowhere.", where, ::tal::Kind::missing);
+            if (!std::filesystem::exists(where, trouble)) throw ::tal::Trouble{::tal::Kind::missing, "The path leads nowhere.", core::told(where).text()};
 
             return core::told(core::canonical_at(where));
         });

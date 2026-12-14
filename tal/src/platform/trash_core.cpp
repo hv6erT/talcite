@@ -204,7 +204,7 @@ std::error_code failure_of(HRESULT result) { return std::error_code{static_cast<
 path trashed_at(const path& where) {
     const Apartment apartment;
 
-    if (!apartment.held()) amiss("Cannot reach the recycle bin.", where, failure_of(apartment.trouble()));
+    if (!apartment.held()) throw ::tal::Trouble{failure_of(apartment.trouble()), "Cannot reach the recycle bin.", core::told(where).text()};
 
     path named = where;
 
@@ -213,13 +213,13 @@ path trashed_at(const path& where) {
     Held<IShellItem> item;
     HRESULT result = SHCreateItemFromParsingName(named.c_str(), nullptr, IID_PPV_ARGS(item.put()));
 
-    if (FAILED(result)) amiss("Cannot move it to the recycle bin.", where, failure_of(result));
+    if (FAILED(result)) throw ::tal::Trouble{failure_of(result), "Cannot move it to the recycle bin.", core::told(where).text()};
 
     Held<IFileOperation> operation;
 
     result = CoCreateInstance(__uuidof(FileOperation), nullptr, CLSCTX_ALL, IID_PPV_ARGS(operation.put()));
 
-    if (FAILED(result)) amiss("Cannot reach the recycle bin.", where, failure_of(result));
+    if (FAILED(result)) throw ::tal::Trouble{failure_of(result), "Cannot reach the recycle bin.", core::told(where).text()};
 
     Binning watcher;
     DWORD cookie = 0;
@@ -228,7 +228,7 @@ path trashed_at(const path& where) {
 
     if (SUCCEEDED(result)) result = operation->Advise(&watcher, &cookie);
 
-    if (FAILED(result)) amiss("Cannot move it to the recycle bin.", where, failure_of(result));
+    if (FAILED(result)) throw ::tal::Trouble{failure_of(result), "Cannot move it to the recycle bin.", core::told(where).text()};
 
     result = operation->DeleteItem(item.get(), nullptr);
 
@@ -239,13 +239,13 @@ path trashed_at(const path& where) {
     (void)operation->GetAnyOperationsAborted(&aborted);
     (void)operation->Unadvise(cookie);
 
-    if (watcher.refused) amiss("There is no recycle bin here.", where, ::tal::Kind::unsupported);
+    if (watcher.refused) throw ::tal::Trouble{::tal::Kind::unsupported, "There is no recycle bin here.", core::told(where).text()};
 
     if (SUCCEEDED(result) && FAILED(watcher.failed)) result = watcher.failed;
 
     if (SUCCEEDED(result) && aborted != FALSE) result = HRESULT_FROM_WIN32(ERROR_CANCELLED);
 
-    if (FAILED(result)) amiss("Cannot move it to the recycle bin.", where, failure_of(result));
+    if (FAILED(result)) throw ::tal::Trouble{failure_of(result), "Cannot move it to the recycle bin.", core::told(where).text()};
 
     return path{watcher.kept};
 }
@@ -328,7 +328,7 @@ void made_private(const path& where) {
 
     stood::create_directories(where, trouble);
 
-    if (trouble) amiss("Cannot make the trash.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot make the trash.", core::told(where).text()};
 
     (void)::chmod(where.c_str(), 0700);
 }
@@ -401,7 +401,7 @@ path trashed_at(const path& where) {
         if (made < 0) {
             if (errno == EEXIST) continue;
 
-            amiss("Cannot write into the trash.", info);
+            throw ::tal::Trouble{core::last_error(), "Cannot write into the trash.", core::told(info).text()};
         }
 
         const ssize_t put = ::write(made, said.data(), said.size());
@@ -412,7 +412,7 @@ path trashed_at(const path& where) {
         if (put != static_cast<ssize_t>(said.size())) {
             ::unlink(info.c_str());
 
-            amiss("Cannot write into the trash.", info, put_why);
+            throw ::tal::Trouble{put_why, "Cannot write into the trash.", core::told(info).text()};
         }
 
         const path into = trash / "files" / name;
@@ -431,10 +431,10 @@ path trashed_at(const path& where) {
 
         ::unlink(info.c_str());
 
-        amiss("Cannot move it to the trash.", where, why);
+        throw ::tal::Trouble{why, "Cannot move it to the trash.", core::told(where).text()};
     }
 
-    amiss("The trash has no free name for it.", where, ::tal::Kind::full);
+    throw ::tal::Trouble{::tal::Kind::full, "The trash has no free name for it.", core::told(where).text()};
 }
 
 // Forgets an entry given back from the trash, `kept` being where `files` held it: its `.trashinfo`

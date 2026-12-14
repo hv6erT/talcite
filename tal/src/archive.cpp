@@ -93,9 +93,6 @@ void fits(const fs::Volume& volume, std::uint64_t bytes, std::uint64_t largest, 
         throw Trouble{Kind::unsupported, "A file of the archive is too large for FAT.", to.text()};
 }
 
-// Throws `Trouble` (malformed) saying `said` about the archive at `where`.
-void damaged(const std::string& said, const Path& where) { throw Trouble{Kind::malformed, said, where.text()}; }
-
 // The stored name `stored` laid out as a path within the archive: backslashes count as slashes,
 // empty parts and `.` drop out. Unsafe, and laid out as well as it goes for showing, is a name that
 // starts at the root, names a drive or an alternate stream (a colon anywhere), climbs out with
@@ -137,7 +134,6 @@ Laid laid(std::string_view stored) {
 
 namespace {
 
-using archiving::damaged;
 using archiving::Spot;
 
 // What is written at once.
@@ -297,19 +293,19 @@ public:
         auto made = std::unique_ptr<Unzipping>(new Unzipping(held, file, which));
         const Spot& spot = held.spots[which];
 
-        if (spot.at > size || size - spot.at < local_size) damaged("A zip member lies outside the file.", held.where);
+        if (spot.at > size || size - spot.at < local_size) throw Trouble{Kind::malformed, "A zip member lies outside the file.", held.where.text()};
 
         const Bytes local = co_await file.read(spot.at, local_size);
 
-        if (local.size() != local_size) damaged("A zip member lies outside the file.", held.where);
+        if (local.size() != local_size) throw Trouble{Kind::malformed, "A zip member lies outside the file.", held.where.text()};
 
         const auto le = [&local](std::size_t at) { return std::to_integer<std::uint32_t>(local[at]) | (std::to_integer<std::uint32_t>(local[at + 1]) << 8); };
 
-        if ((le(0) | (le(2) << 16)) != local_mark) damaged("A zip local header is damaged.", held.where);
+        if ((le(0) | (le(2) << 16)) != local_mark) throw Trouble{Kind::malformed, "A zip local header is damaged.", held.where.text()};
 
         made->at_ = spot.at + local_size + le(26) + le(28);
 
-        if (made->at_ > size || size - made->at_ < spot.packed) damaged("A zip member lies outside the file.", held.where);
+        if (made->at_ > size || size - made->at_ < spot.packed) throw Trouble{Kind::malformed, "A zip member lies outside the file.", held.where.text()};
 
         if (spot.method == 8) made->inflater_.emplace(inflating::Wrapping::raw);
 
@@ -327,7 +323,7 @@ public:
 
             const Bytes packed = co_await file_.read(at_ + taken_, static_cast<std::size_t>(std::min<std::uint64_t>(inflater_ ? packed_piece : piece, spot.packed - taken_)));
 
-            if (packed.empty()) damaged("A zip member is cut short.", held_.where);
+            if (packed.empty()) throw Trouble{Kind::malformed, "A zip member is cut short.", held_.where.text()};
 
             taken_ += packed.size();
             made = inflater_ ? inflater_->fed(packed) : packed;
@@ -336,7 +332,7 @@ public:
         given_ += made.size();
         crc_ = inflating::crc32(crc_, made);
 
-        if (given_ > member.size) damaged("A zip member is longer than the archive says: " + member.stored + ".", held_.where);
+        if (given_ > member.size) throw Trouble{Kind::malformed, "A zip member is longer than the archive says: " + member.stored + ".", held_.where.text()};
 
         co_return made;
     }
@@ -345,9 +341,9 @@ public:
     void finished() const override {
         const Member& member = held_.members[which_];
 
-        if (given_ != member.size || (inflater_ && !inflater_->ended())) damaged("A zip member is cut short: " + member.stored + ".", held_.where);
+        if (given_ != member.size || (inflater_ && !inflater_->ended())) throw Trouble{Kind::malformed, "A zip member is cut short: " + member.stored + ".", held_.where.text()};
 
-        if (crc_ != held_.spots[which_].crc) damaged("A zip member is damaged (its CRC-32 differs): " + member.stored + ".", held_.where);
+        if (crc_ != held_.spots[which_].crc) throw Trouble{Kind::malformed, "A zip member is damaged (its CRC-32 differs): " + member.stored + ".", held_.where.text()};
     }
 
 private:

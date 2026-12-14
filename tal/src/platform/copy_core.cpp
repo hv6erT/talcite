@@ -63,10 +63,10 @@ inline constexpr std::uintmax_t fat_limit = 0xFFFFFFFFull;
 // Throws `Trouble` when the largest file does not fit on a FAT target or the total does not fit in
 // the free space.
 inline void fits_at(const path& to, std::uintmax_t whole, std::uintmax_t largest) {
-    if (largest > fat_limit && fat_at(to)) amiss("The file is too large for this disk.", to, ::tal::Kind::full);
+    if (largest > fat_limit && fat_at(to)) throw ::tal::Trouble{::tal::Kind::full, "The file is too large for this disk.", core::told(to).text()};
 
     if (const std::optional<std::uintmax_t> room = room_at(to); room && *room < whole)
-        amiss("Not enough free space.", to, ::tal::Kind::full);
+        throw ::tal::Trouble{::tal::Kind::full, "Not enough free space.", core::told(to).text()};
 }
 
 // The counter of an operation done in installments: how many bytes or entries out of how many are
@@ -222,9 +222,9 @@ bool poured_at(const path& to, Placing placing, std::optional<Instant> when, Fil
         if (aside || placing.durable) sync_at(*yours);
     }
 
-    if (there && !replaced_at(into, to)) amiss("Cannot replace the file.", to);
+    if (there && !replaced_at(into, to)) throw ::tal::Trouble{core::last_error(), "Cannot replace the file.", core::told(to).text()};
 
-    if (!there && placing.atomic && !placed_at(into, to)) amiss("The file is there already.", to, ::tal::Kind::exists);
+    if (!there && placing.atomic && !placed_at(into, to)) throw ::tal::Trouble{::tal::Kind::exists, "The file is there already.", core::told(to).text()};
 
     sweeping.keep();
 
@@ -464,7 +464,7 @@ bool copied_at(const path& from, const path& to, Tally tally, Placing placing) {
 
         if (foreign && placing.fresh) throw Taken{};
 
-        if (!unsupported(why)) amiss("Cannot copy the file: " + std::system_category().message(static_cast<int>(why)), from);
+        if (!unsupported(why)) throw ::tal::Trouble{core::last_error(), "Cannot copy the file: " + std::system_category().message(static_cast<int>(why)), core::told(from).text()};
 
         // A system that does not know the way may still have left an empty target behind; it goes,
         // and our own loop creates the file anew.
@@ -541,7 +541,7 @@ bool file_at(const path& from, const path& to, Tally tally, Placing placing = {}
         }
     }
 
-    amiss("The file changed while it was being copied.", from);
+    throw ::tal::Trouble{core::last_error(), "The file changed while it was being copied.", core::told(from).text()};
 }
 
 // Copies one file into a folder entry, settling a conflict by `how`. A fresh target (`Placing`) is
@@ -619,13 +619,13 @@ bool charted(const path& from, const path& to, std::vector<Laid>& into, Seen& se
             continue;
         }
 
-        if (one.kind != Kind::link) amiss("This entry cannot be copied.", one.where);
+        if (one.kind != Kind::link) throw ::tal::Trouble{core::last_error(), "This entry cannot be copied.", core::told(one.where).text()};
 
         std::error_code trouble;
 
         const path onto = real_at(one.where, trouble);
 
-        if (trouble) amiss("This entry cannot be copied.", one.where);
+        if (trouble) throw ::tal::Trouble{core::last_error(), "This entry cannot be copied.", core::told(one.where).text()};
 
         const Kind kind = kind_at(onto);
 
@@ -635,11 +635,11 @@ bool charted(const path& from, const path& to, std::vector<Laid>& into, Seen& se
             continue;
         }
 
-        if (kind != Kind::folder) amiss("This entry cannot be copied.", one.where);
+        if (kind != Kind::folder) throw ::tal::Trouble{core::last_error(), "This entry cannot be copied.", core::told(one.where).text()};
 
         if (sighted(seen, onto)) continue;
 
-        if (deep >= 64) amiss("This entry cannot be copied.", one.where);
+        if (deep >= 64) throw ::tal::Trouble{core::last_error(), "This entry cannot be copied.", core::told(one.where).text()};
 
         into.push_back(Laid{onto, where, Kind::folder, 0, one.modified, false});
 
@@ -778,7 +778,7 @@ void measured(const std::vector<Entry>& among, std::uintmax_t& whole, std::uintm
 bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
     Kind what = kind_at(from);
 
-    if (what == Kind::none) amiss("Nothing to copy.", from);
+    if (what == Kind::none) throw ::tal::Trouble{core::last_error(), "Nothing to copy.", core::told(from).text()};
 
     path onto = from;
 
@@ -786,7 +786,7 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
         std::error_code trouble;
 
         onto = real_at(from, trouble);
-        if (trouble) amiss("The link leads nowhere.", from);
+        if (trouble) throw ::tal::Trouble{core::last_error(), "The link leads nowhere.", core::told(from).text()};
 
         what = kind_at(onto);
     }
@@ -797,14 +797,14 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
         // Nothing onto itself. A folder copied onto its own path would walk into what it is just
         // creating; MC refuses, and so does this.
         if (asked(how) && kind_at(to) != Kind::none && equivalent_at(onto, to))
-            amiss("Cannot copy a directory onto itself.", from);
+            throw ::tal::Trouble{core::last_error(), "Cannot copy a directory onto itself.", core::told(from).text()};
 
         sighted(seen, canonical_at(onto));
 
         return tree_at(onto, to, held, how, seen, 0, true);
     }
 
-    if (what != Kind::file) amiss("This entry cannot be copied.", from);
+    if (what != Kind::file) throw ::tal::Trouble{core::last_error(), "This entry cannot be copied.", core::told(from).text()};
 
     // A file is not copied onto itself. With `Conflict::overwrite` the target would be opened for
     // writing and truncated to zero, deleting what was to be copied. The question is asked before
@@ -812,7 +812,7 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
     // already exists"; and only when the target exists, because an equivalence check has nothing
     // to compare without the other side.
     if (asked(how) && kind_at(to) != Kind::none && equivalent_at(onto, to))
-        amiss("Cannot copy a file onto itself.", from);
+        throw ::tal::Trouble{core::last_error(), "Cannot copy a file onto itself.", core::told(from).text()};
 
     const path where = settled_on(to, how);
     if (where.empty()) return true;
@@ -853,7 +853,7 @@ std::vector<Entry> surveyed(const path& from) {
             const bool stale = one.kind == Kind::link && one.reach == Kind::none;
 
             if (stale || one.kind == Kind::device || one.kind == Kind::special || one.kind == Kind::none)
-                amiss("This entry cannot be moved.", one.where);
+                throw ::tal::Trouble{core::last_error(), "This entry cannot be moved.", core::told(one.where).text()};
 
             made.push_back(std::move(one));
         }
@@ -883,7 +883,7 @@ bool carried(const path& from, const path& to, Conflict how, Tally tally, bool f
         std::error_code trouble;
 
         const path onto = real_at(from, trouble);
-        if (trouble) amiss("The link leads nowhere.", from);
+        if (trouble) throw ::tal::Trouble{core::last_error(), "The link leads nowhere.", core::told(from).text()};
 
         if (kind_at(onto) == Kind::folder) {
             where = fresh ? to : settled_on(to, how);
@@ -917,7 +917,7 @@ bool carried(const path& from, const path& to, Conflict how, Tally tally, bool f
     std::error_code trouble;
 
     stood::remove(long_form(from), trouble);
-    if (trouble) amiss("Cannot remove the source after copying.", from);
+    if (trouble) throw ::tal::Trouble{core::last_error(), "Cannot remove the source after copying.", core::told(from).text()};
 
     return true;
 }
@@ -1014,7 +1014,7 @@ bool relocated(const path& from, const path& to, Counted& held, Conflict how) {
     stood::remove(long_form(from), ignored);
     stamp_at(to, stamp);
 
-    if (how != Conflict::skip && exists_at(from)) amiss("Some entries stayed behind.", from);
+    if (how != Conflict::skip && exists_at(from)) throw ::tal::Trouble{core::last_error(), "Some entries stayed behind.", core::told(from).text()};
 
     return true;
 }
@@ -1093,7 +1093,7 @@ void copy_whole(const path& from, const path& to, Progress* progress, Conflict h
 void move_whole(const path& from, const path& to, Conflict how, Progress* progress) {
     Counted held{progress};
 
-    if (kind_at(from) == Kind::none) amiss("Nothing to move.", from, ::tal::Kind::missing);
+    if (kind_at(from) == Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "Nothing to move.", core::told(from).text()};
 
     if (how == Conflict::overwrite && kind_at(from) == Kind::folder && kind_at(to) == Kind::folder && !equivalent_at(from, to)) {
         if (!relocated(from, to, held, how)) throw Cancelled{};
@@ -1131,7 +1131,7 @@ void erase_whole(const path& where) {
 
     stood::remove(long_form(where), trouble);
 
-    if (trouble) amiss("Cannot remove.", where, trouble);
+    if (trouble) throw ::tal::Trouble{trouble, "Cannot remove.", core::told(where).text()};
 }
 
 }

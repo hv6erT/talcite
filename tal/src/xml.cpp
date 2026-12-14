@@ -1,5 +1,7 @@
 #include "tal/xml.hpp"
 
+#include "placed.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -82,11 +84,11 @@ public:
 
     // The document of the whole text.
     Document whole() {
-        if (text_.size() > limits_.bytes) failed("the text is longer than the limit");
+        if (text_.size() > limits_.bytes) throw Trouble{::tal::Kind::malformed, located("the text is longer than the limit")};
 
         if (text_.starts_with(marked)) at_ = marked.size();
 
-        if (!text::valid(text_)) failed("the text is not UTF-8");
+        if (!text::valid(text_)) throw Trouble{::tal::Kind::malformed, located("the text is not UTF-8")};
 
         Document made;
         bool element = false;
@@ -105,14 +107,14 @@ public:
             }
 
             if (text_.substr(at_).starts_with("<!DOCTYPE")) {
-                if (doctype || element) failed("a doctype stands only once, before the first element");
+                if (doctype || element) throw Trouble{::tal::Kind::malformed, located("a doctype stands only once, before the first element")};
 
                 doctype = true;
                 made.nodes.push_back(doctyped());
             } else if (text_.substr(at_).starts_with("<![CDATA[")) {
-                failed("CDATA stands only inside an element");
+                throw Trouble{::tal::Kind::malformed, located("CDATA stands only inside an element")};
             } else if (text_.substr(at_).starts_with("</")) {
-                failed("a closing tag without its element");
+                throw Trouble{::tal::Kind::malformed, located("a closing tag without its element")};
             } else {
                 Node one = node(0);
 
@@ -121,14 +123,15 @@ public:
             }
         }
 
-        if (!element) failed("the document has no element");
+        if (!element) throw Trouble{::tal::Kind::malformed, located("the document has no element")};
 
         return made;
     }
 
 private:
-    // Throws `Trouble` (malformed) with the line and column where the reader stands.
-    [[noreturn]] void failed(std::string_view why) const {
+    // What is wrong (`why`) with the line and column where the reader stands, as a sentence
+    // (`placed_said`).
+    [[nodiscard]] std::string located(std::string_view why) const {
         const std::size_t upto = std::min(at_, text_.size());
         const std::string_view before = text_.substr(0, upto);
         const std::size_t start = before.rfind('\n') == std::string_view::npos ? 0 : before.rfind('\n') + 1;
@@ -138,17 +141,17 @@ private:
         for (std::size_t at = start; at < upto; ++at)
             if ((static_cast<unsigned char>(text_[at]) & 0xC0) != 0x80) ++column;
 
-        throw Trouble{::tal::Kind::malformed, "line " + std::to_string(line) + ", column " + std::to_string(column) + ": " + std::string{why}};
+        return placed_said(line, column, why);
     }
 
     // Counts one more node or attribute against the limit.
     void counted() {
-        if (++nodes_ > limits_.nodes) failed("the document holds more nodes than the limit");
+        if (++nodes_ > limits_.nodes) throw Trouble{::tal::Kind::malformed, located("the document holds more nodes than the limit")};
     }
 
     // Steps past `what`, which must stand here.
     void expected(std::string_view what) {
-        if (!text_.substr(at_).starts_with(what)) failed("\"" + std::string{what} + "\" is expected");
+        if (!text_.substr(at_).starts_with(what)) throw Trouble{::tal::Kind::malformed, located("\"" + std::string{what} + "\" is expected")};
 
         at_ += what.size();
     }
@@ -166,7 +169,7 @@ private:
     std::string name() {
         const std::size_t from = at_;
 
-        if (at_ >= text_.size() || !name_start(text_[at_])) failed("a name is expected");
+        if (at_ >= text_.size() || !name_start(text_[at_])) throw Trouble{::tal::Kind::malformed, located("a name is expected")};
 
         while (at_ < text_.size() && name_part(text_[at_])) ++at_;
 
@@ -177,7 +180,7 @@ private:
     std::string_view until(std::string_view end, std::string_view what) {
         const std::size_t found = text_.find(end, at_);
 
-        if (found == std::string_view::npos) failed(std::string{what} + " does not end");
+        if (found == std::string_view::npos) throw Trouble{::tal::Kind::malformed, located(std::string{what} + " does not end")};
 
         const std::string_view made = text_.substr(at_, found - at_);
 
@@ -231,7 +234,7 @@ private:
             const std::string_view digits = inner.substr(hex ? 2 : 1);
             std::uint32_t point = 0;
 
-            if (digits.empty()) failed("a reference to a character has no digits");
+            if (digits.empty()) throw Trouble{::tal::Kind::malformed, located("a reference to a character has no digits")};
 
             for (const char one : digits) {
                 int value = -1;
@@ -240,14 +243,14 @@ private:
                 else if (hex && one >= 'a' && one <= 'f') value = one - 'a' + 10;
                 else if (hex && one >= 'A' && one <= 'F') value = one - 'A' + 10;
 
-                if (value < 0) failed("a reference to a character has a wrong digit");
+                if (value < 0) throw Trouble{::tal::Kind::malformed, located("a reference to a character has a wrong digit")};
 
                 point = point * (hex ? 16 : 10) + static_cast<std::uint32_t>(value);
 
-                if (point > 0x10FFFF) failed("a reference to a character beyond Unicode");
+                if (point > 0x10FFFF) throw Trouble{::tal::Kind::malformed, located("a reference to a character beyond Unicode")};
             }
 
-            if (!character(point)) failed("a reference to a character XML does not allow");
+            if (!character(point)) throw Trouble{::tal::Kind::malformed, located("a reference to a character XML does not allow")};
 
             text::encoded(into, point);
             at = end + 1;
@@ -292,7 +295,7 @@ private:
 
             if (at_ >= text_.size() || text_[at_] == '>' || text_[at_] == '/' || text_[at_] == '?') return made;
 
-            if (!space) failed("white space is expected before an attribute");
+            if (!space) throw Trouble{::tal::Kind::malformed, located("white space is expected before an attribute")};
 
             counted();
 
@@ -303,22 +306,22 @@ private:
             expected("=");
             spaced();
 
-            if (at_ >= text_.size() || (text_[at_] != '"' && text_[at_] != '\'')) failed("an attribute's value in quotes is expected");
+            if (at_ >= text_.size() || (text_[at_] != '"' && text_[at_] != '\'')) throw Trouble{::tal::Kind::malformed, located("an attribute's value in quotes is expected")};
 
             const char quote = text_[at_++];
             const std::size_t end = text_.find(quote, at_);
 
-            if (end == std::string_view::npos) failed("an attribute's value does not end");
+            if (end == std::string_view::npos) throw Trouble{::tal::Kind::malformed, located("an attribute's value does not end")};
 
             const std::string_view raw = text_.substr(at_, end - at_);
 
-            if (raw.find('<') != std::string_view::npos) failed("'<' in an attribute's value");
+            if (raw.find('<') != std::string_view::npos) throw Trouble{::tal::Kind::malformed, located("'<' in an attribute's value")};
 
             one.value = decoded(raw, true);
             at_ = end + 1;
 
             for (const Attribute& before : made)
-                if (before.name == one.name) failed("the attribute \"" + one.name + "\" stands twice");
+                if (before.name == one.name) throw Trouble{::tal::Kind::malformed, located("the attribute \"" + one.name + "\" stands twice")};
 
             made.push_back(std::move(one));
         }
@@ -354,14 +357,14 @@ private:
         int brackets = 0;
 
         while (true) {
-            if (at_ >= text_.size()) failed("the doctype does not end");
+            if (at_ >= text_.size()) throw Trouble{::tal::Kind::malformed, located("the doctype does not end")};
 
             const char one = text_[at_];
 
             if (one == '"' || one == '\'') {
                 const std::size_t end = text_.find(one, at_ + 1);
 
-                if (end == std::string_view::npos) failed("a string of the doctype does not end");
+                if (end == std::string_view::npos) throw Trouble{::tal::Kind::malformed, located("a string of the doctype does not end")};
 
                 at_ = end + 1;
             } else if (one == '[') {
@@ -424,7 +427,7 @@ private:
             made.kind = Kind::comment;
             lined(made.value, until("-->", "a comment"));
 
-            if (made.value.find("--") != std::string::npos || made.value.ends_with('-')) failed("\"--\" in a comment");
+            if (made.value.find("--") != std::string::npos || made.value.ends_with('-')) throw Trouble{::tal::Kind::malformed, located("\"--\" in a comment")};
 
             return made;
         }
@@ -438,18 +441,18 @@ private:
 
             std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](char one) { return one >= 'A' && one <= 'Z' ? static_cast<char>(one - 'A' + 'a') : one; });
 
-            if (lowered == "xml") failed("the declaration stands only at the start");
+            if (lowered == "xml") throw Trouble{::tal::Kind::malformed, located("the declaration stands only at the start")};
 
-            if (!spaced() && !text_.substr(at_).starts_with("?>")) failed("white space is expected after an instruction's target");
+            if (!spaced() && !text_.substr(at_).starts_with("?>")) throw Trouble{::tal::Kind::malformed, located("white space is expected after an instruction's target")};
 
             lined(made.value, until("?>", "an instruction"));
 
             return made;
         }
 
-        if (text_.substr(at_).starts_with("<!")) failed("an unknown declaration");
+        if (text_.substr(at_).starts_with("<!")) throw Trouble{::tal::Kind::malformed, located("an unknown declaration")};
 
-        if (depth >= limits_.depth) failed("the elements nest deeper than the limit");
+        if (depth >= limits_.depth) throw Trouble{::tal::Kind::malformed, located("the elements nest deeper than the limit")};
 
         ++at_;
         made.kind = Kind::element;
@@ -465,7 +468,7 @@ private:
         expected(">");
 
         while (true) {
-            if (at_ >= text_.size()) failed("the element \"" + made.name + "\" does not end");
+            if (at_ >= text_.size()) throw Trouble{::tal::Kind::malformed, located("the element \"" + made.name + "\" does not end")};
 
             if (text_[at_] != '<') {
                 std::optional<Node> one = texted(false);
@@ -474,7 +477,7 @@ private:
             } else if (text_.substr(at_).starts_with("</")) {
                 at_ += 2;
 
-                if (name() != made.name) failed("the closing tag is not of \"" + made.name + "\"");
+                if (name() != made.name) throw Trouble{::tal::Kind::malformed, located("the closing tag is not of \"" + made.name + "\"")};
 
                 spaced();
                 expected(">");
@@ -500,12 +503,9 @@ private:
     std::size_t nodes_ = 0;
 };
 
-// Throws std::invalid_argument saying `why`: the tree cannot be written as XML.
-[[noreturn]] void unwritable(const std::string& why) { throw std::invalid_argument{"XML cannot hold " + why}; }
-
 // `value` as text or, with `attribute`, as an attribute's value in double quotes.
 void escaped(std::string& into, std::string_view value, bool attribute) {
-    if (!text::valid(value)) unwritable("text that is not UTF-8");
+    if (!text::valid(value)) throw std::invalid_argument{"XML cannot hold text that is not UTF-8"};
 
     for (const char one : value) {
         switch (one) {
@@ -536,7 +536,7 @@ void edged(std::string& into, std::string_view value) {
 
 // `name` after a check that it is a name.
 void put_name(std::string& into, const std::string& name) {
-    if (!named_well(name)) unwritable("the name \"" + name + "\"");
+    if (!named_well(name)) throw std::invalid_argument{"XML cannot hold the name \"" + name + "\""};
 
     into += name;
 }
@@ -564,7 +564,7 @@ void put(std::string& into, const Node& one, int depth, bool flat) {
 
             break;
         case Kind::cdata: {
-            if (!text::valid(one.value)) unwritable("CDATA that is not UTF-8");
+            if (!text::valid(one.value)) throw std::invalid_argument{"XML cannot hold CDATA that is not UTF-8"};
 
             into += "<![CDATA[";
 
@@ -587,7 +587,7 @@ void put(std::string& into, const Node& one, int depth, bool flat) {
             break;
         }
         case Kind::comment:
-            if (!text::valid(one.value) || one.value.find("--") != std::string::npos || one.value.ends_with('-')) unwritable("a comment with \"--\"");
+            if (!text::valid(one.value) || one.value.find("--") != std::string::npos || one.value.ends_with('-')) throw std::invalid_argument{"XML cannot hold a comment with \"--\""};
 
             into += "<!--" + one.value + "-->";
 
@@ -600,7 +600,7 @@ void put(std::string& into, const Node& one, int depth, bool flat) {
 
             break;
         case Kind::instruction:
-            if (!text::valid(one.value) || one.value.find("?>") != std::string::npos) unwritable("an instruction with \"?>\"");
+            if (!text::valid(one.value) || one.value.find("?>") != std::string::npos) throw std::invalid_argument{"XML cannot hold an instruction with \"?>\""};
 
             into += "<?";
             put_name(into, one.name);
@@ -611,7 +611,7 @@ void put(std::string& into, const Node& one, int depth, bool flat) {
 
             break;
         case Kind::doctype:
-            if (!text::valid(one.value)) unwritable("a doctype that is not UTF-8");
+            if (!text::valid(one.value)) throw std::invalid_argument{"XML cannot hold a doctype that is not UTF-8"};
 
             into += "<!DOCTYPE " + one.value + ">";
 
@@ -668,7 +668,7 @@ std::string written(const Document& one) {
         made += "<?xml version=\"1.0\"?>\n";
 
     for (std::size_t at = 0; at < one.nodes.size(); ++at) {
-        if (at > 0 && one.nodes[at].kind == Kind::declaration) unwritable("a declaration after the start");
+        if (at > 0 && one.nodes[at].kind == Kind::declaration) throw std::invalid_argument{"XML cannot hold a declaration after the start"};
 
         put(made, one.nodes[at], 0, false);
         made += '\n';

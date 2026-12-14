@@ -74,10 +74,8 @@ std::string hexed(unsigned long code) {
     return made;
 }
 
-// The trouble of the kind `kind` saying `what`, with the status `status`.
-Trouble described(Kind kind, std::string_view what, SECURITY_STATUS status) {
-    return Trouble{kind, std::string{what} + " (status " + hexed(static_cast<unsigned long>(status)) + ").", {}, static_cast<int>(status)};
-}
+// `what` with the status `status` after it, a sentence.
+std::string status_said(std::string_view what, SECURITY_STATUS status) { return std::string{what} + " (status " + hexed(static_cast<unsigned long>(status)) + ")."; }
 
 // The kind of a refused handshake: no common version or cipher, as Schannel says it or as a
 // server's alert comes back, is unsupported; the rest is broken.
@@ -505,8 +503,11 @@ std::optional<Trouble> homed(PCCERT_CONTEXT one) {
     DWORD spec = 0;
     BOOL owned = FALSE;
 
-    if (!CryptAcquireCertificatePrivateKey(one, CRYPT_ACQUIRE_SILENT_FLAG | CRYPT_ACQUIRE_ONLY_NCRYPT_KEY_FLAG | CRYPT_ACQUIRE_CACHE_FLAG, nullptr, &fleeting, &spec, &owned))
-        return described(Kind::broken, "The identity's key cannot be had", static_cast<SECURITY_STATUS>(GetLastError()));
+    if (!CryptAcquireCertificatePrivateKey(one, CRYPT_ACQUIRE_SILENT_FLAG | CRYPT_ACQUIRE_ONLY_NCRYPT_KEY_FLAG | CRYPT_ACQUIRE_CACHE_FLAG, nullptr, &fleeting, &spec, &owned)) {
+        const auto why = static_cast<SECURITY_STATUS>(GetLastError());
+
+        return Trouble{Kind::broken, status_said("The identity's key cannot be had", why), {}, static_cast<int>(why)};
+    }
 
     Bytes drawn = crypto::random(16);
     std::wstring secret = lettered(drawn);
@@ -545,7 +546,7 @@ std::optional<Trouble> homed(PCCERT_CONTEXT one) {
     if (status != ERROR_SUCCESS) {
         wipe();
 
-        return described(Kind::broken, "The identity's key cannot be moved", status);
+        return Trouble{Kind::broken, status_said("The identity's key cannot be moved", status), {}, static_cast<int>(status)};
     }
 
     std::wstring name = L"tal-" + lettered(crypto::random(16));
@@ -569,7 +570,7 @@ std::optional<Trouble> homed(PCCERT_CONTEXT one) {
 
     if (provider != 0) (void)NCryptFreeObject(provider);
 
-    if (status != ERROR_SUCCESS) return described(Kind::broken, "The identity's key cannot be stored", status);
+    if (status != ERROR_SUCCESS) return Trouble{Kind::broken, status_said("The identity's key cannot be stored", status), {}, static_cast<int>(status)};
 
     CRYPT_KEY_PROV_INFO info{};
 
@@ -589,7 +590,7 @@ std::optional<Trouble> homed(PCCERT_CONTEXT one) {
             (void)NCryptFreeObject(provider);
         }
 
-        return described(Kind::broken, "The identity's key cannot be named", why);
+        return Trouble{Kind::broken, status_said("The identity's key cannot be named", why), {}, static_cast<int>(why)};
     }
 
     return std::nullopt;
@@ -604,7 +605,7 @@ struct Ground {
         if (!given.trusted.empty()) trusting(given.trusted);
 
         if (const SECURITY_STATUS status = acquired(true, nullptr, client); status == SEC_E_OK) client_held = true;
-        else if (!client_amiss) client_amiss = described(Kind::broken, "The client's credentials cannot be had", status);
+        else if (!client_amiss) client_amiss = Trouble{Kind::broken, status_said("The client's credentials cannot be had", status), {}, static_cast<int>(status)};
 
         if (given.identity.empty()) server_amiss = Trouble{Kind::missing, "The server has no identity."};
         else identifying(given.identity, given.password);
@@ -676,7 +677,11 @@ private:
 
         config.cbSize = offsetof(CERT_CHAIN_ENGINE_CONFIG, dwExclusiveFlags);
 
-        if (!CertCreateCertificateChainEngine(&config, &engine)) client_amiss = described(Kind::broken, "The trusted certificates cannot be used", static_cast<SECURITY_STATUS>(GetLastError()));
+        if (!CertCreateCertificateChainEngine(&config, &engine)) {
+            const auto why = static_cast<SECURITY_STATUS>(GetLastError());
+
+            client_amiss = Trouble{Kind::broken, status_said("The trusted certificates cannot be used", why), {}, static_cast<int>(why)};
+        }
     }
 
     // The identity of the PKCS#12 bundle `given` opened with `password`. Its key is read into
@@ -721,7 +726,7 @@ private:
         lend();
 
         if (const SECURITY_STATUS status = acquired(false, identity.held, server); status == SEC_E_OK) server_held = true;
-        else server_amiss = described(Kind::broken, "The server's credentials cannot be had", status);
+        else server_amiss = Trouble{Kind::broken, status_said("The server's credentials cannot be had", status), {}, static_cast<int>(status)};
     }
 };
 
@@ -879,7 +884,7 @@ private:
             if (status == SEC_I_CONTINUE_NEEDED) continue;
 
             if (status != SEC_E_OK) {
-                failed_ = described(refusal(status), "The handshake failed", status);
+                failed_ = Trouble{refusal(status), status_said("The handshake failed", status), {}, static_cast<int>(status)};
 
                 return;
             }
@@ -899,7 +904,7 @@ private:
     // Ends the handshake: the sizes of records, and on a client the check of the certificate.
     void settle() {
         if (const SECURITY_STATUS status = QueryContextAttributesW(&context_, SECPKG_ATTR_STREAM_SIZES, &sizes_); status != SEC_E_OK) {
-            failed_ = described(Kind::broken, "The sizes of the records are unknown", status);
+            failed_ = Trouble{Kind::broken, status_said("The sizes of the records are unknown", status), {}, static_cast<int>(status)};
 
             return;
         }
@@ -933,8 +938,11 @@ private:
         const DWORD flags = system ? CERT_CHAIN_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT | CERT_CHAIN_REVOCATION_ACCUMULATIVE_TIMEOUT : 0;
         Chain chain;
 
-        if (!CertGetCertificateChain(ground_->engine, theirs.held, nullptr, theirs.held->hCertStore, &para, flags, nullptr, &chain.held))
-            return described(Kind::broken, "The chain of the certificate for " + named + " cannot be built", static_cast<SECURITY_STATUS>(GetLastError()));
+        if (!CertGetCertificateChain(ground_->engine, theirs.held, nullptr, theirs.held->hCertStore, &para, flags, nullptr, &chain.held)) {
+            const auto why = static_cast<SECURITY_STATUS>(GetLastError());
+
+            return Trouble{Kind::broken, status_said("The chain of the certificate for " + named + " cannot be built", why), {}, static_cast<int>(why)};
+        }
 
         constexpr DWORD unknown = CERT_TRUST_REVOCATION_STATUS_UNKNOWN | CERT_TRUST_IS_OFFLINE_REVOCATION;
         const DWORD wrong = chain.held->TrustStatus.dwErrorStatus & ~unknown;
@@ -961,8 +969,11 @@ private:
 
         result.cbSize = sizeof result;
 
-        if (!CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain.held, &policy, &result))
-            return described(Kind::broken, "The certificate for " + named + " cannot be checked", static_cast<SECURITY_STATUS>(GetLastError()));
+        if (!CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain.held, &policy, &result)) {
+            const auto why = static_cast<SECURITY_STATUS>(GetLastError());
+
+            return Trouble{Kind::broken, status_said("The certificate for " + named + " cannot be checked", why), {}, static_cast<int>(why)};
+        }
 
         if (result.dwError == static_cast<DWORD>(CERT_E_CN_NO_MATCH)) return Trouble{Kind::denied, "The certificate is not for " + named + "."};
 
@@ -985,7 +996,7 @@ private:
         SecBufferDesc message{SECBUFFER_VERSION, 4, parts};
 
         if (const SECURITY_STATUS status = EncryptMessage(&context_, 0, &message, 0); status != SEC_E_OK) {
-            failed_ = described(Kind::broken, "A record cannot be encrypted", status);
+            failed_ = Trouble{Kind::broken, status_said("A record cannot be encrypted", status), {}, static_cast<int>(status)};
 
             return false;
         }
@@ -1017,7 +1028,7 @@ private:
         }
 
         if (status != SEC_E_OK && status != SEC_I_RENEGOTIATE) {
-            failed_ = described(Kind::broken, "A record cannot be decrypted", status);
+            failed_ = Trouble{Kind::broken, status_said("A record cannot be decrypted", status), {}, static_cast<int>(status)};
 
             return false;
         }

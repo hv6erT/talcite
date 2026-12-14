@@ -3,6 +3,7 @@
 #include <concepts>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <typeindex>
 #include <unordered_map>
@@ -62,17 +63,17 @@ private:
 
 [[nodiscard]] Defaults& defaults();
 
-[[noreturn]] void unbound(std::string_view kind);
+[[nodiscard]] std::string unbound_said(std::string_view kind);
 
 template <std::derived_from<Adapter> T>
 class Port {
 public:
     Port() : held_(defaults().get<T>()) {
-        if (held_ == nullptr) unbound(T::kind);
+        if (held_ == nullptr) throw Trouble{Kind::missing, unbound_said(T::kind)};
     }
 
     explicit Port(std::shared_ptr<T> given) : held_(std::move(given)) {
-        if (held_ == nullptr) unbound(T::kind);
+        if (held_ == nullptr) throw Trouble{Kind::missing, unbound_said(T::kind)};
     }
 
     [[nodiscard]] T& operator*() const { return *held_; }

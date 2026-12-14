@@ -171,7 +171,7 @@ void paxed(std::string_view text, Extended& into) {
 
 // The data of an extension header of `much` bytes, at most a mebibyte, its padding skipped.
 Task<std::string> extension_of(Source& source, std::uint64_t much, Path where) {
-    if (much > extension_most) damaged("A tar extension header is too long.", where);
+    if (much > extension_most) throw Trouble{Kind::malformed, "A tar extension header is too long.", where.text()};
 
     Bytes made(static_cast<std::size_t>(much));
 
@@ -213,14 +213,14 @@ Task<std::size_t> Source::read(std::span<std::byte> into) {
 
     while (used_ == waiting_.size()) {
         if (raw_ >= size_) {
-            if (!gzip_->ended()) damaged("The gzip stream is cut short.", where_);
+            if (!gzip_->ended()) throw Trouble{Kind::malformed, "The gzip stream is cut short.", where_.text()};
 
             co_return 0;
         }
 
         const Bytes packed = co_await file_.read(raw_, static_cast<std::size_t>(std::min<std::uint64_t>(packed_piece, size_ - raw_)));
 
-        if (packed.empty()) damaged("The gzip stream is cut short.", where_);
+        if (packed.empty()) throw Trouble{Kind::malformed, "The gzip stream is cut short.", where_.text()};
 
         raw_ += packed.size();
         waiting_ = gzip_->fed(packed);
@@ -241,7 +241,7 @@ Task<void> Source::taken(std::span<std::byte> into) {
     for (std::size_t got = 0; got < into.size();) {
         const std::size_t now = co_await read(into.subspan(got));
 
-        if (now == 0) damaged("The tar archive is cut short.", where_);
+        if (now == 0) throw Trouble{Kind::malformed, "The tar archive is cut short.", where_.text()};
 
         got += now;
     }
@@ -251,7 +251,7 @@ Task<void> Source::taken(std::span<std::byte> into) {
 // them piece by piece.
 Task<void> Source::skipped(std::uint64_t much) {
     if (!gzip_) {
-        if (much > size_ - raw_) damaged("The tar archive is cut short.", where_);
+        if (much > size_ - raw_) throw Trouble{Kind::malformed, "The tar archive is cut short.", where_.text()};
 
         raw_ += much;
         at_ += much;
@@ -293,7 +293,7 @@ Task<void> tar_read(Archive::Held& held, Source& source) {
 
         if (got == 0) break;
 
-        if (got < block) damaged("The tar archive is cut short.", held.where);
+        if (got < block) throw Trouble{Kind::malformed, "The tar archive is cut short.", held.where.text()};
 
         if (blank(header)) {
             if (++zeros == 2) break;
@@ -303,14 +303,14 @@ Task<void> tar_read(Archive::Held& held, Source& source) {
 
         zeros = 0;
 
-        if (!checked(header)) damaged(first ? "Not a tar archive." : "A tar header is damaged.", held.where);
+        if (!checked(header)) throw Trouble{Kind::malformed, first ? "Not a tar archive." : "A tar header is damaged.", held.where.text()};
 
         first = false;
 
         const auto type = std::to_integer<char>(header[156]);
         const std::optional<std::uint64_t> told_size = number(header, 124, 12);
 
-        if (!told_size) damaged("A tar header is damaged.", held.where);
+        if (!told_size) throw Trouble{Kind::malformed, "A tar header is damaged.", held.where.text()};
 
         if (type == 'L') {
             const std::string name = co_await extension_of(source, *told_size, held.where);
@@ -335,7 +335,7 @@ Task<void> tar_read(Archive::Held& held, Source& source) {
         const std::uint64_t size = extended.size.value_or(*told_size);
         std::string raw;
 
-        if (size > UINT64_MAX - block) damaged("A tar header is damaged.", held.where);
+        if (size > UINT64_MAX - block) throw Trouble{Kind::malformed, "A tar header is damaged.", held.where.text()};
 
         if (extended.path) raw = *extended.path;
         else if (longer) raw = *longer;
@@ -368,7 +368,7 @@ Task<void> tar_read(Archive::Held& held, Source& source) {
             held.members.push_back(std::move(made));
             held.spots.push_back(Spot{data_at, file ? size : 0, 0, 0});
 
-            if (held.members.size() > members_most) damaged("The archive holds too many members.", held.where);
+            if (held.members.size() > members_most) throw Trouble{Kind::malformed, "The archive holds too many members.", held.where.text()};
         }
 
         // Links and folders carry no data, whatever their size says (a hard link's is the size of
@@ -379,7 +379,7 @@ Task<void> tar_read(Archive::Held& held, Source& source) {
         longer.reset();
     }
 
-    if (first && source.at() == 0) damaged("Not a tar archive.", held.where);
+    if (first && source.at() == 0) throw Trouble{Kind::malformed, "Not a tar archive.", held.where.text()};
 }
 
 }

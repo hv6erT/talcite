@@ -1,5 +1,7 @@
 #include "tal/json.hpp"
 
+#include "placed.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -29,11 +31,6 @@ constexpr std::string_view marked = "\xEF\xBB\xBF";
 
 // The kind of a value held as the alternative `index` of the variant.
 constexpr Kind kinds[] = {Kind::null, Kind::boolean, Kind::integer, Kind::number, Kind::string, Kind::array, Kind::object};
-
-// Throws `Trouble` of kind `malformed` for a mistake at the line `line` and column `column`.
-[[noreturn]] void refused(int line, int column, std::string_view why) {
-    throw Trouble{::tal::Kind::malformed, "line " + std::to_string(line) + ", column " + std::to_string(column) + ": " + std::string{why}};
-}
 
 // The double written in `digits`, which the reader made sure is a JSON number: exact to the nearest
 // double where the standard library can read floating point by itself, otherwise through a stream
@@ -186,11 +183,11 @@ public:
 
     // The value of the whole text, which must hold one value and nothing after it but space.
     Value whole() {
-        if (text_.size() > limits_.bytes) failed("the text is longer than the limit");
+        if (text_.size() > limits_.bytes) throw Trouble{::tal::Kind::malformed, located("the text is longer than the limit")};
 
         if (text_.starts_with(marked)) start_ = at_ = counted_at_ = marked.size();
 
-        if (!text::valid(text_)) failed("the text is not UTF-8");
+        if (!text::valid(text_)) throw Trouble{::tal::Kind::malformed, located("the text is not UTF-8")};
 
         spaced();
 
@@ -198,7 +195,7 @@ public:
 
         spaced();
 
-        if (at_ < text_.size()) failed("something follows the value");
+        if (at_ < text_.size()) throw Trouble{::tal::Kind::malformed, located("something follows the value")};
 
         return made;
     }
@@ -206,14 +203,14 @@ public:
 private:
     // A value of any kind, `depth` arrays and objects down, counted against the limit of values.
     Value value(int depth) {
-        if (at_ >= text_.size()) failed("a value is missing");
+        if (at_ >= text_.size()) throw Trouble{::tal::Kind::malformed, located("a value is missing")};
 
-        if (++values_ > limits_.values) failed("the text holds more values than the limit");
+        if (++values_ > limits_.values) throw Trouble{::tal::Kind::malformed, located("the text holds more values than the limit")};
 
         const char one = text_[at_];
 
         if (one == '{' || one == '[') {
-            if (depth >= limits_.depth) failed("the values nest deeper than the limit");
+            if (depth >= limits_.depth) throw Trouble{::tal::Kind::malformed, located("the values nest deeper than the limit")};
 
             return one == '{' ? object(depth + 1) : array(depth + 1);
         }
@@ -250,7 +247,7 @@ private:
         std::vector<std::pair<int, int>> places;
 
         while (true) {
-            if (at_ >= text_.size() || text_[at_] != '"') failed("a name in quotes is expected");
+            if (at_ >= text_.size() || text_[at_] != '"') throw Trouble{::tal::Kind::malformed, located("a name in quotes is expected")};
 
             const Value named = here();
 
@@ -287,7 +284,7 @@ private:
         for (std::size_t at = 1; at < order.size(); ++at)
             if (held.names[order[at]] == held.names[order[at - 1]]) first = std::min(first, order[at]);
 
-        if (first < order.size()) refused(places[first].first, places[first].second, "a name is repeated");
+        if (first < order.size()) throw Trouble{::tal::Kind::malformed, placed_said(static_cast<std::size_t>(places[first].first), static_cast<std::size_t>(places[first].second), "a name is repeated")};
 
         made.held_ = std::move(held);
 
@@ -338,7 +335,7 @@ private:
         ++at_;
 
         while (true) {
-            if (at_ >= text_.size()) failed("the string has no end");
+            if (at_ >= text_.size()) throw Trouble{::tal::Kind::malformed, located("the string has no end")};
 
             const auto one = static_cast<unsigned char>(text_[at_]);
 
@@ -348,7 +345,7 @@ private:
                 return made;
             }
 
-            if (one < 0x20) failed("a control character stands in a string");
+            if (one < 0x20) throw Trouble{::tal::Kind::malformed, located("a control character stands in a string")};
 
             if (one != '\\') {
                 made.push_back(static_cast<char>(one));
@@ -357,7 +354,7 @@ private:
                 continue;
             }
 
-            if (at_ + 1 >= text_.size()) failed("the string has no end");
+            if (at_ + 1 >= text_.size()) throw Trouble{::tal::Kind::malformed, located("the string has no end")};
 
             const char escaped = text_[at_ + 1];
 
@@ -375,27 +372,27 @@ private:
 
                     std::uint32_t point = hexed();
 
-                    if (point >= 0xDC00 && point <= 0xDFFF) failed("a low surrogate stands alone");
+                    if (point >= 0xDC00 && point <= 0xDFFF) throw Trouble{::tal::Kind::malformed, located("a low surrogate stands alone")};
 
                     if (point >= 0xD800 && point <= 0xDBFF) {
-                        if (text_.substr(at_, 2) != "\\u") failed("a high surrogate stands alone");
+                        if (text_.substr(at_, 2) != "\\u") throw Trouble{::tal::Kind::malformed, located("a high surrogate stands alone")};
 
                         at_ += 2;
 
                         const std::uint32_t low = hexed();
 
-                        if (low < 0xDC00 || low > 0xDFFF) failed("a high surrogate stands alone");
+                        if (low < 0xDC00 || low > 0xDFFF) throw Trouble{::tal::Kind::malformed, located("a high surrogate stands alone")};
 
                         point = 0x10000 + ((point - 0xD800) << 10) + (low - 0xDC00);
                     }
 
-                    if (point == 0) failed("a string holds a zero character");
+                    if (point == 0) throw Trouble{::tal::Kind::malformed, located("a string holds a zero character")};
 
                     text::encoded(made, static_cast<char32_t>(point));
 
                     continue;
                 }
-                default: failed("an unknown escape stands in a string");
+                default: throw Trouble{::tal::Kind::malformed, located("an unknown escape stands in a string")};
             }
 
             at_ += 2;
@@ -407,7 +404,7 @@ private:
         std::uint32_t made = 0;
 
         for (int step = 0; step < 4; ++step, ++at_) {
-            if (at_ >= text_.size()) failed("a \\u escape is cut short");
+            if (at_ >= text_.size()) throw Trouble{::tal::Kind::malformed, located("a \\u escape is cut short")};
 
             const char one = text_[at_];
             const int digit = one >= '0' && one <= '9'   ? one - '0'
@@ -415,7 +412,7 @@ private:
                               : one >= 'A' && one <= 'F' ? one - 'A' + 10
                                                          : -1;
 
-            if (digit < 0) failed("a \\u escape needs four hexadecimal digits");
+            if (digit < 0) throw Trouble{::tal::Kind::malformed, located("a \\u escape needs four hexadecimal digits")};
 
             made = made * 16 + static_cast<std::uint32_t>(digit);
         }
@@ -436,7 +433,7 @@ private:
             const std::size_t begun = at_;
 
             while (at_ < text_.size() && text_[at_] >= '0' && text_[at_] <= '9') {
-                if (++digits > limits_.digits) failed("a number has more digits than the limit");
+                if (++digits > limits_.digits) throw Trouble{::tal::Kind::malformed, located("a number has more digits than the limit")};
 
                 ++at_;
             }
@@ -450,13 +447,13 @@ private:
             ++at_;
             ++digits;
         } else if (!run()) {
-            failed("a number needs a digit");
+            throw Trouble{::tal::Kind::malformed, located("a number needs a digit")};
         }
 
         if (at_ < text_.size() && text_[at_] == '.') {
             ++at_;
 
-            if (!run()) failed("a fraction needs a digit");
+            if (!run()) throw Trouble{::tal::Kind::malformed, located("a fraction needs a digit")};
         }
 
         if (at_ < text_.size() && (text_[at_] == 'e' || text_[at_] == 'E')) {
@@ -464,7 +461,7 @@ private:
 
             if (at_ < text_.size() && (text_[at_] == '+' || text_[at_] == '-')) ++at_;
 
-            if (!run()) failed("an exponent needs a digit");
+            if (!run()) throw Trouble{::tal::Kind::malformed, located("an exponent needs a digit")};
         }
 
         const std::string_view spelled = text_.substr(from, at_ - from);
@@ -480,7 +477,7 @@ private:
 
         const double near = converted(spelled);
 
-        if (!std::isfinite(near)) refused(made.line_, made.column_, "the number is out of range");
+        if (!std::isfinite(near)) throw Trouble{::tal::Kind::malformed, placed_said(static_cast<std::size_t>(made.line_), static_cast<std::size_t>(made.column_), "the number is out of range")};
 
         made.held_ = near;
 
@@ -501,7 +498,7 @@ private:
             return made;
         }
 
-        failed("a value is expected");
+        throw Trouble{::tal::Kind::malformed, located("a value is expected")};
     }
 
     // Skips space, counting lines.
@@ -524,7 +521,7 @@ private:
 
     // Takes the character `one`, which must stand here.
     void expected(char one) {
-        if (at_ >= text_.size() || text_[at_] != one) failed(std::string{"'"} + one + "' is expected");
+        if (at_ >= text_.size() || text_[at_] != one) throw Trouble{::tal::Kind::malformed, located(std::string{"'"} + one + "' is expected")};
 
         ++at_;
     }
@@ -542,11 +539,11 @@ private:
         return made;
     }
 
-    // Refuses the text at the place the reader stands at.
-    [[noreturn]] void failed(std::string_view why) {
+    // What is wrong (`why`) at the place the reader stands at, as a sentence (`placed_said`).
+    [[nodiscard]] std::string located(std::string_view why) {
         const Value where = here();
 
-        refused(where.line_, where.column_, why);
+        return placed_said(static_cast<std::size_t>(where.line_), static_cast<std::size_t>(where.column_), why);
     }
 
     std::string_view text_;

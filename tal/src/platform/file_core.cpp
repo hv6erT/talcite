@@ -82,12 +82,12 @@ std::shared_ptr<Handle> open_at(const path& where, Mode how, std::optional<std::
         const DWORD why = GetLastError();
 
         if (how == Mode::exclusive && (why == ERROR_FILE_EXISTS || why == ERROR_ALREADY_EXISTS))
-            amiss("The file already exists.", where, ::tal::Kind::exists);
+            throw ::tal::Trouble{::tal::Kind::exists, "The file already exists.", core::told(where).text()};
 
-        amiss("Cannot open the file.", where, std::error_code{static_cast<int>(why), std::system_category()});
+        throw ::tal::Trouble{std::error_code{static_cast<int>(why), std::system_category()}, "Cannot open the file.", core::told(where).text()};
     }
 
-    if (how == Mode::truncate && SetEndOfFile(made->handle) == 0) amiss("Cannot open the file.", where);
+    if (how == Mode::truncate && SetEndOfFile(made->handle) == 0) throw ::tal::Trouble{core::last_error(), "Cannot open the file.", core::told(where).text()};
 #else
     int flags = how == Mode::read ? O_RDONLY : O_RDWR;
     if (how == Mode::write) flags |= O_CREAT;
@@ -100,12 +100,12 @@ std::shared_ptr<Handle> open_at(const path& where, Mode how, std::optional<std::
     made->handle = ::open(where.c_str(), flags | O_CLOEXEC, rights ? static_cast<mode_t>(*rights) : 0644);
 
     if (made->handle < 0) {
-        if (how == Mode::exclusive && errno == EEXIST) amiss("The file already exists.", where, ::tal::Kind::exists);
+        if (how == Mode::exclusive && errno == EEXIST) throw ::tal::Trouble{::tal::Kind::exists, "The file already exists.", core::told(where).text()};
 
-        amiss("Cannot open the file.", where);
+        throw ::tal::Trouble{core::last_error(), "Cannot open the file.", core::told(where).text()};
     }
 
-    if (rights && how == Mode::exclusive && ::fchmod(made->handle, static_cast<mode_t>(*rights)) != 0) amiss("Cannot set the rights of the file.", where);
+    if (rights && how == Mode::exclusive && ::fchmod(made->handle, static_cast<mode_t>(*rights)) != 0) throw ::tal::Trouble{core::last_error(), "Cannot set the rights of the file.", core::told(where).text()};
 #endif
 
     return made;
@@ -129,12 +129,12 @@ std::size_t read_into(const Handle& held, std::uintmax_t at, std::span<std::byte
         if (ReadFile(held.handle, into.data() + got, wanted, &taken, &told) == 0) {
             if (GetLastError() == ERROR_HANDLE_EOF) break;
 
-            amiss("Cannot read the file.", held.where);
+            throw ::tal::Trouble{core::last_error(), "Cannot read the file.", core::told(held.where).text()};
         }
 #else
         const ssize_t taken = ::pread(held.handle, into.data() + got, into.size() - got, static_cast<off_t>(at + got));
 
-        if (taken < 0) amiss("Cannot read the file.", held.where);
+        if (taken < 0) throw ::tal::Trouble{core::last_error(), "Cannot read the file.", core::told(held.where).text()};
 #endif
 
         if (taken == 0) break;
@@ -169,17 +169,17 @@ std::size_t write_from(const Handle& held, std::uintmax_t at, std::span<const st
         const DWORD wanted = static_cast<DWORD>(std::min<std::size_t>(what.size() - put, 1u << 30));
 
         if (WriteFile(held.handle, what.data() + put, wanted, &given, &told) == 0)
-            amiss("Cannot write the file.", held.where);
+            throw ::tal::Trouble{core::last_error(), "Cannot write the file.", core::told(held.where).text()};
 #else
         const ssize_t given = ::pwrite(held.handle, what.data() + put, what.size() - put, static_cast<off_t>(at + put));
 
-        if (given < 0) amiss("Cannot write the file.", held.where);
+        if (given < 0) throw ::tal::Trouble{core::last_error(), "Cannot write the file.", core::told(held.where).text()};
 #endif
 
         // A zero-byte write means no progress, not the end of the work: the caller loops on the
         // offset, so returning zero for a non-empty chunk would make copying spin on a full core.
         // We say so openly instead of staying silent.
-        if (given == 0) amiss("Cannot write the file.", held.where);
+        if (given == 0) throw ::tal::Trouble{core::last_error(), "Cannot write the file.", core::told(held.where).text()};
 
         put += static_cast<std::size_t>(given);
     }
@@ -197,13 +197,13 @@ std::size_t write_at(const Handle& held, std::uintmax_t at, const Bytes& what) {
 // `fsync` does not flush the disk's own cache; only F_FULLFSYNC does.
 void sync_at(const Handle& held) {
 #ifdef _WIN32
-    if (FlushFileBuffers(held.handle) == 0) amiss("Cannot flush the file.", held.where);
+    if (FlushFileBuffers(held.handle) == 0) throw ::tal::Trouble{core::last_error(), "Cannot flush the file.", core::told(held.where).text()};
 #else
 #ifdef F_FULLFSYNC
     if (::fcntl(held.handle, F_FULLFSYNC) == 0) return;
 #endif
 
-    if (::fsync(held.handle) != 0) amiss("Cannot flush the file.", held.where);
+    if (::fsync(held.handle) != 0) throw ::tal::Trouble{core::last_error(), "Cannot flush the file.", core::told(held.where).text()};
 #endif
 }
 
@@ -218,7 +218,7 @@ void stamp_on(const Handle& held, Instant when) {
     told.dwLowDateTime = static_cast<DWORD>(much & 0xFFFFFFFFull);
     told.dwHighDateTime = static_cast<DWORD>(much >> 32);
 
-    if (SetFileTime(held.handle, nullptr, nullptr, &told) == 0) amiss("Cannot set the write time.", held.where);
+    if (SetFileTime(held.handle, nullptr, nullptr, &told) == 0) throw ::tal::Trouble{core::last_error(), "Cannot set the write time.", core::told(held.where).text()};
 #else
     const auto whole = std::chrono::floor<std::chrono::seconds>(when);
 
@@ -226,7 +226,7 @@ void stamp_on(const Handle& held, Instant when) {
                               {static_cast<time_t>(whole.time_since_epoch().count()),
                                static_cast<long>((when - whole).count())}};
 
-    if (::futimens(held.handle, told) != 0) amiss("Cannot set the write time.", held.where);
+    if (::futimens(held.handle, told) != 0) throw ::tal::Trouble{core::last_error(), "Cannot set the write time.", core::told(held.where).text()};
 #endif
 }
 
@@ -263,7 +263,7 @@ std::optional<std::size_t> spliced_on([[maybe_unused]] const Handle& from,
 
         if (errno == ENOSYS || errno == EXDEV || errno == EOPNOTSUPP || errno == EINVAL) return std::nullopt;
 
-        amiss("Cannot write the file.", to.where);
+        throw ::tal::Trouble{core::last_error(), "Cannot write the file.", core::told(to.where).text()};
     }
 #else
     return std::nullopt;
@@ -275,14 +275,13 @@ std::uintmax_t sized(const Handle& held) {
 #ifdef _WIN32
     LARGE_INTEGER told{};
 
-    if (GetFileSizeEx(held.handle, &told) == 0) amiss("Cannot read the file size.",
-                                                      held.where);
+    if (GetFileSizeEx(held.handle, &told) == 0) throw ::tal::Trouble{core::last_error(), "Cannot read the file size.", core::told(held.where).text()};
 
     return static_cast<std::uintmax_t>(told.QuadPart);
 #else
     struct stat told {};
 
-    if (::fstat(held.handle, &told) != 0) amiss("Cannot read the file size.", held.where);
+    if (::fstat(held.handle, &told) != 0) throw ::tal::Trouble{core::last_error(), "Cannot read the file size.", core::told(held.where).text()};
 
     return static_cast<std::uintmax_t>(told.st_size);
 #endif
@@ -333,13 +332,13 @@ Facet facet_of(const Handle& held) {
 #ifdef _WIN32
     BY_HANDLE_FILE_INFORMATION told{};
 
-    if (GetFileInformationByHandle(held.handle, &told) == 0) amiss("Cannot read the file.", held.where);
+    if (GetFileInformationByHandle(held.handle, &told) == 0) throw ::tal::Trouble{core::last_error(), "Cannot read the file.", core::told(held.where).text()};
 
     return facet_from(told);
 #else
     struct stat told {};
 
-    if (::fstat(held.handle, &told) != 0) amiss("Cannot read the file.", held.where);
+    if (::fstat(held.handle, &told) != 0) throw ::tal::Trouble{core::last_error(), "Cannot read the file.", core::told(held.where).text()};
 
     return facet_from(told);
 #endif
