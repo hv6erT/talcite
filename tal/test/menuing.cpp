@@ -76,7 +76,7 @@ Spot spot(const Node& one) {
 class Ground : public Node {
 public:
     // Takes no hover, or takes it again.
-    void ground(bool on) { hoverable(!on); }
+    void ground(bool on) { set_hoverable(!on); }
 
 protected:
     // Three cells of one row.
@@ -639,8 +639,8 @@ TRIAL("Menu: standing by itself, it draws no frame it has not, and opens no subm
 TRIAL("Menu: actions on and off show a dot before the text, the others making room for it") {
     Program program;
 
-    program.one->checked(true);
-    program.two->checked(false);
+    program.one->set_checked(true);
+    program.two->set_checked(false);
     program.opened(0);
     program.scene.press(Key{U'r'});
     program.scene.wait(0ms);
@@ -648,8 +648,8 @@ TRIAL("Menu: actions on and off show a dot before the text, the others making ro
     OUGHT(begins(program.scene.row(5), "│  Recent    ▸  ││  •   One  │"));
     OUGHT(begins(program.scene.row(6), "│  Quit    F10  ││      Two  │"));
 
-    program.one->checked(false);
-    program.two->checked(true);
+    program.one->set_checked(false);
+    program.two->set_checked(true);
     program.scene.wait(0ms);
 
     OUGHT(begins(program.scene.row(5), "│  Recent    ▸  ││      One  │"));
@@ -658,15 +658,15 @@ TRIAL("Menu: actions on and off show a dot before the text, the others making ro
     int told = 0;
     const tal::Hook heard = program.two->on<tal::Altered>([&told](tal::Altered&) { ++told; });
 
-    program.two->checked(false);
-    program.two->checked(false);
+    program.two->set_checked(false);
+    program.two->set_checked(false);
     program.scene.wait(0ms);
 
     SAME(told, 1);
     OUGHT(begins(program.scene.row(6), "│  Quit    F10  ││      Two  │"));
 
-    program.one->checked(std::nullopt);
-    program.two->checked(std::nullopt);
+    program.one->set_checked(std::nullopt);
+    program.two->set_checked(std::nullopt);
     program.scene.wait(0ms);
 
     OUGHT(begins(program.scene.row(5), "│  Recent    ▸  ││  One  │"));
@@ -685,9 +685,9 @@ TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an ic
     Program program;
 
     program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"icon.open": {"ascii": "o", "unicode": "↵"}, "icon.quit": {"ascii": "x", "unicode": "✕"}}})"));
-    program.open->icon("icon.open");
-    program.quit->icon("icon.quit");
-    program.quit->destructive(true);
+    program.open->set_icon("icon.open");
+    program.quit->set_icon("icon.quit");
+    program.quit->set_destructive(true);
     program.opened(0);
 
     OUGHT(begins(program.scene.row(2), "│  ↵   Open"));
@@ -704,12 +704,12 @@ TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an ic
 
     OUGHT(!program.scene.at({3, 2}).look.bold);
 
-    program.open->checked(true);
+    program.open->set_checked(true);
     program.scene.wait(0ms);
 
     OUGHT(begins(program.scene.row(2), "│  •   Open"));
 
-    program.open->checked(std::nullopt);
+    program.open->set_checked(std::nullopt);
     program.quit->enable(false);
     program.scene.wait(0ms);
 
@@ -722,8 +722,8 @@ TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an ic
     SAME(program.scene.at({3, 2}).cluster, std::string{"o"});
     SAME(program.scene.at({3, 6}).cluster, std::string{"x"});
 
-    program.open->icon(std::nullopt);
-    program.quit->icon(std::nullopt);
+    program.open->set_icon(std::nullopt);
+    program.quit->set_icon(std::nullopt);
     program.scene.wait(0ms);
 
     SAME(program.scene.at({3, 2}).cluster, std::string{"O"});
@@ -740,9 +740,9 @@ TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and 
     Program program;
 
     program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"i.cut": "x", "i.paste": "v", "i.undo": "u"}})"));
-    program.cut->icon("i.cut");
-    program.paste->icon("i.paste");
-    program.undo->icon("i.undo");
+    program.cut->set_icon("i.cut");
+    program.paste->set_icon("i.paste");
+    program.undo->set_icon("i.undo");
     tal::Menu& file = *program.file;
 
     file.strip({program.cut, program.paste, program.undo});

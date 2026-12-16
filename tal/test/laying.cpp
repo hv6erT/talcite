@@ -51,7 +51,7 @@ public:
 
     int arranges = 0;
 
-    void lit(bool on) { state(State::focus, on); }
+    void lit(bool on) { set_state(State::focus, on); }
 
     void again() { relayout(); }
 
@@ -104,7 +104,7 @@ protected:
         for (Node& one : children()) {
             const Size wanted = one.measured(Limits{{0, 0}, inside.size});
 
-            one.placed(Area{{x, inside.at.y}, {wanted.wide, inside.size.high}});
+            one.place(Area{{x, inside.at.y}, {wanted.wide, inside.size.high}});
             x += wanted.wide;
         }
     }
@@ -129,7 +129,7 @@ protected:
 
         if (how_ == 2)
             for (int twice = 0; twice < 2; ++twice)
-                for (Node& one : children()) one.placed(Area{{0, twice}, inside.size});
+                for (Node& one : children()) one.place(Area{{0, twice}, inside.size});
     }
 
 private:
@@ -142,7 +142,7 @@ class Spilling : public Node {
 protected:
     // Every child twenty cells wide, whatever room there is.
     void arrange(Area inside) override {
-        for (Node& one : children()) one.placed(Area{inside.at, {20, 1}});
+        for (Node& one : children()) one.place(Area{inside.at, {20, 1}});
     }
 };
 
@@ -240,8 +240,8 @@ TRIAL("Node: find looks through the whole document by name and kind") {
     Row& line = top->children().add<Row>();
     Label& deep = line.children().add<Label>("x");
 
-    deep.id("deep");
-    line.id("line");
+    deep.set_id("deep");
+    line.set_id("line");
 
     OUGHT(deep.find<Row>("line") == &line);
     OUGHT(line.find<Label>("deep") == &deep);
@@ -254,7 +254,7 @@ TRIAL("Box: margin, border and padding around the content, bounded by the room")
                                                                              "margin": [1, 0, 0, 2]}}]})");
     Label& one = top->children().add<Label>("abc");
 
-    one.classes({"boxed"});
+    one.set_classes({"boxed"});
     (void)top->frame();
 
     SAME(one.measured(Limits{{0, 0}, {tal::endless, tal::endless}}), (Size{9, 4}));
@@ -276,7 +276,7 @@ TRIAL("Box: margin, border and padding around the content, bounded by the room")
     Label& held = holder.children().add<Label>("in");
 
     top->children().remove(one);
-    holder.classes({"boxed"});
+    holder.set_classes({"boxed"});
     (void)top->frame();
 
     SAME(holder.area(), (Area{{2, 1}, {18, 5}}));
@@ -375,7 +375,7 @@ TRIAL("Paint: background and border first, then the content, then the children, 
     auto top = documented(8, 4, R"({"rules": [{"select": "pane", "style": {"border": "twin", "paper": "blue"}}]})");
     Node& pane = top->children().add<Node>();
 
-    pane.classes({"pane"});
+    pane.set_classes({"pane"});
     pane.children().add<Label>("abcdefghij");
     pane.children().add<Label>("XY");
 
@@ -398,7 +398,7 @@ TRIAL("Style: classes and states from the sheet, an ancestor's class restyling w
     Row& line = top->children().add<Row>();
     Label& one = line.children().add<Label>("x");
 
-    one.classes({"label"});
+    one.set_classes({"label"});
 
     const Surface& screen = top->frame();
 
@@ -444,7 +444,7 @@ TRIAL("Display: a new size or level makes the whole screen again") {
     auto top = documented(6, 1, R"({"rules": [{"select": "label", "style": {"mono": {"bold": true}, "16": {"ink": "red"}}}]})");
     Label& one = top->children().add<Label>("ab");
 
-    one.classes({"label"});
+    one.set_classes({"label"});
     (void)top->frame();
     OUGHT(top->frame().at({0, 0}).look.ink.has_value());
 
@@ -463,7 +463,7 @@ TRIAL("Clip: a child shows only inside its parent's border") {
     auto top = documented(10, 2, R"({"rules": [{"select": "thin", "style": {"margin": [0, 6, 0, 0]}}]})");
     Spilling& narrow = top->children().add<Spilling>();
 
-    narrow.classes({"thin"});
+    narrow.set_classes({"thin"});
     narrow.children().add<Label>("abcdefgh");
 
     const Surface& screen = top->frame();

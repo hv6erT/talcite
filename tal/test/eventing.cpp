@@ -54,7 +54,7 @@ using tal::Timer;
 // A node of a fixed width and one row, focusable unless told otherwise.
 class Knob : public Node {
 public:
-    explicit Knob(int wide, bool takes = true) : wide_(wide) { focusable(takes); }
+    explicit Knob(int wide, bool takes = true) : wide_(wide) { set_focusable(takes); }
 
     Property<std::string> label{*this, Effect::layout, ""};
 
@@ -67,7 +67,7 @@ public:
     void grab() { capture(); }
 
     // Gives up wanting the focus, or wants it again.
-    void takes(bool on) { focusable(on); }
+    void takes(bool on) { set_focusable(on); }
 
 protected:
     // As wide as given, one row.
@@ -100,7 +100,7 @@ protected:
         for (Node& one : children()) {
             const Size wanted = one.measured(Limits{{0, 0}, inside.size});
 
-            one.placed(Area{{x, inside.at.y}, {wanted.wide, inside.size.high}});
+            one.place(Area{{x, inside.at.y}, {wanted.wide, inside.size.high}});
             x += wanted.wide;
         }
     }

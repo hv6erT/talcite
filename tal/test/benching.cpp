@@ -94,7 +94,7 @@ class Line : public Node {
 public:
     Line(std::vector<std::string> names, std::string text, std::string part)
         : text_(std::move(text)), part_(std::move(part)) {
-        classes(std::move(names));
+        set_classes(std::move(names));
     }
 
 protected:
@@ -117,11 +117,11 @@ public:
         : name_("Film number " + std::to_string(number) + " (19" + std::to_string(10 + number % 90) + ")"),
           size_(std::to_string(1 + number % 7) + "." + std::to_string(number % 10) + " GB"),
           date_("2026-0" + std::to_string(1 + number % 9) + "-1" + std::to_string(number % 10)) {
-        classes({"table"});
+        set_classes({"table"});
     }
 
     // Puts the cursor on the row or takes it off.
-    void cursor(bool on) { state(State::focus, on); }
+    void cursor(bool on) { set_state(State::focus, on); }
 
 protected:
     // One row as wide as the room.
@@ -146,14 +146,14 @@ private:
 // A framed panel with its rows one under another, as many as fit.
 class Panel : public Node {
 public:
-    Panel() { classes({"frame"}); }
+    Panel() { set_classes({"frame"}); }
 
 protected:
     // Each child in its row of the inside.
     void arrange(Area inside) override {
         int y = inside.at.y;
 
-        for (Node& one : children()) one.placed(Area{{inside.at.x, y++}, {inside.size.wide, 1}});
+        for (Node& one : children()) one.place(Area{{inside.at.x, y++}, {inside.size.wide, 1}});
     }
 };
 
@@ -168,7 +168,7 @@ protected:
         for (Node& one : children()) {
             const int wide = x == inside.at.x ? half : inside.size.wide - half;
 
-            one.placed(Area{{x, inside.at.y}, {wide, inside.size.high}});
+            one.place(Area{{x, inside.at.y}, {wide, inside.size.high}});
             x += wide;
         }
     }
@@ -183,9 +183,9 @@ protected:
 
         for (Node& one : children()) parts.push_back(&one);
 
-        parts[0]->placed(Area{inside.at, {inside.size.wide, 1}});
-        parts[1]->placed(Area{{inside.at.x, inside.at.y + 1}, {inside.size.wide, inside.size.high - 2}});
-        parts[2]->placed(Area{{inside.at.x, inside.at.y + inside.size.high - 1}, {inside.size.wide, 1}});
+        parts[0]->place(Area{inside.at, {inside.size.wide, 1}});
+        parts[1]->place(Area{{inside.at.x, inside.at.y + 1}, {inside.size.wide, inside.size.high - 2}});
+        parts[2]->place(Area{{inside.at.x, inside.at.y + inside.size.high - 1}, {inside.size.wide, 1}});
     }
 };
 
@@ -309,7 +309,7 @@ struct Viewed {
         for (const std::shared_ptr<Films>& one : {films, std::make_shared<Films>(20000, 20000)}) {
             tal::Row& panel = split.children().add<tal::Row>();
 
-            panel.classes({"frame"});
+            panel.set_classes({"frame"});
 
             tal::Table& table = panel.children().add<tal::Table>(one, columns);
 

@@ -96,8 +96,8 @@ struct Field::Edit : Step {
 // the nodes above. A click puts the cursor where it was. Files dropped on it type the text the
 // terminal wrote for them, before the nodes above see the drop.
 Field::Field(std::string said) : text(*this, Effect::paint, std::move(said)) {
-    classes({"input"});
-    focusable(true);
+    set_classes({"input"});
+    set_focusable(true);
 
     cursor = text->size();
 
@@ -288,7 +288,7 @@ void Field::typed(std::string_view what) {
 
         Typing asked{*one};
 
-        notified(asked);
+        notify(asked);
 
         if (!asked.taken()) kept.append(what.substr(from, at - from));
     }
@@ -349,7 +349,7 @@ void Field::guessing() {
     if (!*hidden && at() == text->size()) {
         Guessing asked{*text};
 
-        notified(asked);
+        notify(asked);
 
         made = std::move(asked.ahead);
     }

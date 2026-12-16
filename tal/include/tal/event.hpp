@@ -130,7 +130,7 @@ public:
     Carried(const Carried&) = delete;
     Carried& operator=(const Carried&) = delete;
 
-    virtual void landed(bool taken);
+    virtual void land(bool taken);
 
     [[nodiscard]] virtual std::string said() const;
 };
@@ -200,7 +200,7 @@ namespace detail {
 struct Slot {
     virtual ~Slot() = default;
 
-    virtual void called(Event& one) = 0;
+    virtual void call(Event& one) = 0;
 
     Phase phase = Phase::bubble;
     bool fallback = false;
@@ -211,7 +211,7 @@ template <typename E>
 struct Typed final : Slot {
     explicit Typed(Fn<E> given) : what(std::move(given)) {}
 
-    void called(Event& one) override { what(static_cast<E&>(one)); }
+    void call(Event& one) override { what(static_cast<E&>(one)); }
 
     Fn<E> what;
 };
@@ -239,7 +239,7 @@ private:
 
     explicit Hook(std::weak_ptr<detail::Slot> slot) : slot_(std::move(slot)) {}
 
-    void released();
+    void release();
 
     std::weak_ptr<detail::Slot> slot_;
 };
@@ -262,13 +262,13 @@ public:
     template <typename E>
         requires std::derived_from<E, Event>
     [[nodiscard]] Hook on(Fn<E> what) {
-        return hooked(typeid(E), std::make_shared<detail::Typed<E>>(std::move(what)));
+        return hook(typeid(E), std::make_shared<detail::Typed<E>>(std::move(what)));
     }
 
     void ring(Event& one) const;
 
 private:
-    [[nodiscard]] Hook hooked(std::type_index type, std::shared_ptr<detail::Slot> slot);
+    [[nodiscard]] Hook hook(std::type_index type, std::shared_ptr<detail::Slot> slot);
 
     std::vector<std::pair<std::type_index, std::shared_ptr<detail::Slot>>> slots_;
 };

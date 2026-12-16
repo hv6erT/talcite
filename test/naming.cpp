@@ -805,7 +805,7 @@ TRIAL("Names: every name quoted in a comment exists") {
 
         said += "\n\n  A name from elsewhere, or one that is gone, is written without backticks.";
 
-        ::tal::testing::fell(__FILE__, __LINE__, said);
+        throw ::tal::testing::Failed{__FILE__, __LINE__, said};
     }
 }
 
@@ -826,7 +826,7 @@ TRIAL("Names: headers carry no comments") {
 
         for (const std::string& one : bad) said += '\n' + one;
 
-        ::tal::testing::fell(__FILE__, __LINE__, said);
+        throw ::tal::testing::Failed{__FILE__, __LINE__, said};
     }
 }
 
@@ -853,7 +853,7 @@ TRIAL("Names: every function that does something has a comment above it") {
 
         for (const std::string& one : bad) said += '\n' + one;
 
-        ::tal::testing::fell(__FILE__, __LINE__, said);
+        throw ::tal::testing::Failed{__FILE__, __LINE__, said};
     }
 }
 
@@ -877,7 +877,7 @@ TRIAL("Names: the inline headers on the list exist") {
 
         for (const std::string& one : bad) said += '\n' + one;
 
-        ::tal::testing::fell(__FILE__, __LINE__, said);
+        throw ::tal::testing::Failed{__FILE__, __LINE__, said};
     }
 }
 
@@ -1186,7 +1186,7 @@ TRIAL("Names: on Windows the shared fs code gives std::filesystem every path thr
 
         for (const std::string& one : bad) said += '\n' + one;
 
-        ::tal::testing::fell(__FILE__, __LINE__, said);
+        throw ::tal::testing::Failed{__FILE__, __LINE__, said};
     }
 }
 

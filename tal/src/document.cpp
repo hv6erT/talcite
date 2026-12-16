@@ -148,7 +148,7 @@ Document::Document(Port<Clock> time, Port<Processes> processes) : time_(std::mov
 // Takes another sheet: every node is styled again and the whole screen painted again, since the
 // glyphs may differ too.
 void Document::sheet(StyleSheet given) {
-    changing();
+    check_change();
 
     sheet_ = std::move(given);
 
@@ -166,7 +166,7 @@ void Document::sheet(StyleSheet given) {
 void Document::display(Display shown) {
     if (shown == display_) return;
 
-    changing();
+    check_change();
 
     const Display was = display_;
 
@@ -226,7 +226,7 @@ const Surface& Document::frame() {
 
     if (sizing_ || arranging_) {
         (void)measured(Limits{display_.screen, display_.screen});
-        placed(Area{{0, 0}, display_.screen});
+        place(Area{{0, 0}, display_.screen});
     }
 
     stage_ = Stage::settling;
@@ -234,7 +234,7 @@ const Surface& Document::frame() {
     if (arranged_in_ == frames_) {
         Arranged one;
 
-        notified(one);
+        notify(one);
     }
 
     const std::vector<std::shared_ptr<Node>> settled = std::move(arranged_);
@@ -246,7 +246,7 @@ const Surface& Document::frame() {
 
         Arranged told;
 
-        one->notified(told);
+        one->notify(told);
     }
 
     stage_ = Stage::painting;
@@ -408,7 +408,7 @@ Timer Document::after(std::chrono::milliseconds wait, Fn<Timer> what) {
 void Document::key(Key one) {
     if (waited([this, one] { key(one); })) return;
 
-    changing();
+    check_change();
 
     if (carrying_ && one.code() == Code::escape && one.mods() == Mods{}) {
         ended(false);
@@ -439,7 +439,7 @@ void Document::mouse(Press press, MouseButton button, Spot screen, Mods mods, in
 
 // What the mouse did at `now` by the document's clock (see `mouse`).
 void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, int steps, Axis axis, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel) {
-    changing();
+    check_change();
 
     pointer_ = screen;
 
@@ -528,7 +528,7 @@ void Document::shifted() {
     if (carrying_) over(pointer_);
 }
 
-// Begins carrying `carried` (`Node::dragged`), at once over what lies under the pointer; the mouse
+// Begins carrying `carried` (`Node::start_carrying`), at once over what lies under the pointer; the mouse
 // is no longer captured.
 void Document::began(std::shared_ptr<Carried> carried) {
     carrying_ = Carrying{std::move(carried), {}};
@@ -557,15 +557,15 @@ void Document::over(Spot screen) {
 
     if (was.get() == made.taker) return;
 
-    if (was != nullptr) was->state(State::drag, false);
+    if (was != nullptr) was->set_state(State::drag, false);
 
-    if (made.taker != nullptr) made.taker->state(State::drag, true);
+    if (made.taker != nullptr) made.taker->set_state(State::drag, true);
 
     carrying_->taker = made.taker != nullptr ? made.taker->weak_from_this() : std::weak_ptr<Node>{};
 }
 
 // The carrying ends: the taker loses the state `drag` and, when `dropping`, is told `Dropped`, its
-// spot counted from the taker; then the load hears how it landed (`Carried::landed`).
+// spot counted from the taker; then the load hears how it landed (`Carried::land`).
 void Document::ended(bool dropping) {
     const Carrying held = std::move(*carrying_);
 
@@ -574,17 +574,17 @@ void Document::ended(bool dropping) {
 
     const std::shared_ptr<Node> taker = held.taker.lock();
 
-    if (taker != nullptr) taker->state(State::drag, false);
+    if (taker != nullptr) taker->set_state(State::drag, false);
 
     if (taker != nullptr && dropping) {
         Dropped made{held.carried, {}};
 
         if (const std::optional<Area> where = taker->absolute()) made.at = Spot{pointer_.x - where->at.x, pointer_.y - where->at.y};
 
-        taker->notified(made);
+        taker->notify(made);
     }
 
-    held.carried->landed(taker != nullptr && dropping);
+    held.carried->land(taker != nullptr && dropping);
 }
 
 // Where the name of what is carried stands: a cell right of the pointer, or left of it where the
@@ -664,7 +664,7 @@ bool Document::waited(Work again) {
 
 // Delivers the text as a paste, to the node with the focus, or to the document.
 void Document::pasted(std::string text) {
-    changing();
+    check_change();
 
     PasteEvent made{std::move(text)};
 
@@ -706,7 +706,7 @@ void Document::landed(bool there, std::vector<Path> paths, std::string text) {
 
     held_.emplace_front([this, there, paths = std::move(paths), text = std::move(text)]() mutable {
         if (there) {
-            changing();
+            check_change();
 
             DropEvent made{std::move(paths), text};
 
@@ -802,7 +802,7 @@ void Document::follow(std::string address) {
         } catch (const Trouble& why) {
             Unfollowed one{address, why};
 
-            notified(one);
+            notify(one);
 
             return;
         }
@@ -832,7 +832,7 @@ Task<void> Document::opened(std::string address) {
 
     Unfollowed one{address, *failed};
 
-    notified(one);
+    notify(one);
 }
 
 // The view of the tree: a window over the uppermost layers (the last children are looked at first,
@@ -860,7 +860,7 @@ void Document::inspected() {
 
     auto window = std::make_shared<Window>(std::string{}, Modal::yes);
 
-    window->id("inspector");
+    window->set_id("inspector");
     window->full = true;
     window->children().add<Pager>(std::make_shared<Text>(said));
     (void)layers->open(window);
@@ -884,7 +884,7 @@ void Document::double_click(std::chrono::milliseconds most) { double_click_ = st
 // Rings the timers that are due by the clock, the earliest first and those due together in the
 // order they were made. A timer set again while ringing waits for the next call.
 void Document::ring() {
-    changing();
+    check_change();
 
     const auto now = time_->now();
     std::vector<std::shared_ptr<Timer::State>> due;
@@ -924,13 +924,13 @@ void Document::delivered(Event& one, Node& target) {
     one.target_ = &target;
 
     for (auto at = way.rbegin(); at != way.rend(); ++at)
-        if ((*at)->called(one, false, Phase::capture)) return;
+        if ((*at)->call(one, false, Phase::capture)) return;
 
     for (Node* at : way)
-        if (at->called(one, false, Phase::bubble)) return;
+        if (at->call(one, false, Phase::bubble)) return;
 
     for (Node* at : way)
-        if (at->called(one, true, Phase::bubble)) return;
+        if (at->call(one, true, Phase::bubble)) return;
 }
 
 // The deepest node under `screen` that may take events: down from the root into the last placed
@@ -978,7 +978,7 @@ Node& Document::reachable(Node& one) {
 // and gets it once the confinement lets it in, the last one to ask winning. A node outside the
 // document throws std::logic_error.
 void Document::confine(Node* within) {
-    changing();
+    check_change();
 
     if (within != nullptr && within->document_ != this) throw std::logic_error{"tal::Document::confine: the node is not in this document"};
 
@@ -1019,19 +1019,19 @@ void Document::moved(Node* to) {
     focus_ = to;
 
     if (was != nullptr) {
-        was->state(State::focus, false);
+        was->set_state(State::focus, false);
 
         Blurred told;
 
-        was->notified(told);
+        was->notify(told);
     }
 
     if (to != nullptr) {
-        to->state(State::focus, true);
+        to->set_state(State::focus, true);
 
         Focused told;
 
-        to->notified(told);
+        to->notify(told);
     }
 }
 
@@ -1081,7 +1081,7 @@ void Document::forgotten(Node& gone) {
         const std::shared_ptr<Node> taker = carrying_->taker.lock();
 
         if (taker != nullptr && gone.holds(*taker)) {
-            taker->state(State::drag, false);
+            taker->set_state(State::drag, false);
             carrying_->taker.reset();
         }
     }
@@ -1090,7 +1090,7 @@ void Document::forgotten(Node& gone) {
 
     for (Node* one : hover_) {
         if (gone.holds(*one)) {
-            one->state(State::hover, false);
+            one->set_state(State::hover, false);
         } else {
             kept.push_back(one);
         }
@@ -1100,7 +1100,7 @@ void Document::forgotten(Node& gone) {
 }
 
 // Makes `now` and the nodes above it, short of the document, the hovered ones, all but those that
-// take no hover (`Node::hoverable`): the state `hover` goes from the nodes that leave the set and
+// take no hover (`Node::set_hoverable`): the state `hover` goes from the nodes that leave the set and
 // comes to those that join it.
 void Document::hovered(Node* now) {
     std::vector<Node*> made;
@@ -1109,10 +1109,10 @@ void Document::hovered(Node* now) {
         if (at->hoverable_) made.push_back(at);
 
     for (Node* one : hover_)
-        if (std::find(made.begin(), made.end(), one) == made.end()) one->state(State::hover, false);
+        if (std::find(made.begin(), made.end(), one) == made.end()) one->set_state(State::hover, false);
 
     for (Node* one : made)
-        if (std::find(hover_.begin(), hover_.end(), one) == hover_.end()) one->state(State::hover, true);
+        if (std::find(hover_.begin(), hover_.end(), one) == hover_.end()) one->set_state(State::hover, true);
 
     hover_ = std::move(made);
 }

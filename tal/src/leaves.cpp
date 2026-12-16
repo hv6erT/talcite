@@ -70,8 +70,8 @@ Leaves::Leaves(std::shared_ptr<docs::Document> document) : document_(std::move(d
     if (document_ == nullptr) throw std::invalid_argument{"tal::Leaves: no document"};
 
     pages_ = document_->pages();
-    classes({"leaves"});
-    focusable(true);
+    set_classes({"leaves"});
+    set_focusable(true);
 
     hooks_.add(on<Changed>([this](Changed& what) {
         if (what.of(zoom) && *zoom >= scales.size()) {
@@ -181,13 +181,13 @@ void Leaves::page(std::size_t which) {
     if (other || up) {
         Scrolled one;
 
-        notified(one);
+        notify(one);
     }
 
     if (other) {
         Turned one{which};
 
-        notified(one);
+        notify(one);
     }
 }
 
@@ -226,7 +226,7 @@ void Leaves::top(std::size_t row) {
 
     Scrolled one;
 
-    notified(one);
+    notify(one);
 }
 
 // The least room: the layout gives a view its size, not the number of its rows.
@@ -263,18 +263,18 @@ void Leaves::arrange(Area inside) {
         }
 
         if (showing(slice)) {
-            shown->second.image->placed(slice.area);
+            shown->second.image->place(slice.area);
             continue;
         }
 
-        shown->second.image->placed(Area{slice.area.at, {0, 0}});
+        shown->second.image->place(Area{slice.area.at, {0, 0}});
         stale = stale || shown->second.image->held() || complete(slice);
     }
 
     for (auto& [page, shown] : shown_) {
         if (seen.contains(page)) continue;
 
-        shown.image->placed(Area{inside.at, {0, 0}});
+        shown.image->place(Area{inside.at, {0, 0}});
         stale = true;
     }
 
@@ -285,7 +285,7 @@ void Leaves::arrange(Area inside) {
     if (window_ != was_window || top_ != was_top || extent_ != was_extent) {
         Scrolled one;
 
-        notified(one);
+        notify(one);
     }
 }
 
@@ -538,7 +538,7 @@ void Leaves::moved(std::size_t row) {
 
     Scrolled scrolled;
 
-    notified(scrolled);
+    notify(scrolled);
 
     const std::size_t now = under(top_);
 
@@ -548,7 +548,7 @@ void Leaves::moved(std::size_t row) {
 
     Turned turned{now};
 
-    notified(turned);
+    notify(turned);
 }
 
 // The page of the continuous layout that a view from row `row` shows the most rows of, the

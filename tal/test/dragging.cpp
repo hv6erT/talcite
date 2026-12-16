@@ -86,7 +86,7 @@ struct Heeded : Apple {
     explicit Heeded(std::shared_ptr<std::vector<bool>> kept) : Apple("heeded"), heard(std::move(kept)) {}
 
     // Keeps `taken`.
-    void landed(bool taken) override { heard->push_back(taken); }
+    void land(bool taken) override { heard->push_back(taken); }
 
     std::shared_ptr<std::vector<bool>> heard;
 };
@@ -104,13 +104,13 @@ public:
             } else if (what.press == Press::move && from && (std::abs(what.screen.x - from->x) > 1 || std::abs(what.screen.y - from->y) > 1)) {
                 from.reset();
                 what.take();
-                dragged(std::make_shared<Apple>(name));
+                start_carrying(std::make_shared<Apple>(name));
             }
         });
     }
 
     // Begins carrying `one` at once.
-    void lift(std::shared_ptr<tal::Carried> one) { dragged(std::move(one)); }
+    void lift(std::shared_ptr<tal::Carried> one) { start_carrying(std::move(one)); }
 
     std::string name;
     std::optional<Spot> from;

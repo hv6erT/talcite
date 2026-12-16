@@ -183,12 +183,12 @@ void laid(Node& owner, Area inside, Axis axis, int gap) {
         const Spot start = axis == Axis::horizontal ? Spot{inside.at.x + at, inside.at.y} : Spot{inside.at.x, inside.at.y + at};
 
         if (!staying[which]) {
-            children[which]->placed(Area{start, Size{0, 0}});
+            children[which]->place(Area{start, Size{0, 0}});
 
             continue;
         }
 
-        children[which]->placed(Area{start, sized(lengths[which], thick, axis)});
+        children[which]->place(Area{start, sized(lengths[which], thick, axis)});
         at += lengths[which] + space;
     }
 }
@@ -363,13 +363,13 @@ void Grid::arrange(Area inside) {
     std::vector<Node*> done;
 
     for (const auto& [one, part] : laid_out) {
-        one->placed(Area{{start(columns, part.at.x, inside.at.x), start(lines, part.at.y, inside.at.y)},
+        one->place(Area{{start(columns, part.at.x, inside.at.x), start(lines, part.at.y, inside.at.y)},
                          {length(columns, part.at.x, part.size.wide), length(lines, part.at.y, part.size.high)}});
         done.push_back(one);
     }
 
     for (Node& one : children())
-        if (std::find(done.begin(), done.end(), &one) == done.end()) one.placed(Area{inside.at, {0, 0}});
+        if (std::find(done.begin(), done.end(), &one) == done.end()) one.place(Area{inside.at, {0, 0}});
 }
 
 // A holder that stands its children at the start, in the middle or at the end along `axis`.
@@ -397,7 +397,7 @@ void Align::arrange(Area inside) {
         const int offset = where_ == Edge::start ? 0 : where_ == Edge::middle ? (room - length) / 2 : room - length;
         const Spot at = axis_ == Axis::horizontal ? Spot{inside.at.x + offset, inside.at.y} : Spot{inside.at.x, inside.at.y + offset};
 
-        one.placed(Area{at, sized(length, across(inside.size, axis_), axis_)});
+        one.place(Area{at, sized(length, across(inside.size, axis_), axis_)});
     }
 }
 
@@ -410,12 +410,12 @@ void Align::arrange(Area inside) {
 // `least` for each child, the children that yield (`Share::yields`) give up their place, and no
 // border shows or moves while one has.
 Split::Split(Axis along, int gap) : axis(*this, Effect::layout, along), gap_(std::max(gap, 0)) {
-    classes({"split"});
+    set_classes({"split"});
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (what.press == Press::down && dragging_) {
             dragging_.reset();
-            state(State::drag, false);
+            set_state(State::drag, false);
         }
 
         if (what.press == Press::up) {
@@ -423,7 +423,7 @@ Split::Split(Axis along, int gap) : axis(*this, Effect::layout, along), gap_(std
 
             what.take();
             dragging_.reset();
-            state(State::drag, false);
+            set_state(State::drag, false);
 
             return;
         }
@@ -452,7 +452,7 @@ Split::Split(Axis along, int gap) : axis(*this, Effect::layout, along), gap_(std
         what.take();
         dragging_ = border;
         grip_ = at - border_spot(*border);
-        state(State::drag, true);
+        set_state(State::drag, true);
         capture();
     }));
 }
@@ -528,7 +528,7 @@ void Split::moved(std::size_t border, int by) {
 
     Resized told{border};
 
-    notified(told);
+    notify(told);
 }
 
 // How many borders stand between the children: one fewer than there are children.
@@ -579,7 +579,7 @@ void Split::arrange(Area inside) {
             nodes.push_back(all[one]);
         } else {
             crowded_ = true;
-            all[one]->placed(Area{inside.at, Size{0, 0}});
+            all[one]->place(Area{inside.at, Size{0, 0}});
         }
     }
 
@@ -659,7 +659,7 @@ void Split::arrange(Area inside) {
     for (std::size_t one = 0; one < count; ++one) {
         const Spot start = *axis == Axis::horizontal ? Spot{inside.at.x + at, inside.at.y} : Spot{inside.at.x, inside.at.y + at};
 
-        nodes[one]->placed(Area{start, sized(made[one], thick, *axis)});
+        nodes[one]->place(Area{start, sized(made[one], thick, *axis)});
         at += made[one] + gap_;
     }
 }

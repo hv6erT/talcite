@@ -106,11 +106,11 @@ public:
     Node(const Node&) = delete;
     Node& operator=(const Node&) = delete;
 
-    void id(std::string name);
+    void set_id(std::string name);
 
     [[nodiscard]] const std::string& id() const { return id_; }
 
-    void classes(std::vector<std::string> names);
+    void set_classes(std::vector<std::string> names);
 
     void add_class(std::string_view one);
 
@@ -137,7 +137,7 @@ public:
 
     [[nodiscard]] Size measured(Limits room);
 
-    void placed(Area outer);
+    void place(Area outer);
 
     [[nodiscard]] Area area() const { return area_; }
 
@@ -151,7 +151,7 @@ public:
 
         made->phase = phase;
 
-        return hooked(typeid(E), std::move(made));
+        return hook(typeid(E), std::move(made));
     }
 
     void enable(bool on);
@@ -173,18 +173,18 @@ protected:
 
         made->fallback = true;
 
-        return hooked(typeid(E), std::move(made));
+        return hook(typeid(E), std::move(made));
     }
 
-    void focusable(bool on);
+    void set_focusable(bool on);
 
-    void hoverable(bool on);
+    void set_hoverable(bool on);
 
     void capture();
 
-    void dragged(std::shared_ptr<Carried> carried);
+    void start_carrying(std::shared_ptr<Carried> carried);
 
-    void state(State one, bool on);
+    void set_state(State one, bool on);
 
     [[nodiscard]] const Style& style() const { return style_; }
 
@@ -214,7 +214,7 @@ protected:
 
     void repaint(Area part);
 
-    void notified(Event& one);
+    void notify(Event& one);
 
 private:
     friend class Children;
@@ -225,13 +225,13 @@ private:
 
     [[nodiscard]] Node* found(std::string_view id);
 
-    [[nodiscard]] Hook hooked(std::type_index type, std::shared_ptr<detail::Slot> slot);
+    [[nodiscard]] Hook hook(std::type_index type, std::shared_ptr<detail::Slot> slot);
 
     [[nodiscard]] std::vector<std::shared_ptr<detail::Slot>> slots(const Event& one, bool fallback, Phase phase) const;
 
-    bool called(Event& one, bool fallback, Phase phase);
+    bool call(Event& one, bool fallback, Phase phase);
 
-    void changed(const void* source);
+    void tell_changed(const void* source);
 
     [[nodiscard]] bool inert() const;
 
@@ -243,15 +243,15 @@ private:
 
     [[nodiscard]] std::optional<Area> absolute() const;
 
-    void touched(Effect effect);
+    void apply_effect(Effect effect);
 
-    void changing() const;
+    void check_change() const;
 
     void restyle();
 
-    void attached(Node* parent);
+    void attach(Node* parent);
 
-    void detached();
+    void detach();
 
     std::string id_;
     std::vector<std::string> classes_;
@@ -285,9 +285,9 @@ public:
     void operator=(T given) {
         if (held_ == given) return;
 
-        owner_.touched(effect_);
+        owner_.apply_effect(effect_);
         held_ = std::move(given);
-        owner_.changed(this);
+        owner_.tell_changed(this);
     }
 
     [[nodiscard]] const T& operator*() const { return held_; }

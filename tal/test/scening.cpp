@@ -54,7 +54,7 @@ using tal::testing::Scene;
 // A node that writes its text at (0, 0) in its look, and takes the focus when asked to.
 class Worded : public Node {
 public:
-    explicit Worded(bool takes = false) { focusable(takes); }
+    explicit Worded(bool takes = false) { set_focusable(takes); }
 
     Property<std::string> text{*this, Effect::paint, ""};
 
@@ -75,7 +75,7 @@ protected:
 // menu with more in it.
 class Styled : public Node {
 public:
-    Styled() { classes({"knob"}); }
+    Styled() { set_classes({"knob"}); }
 
     // The glyph for a menu with more in it, for the document's terminal.
     [[nodiscard]] std::string_view more() const { return glyph("menu.more"); }
@@ -96,7 +96,7 @@ protected:
         bool first = true;
 
         for (Node& one : children()) {
-            one.placed(first ? Area{{3, 1}, {4, 2}} : Area{{0, 0}, {0, 2}});
+            one.place(first ? Area{{3, 1}, {4, 2}} : Area{{0, 0}, {0, 2}});
             first = false;
         }
     }
@@ -109,7 +109,7 @@ protected:
     void arrange(Area inside) override {
         int y = inside.at.y;
 
-        for (Node& one : children()) one.placed(Area{{inside.at.x, y++}, {inside.size.wide, 1}});
+        for (Node& one : children()) one.place(Area{{inside.at.x, y++}, {inside.size.wide, 1}});
     }
 };
 

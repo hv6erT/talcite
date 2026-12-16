@@ -57,12 +57,12 @@ Node& Children::insert(std::size_t at, std::shared_ptr<Node> one) {
 
     if (at > held_.size()) throw std::out_of_range{"tal::Children: no such place"};
 
-    owner_.changing();
+    owner_.check_change();
 
     Node& made = *one;
 
     held_.insert(held_.begin() + static_cast<std::ptrdiff_t>(at), std::move(one));
-    made.attached(&owner_);
+    made.attach(&owner_);
     owner_.relayout();
 
     return made;
@@ -75,7 +75,7 @@ std::shared_ptr<Node> Children::remove(Node& one) {
 
     if (at == held_.end()) throw std::logic_error{"tal::Children: the node is not a child"};
 
-    owner_.changing();
+    owner_.check_change();
     one.repaint();
 
     if (owner_.document_ != nullptr) owner_.document_->forgotten(one);
@@ -83,7 +83,7 @@ std::shared_ptr<Node> Children::remove(Node& one) {
     std::shared_ptr<Node> made = std::move(*at);
 
     held_.erase(at);
-    made->detached();
+    made->detach();
     owner_.relayout();
 
     return made;
@@ -91,7 +91,7 @@ std::shared_ptr<Node> Children::remove(Node& one) {
 
 // Takes every child away, as `remove` does one by one.
 void Children::clear() {
-    owner_.changing();
+    owner_.check_change();
 
     for (const std::shared_ptr<Node>& one : held_) one->repaint();
 
@@ -102,7 +102,7 @@ void Children::clear() {
 
     held_.clear();
 
-    for (const std::shared_ptr<Node>& one : gone) one->detached();
+    for (const std::shared_ptr<Node>& one : gone) one->detach();
 
     owner_.relayout();
 }
@@ -112,17 +112,17 @@ Node::Node() = default;
 
 // The children that live on elsewhere lose their parent and document.
 Node::~Node() {
-    for (const std::shared_ptr<Node>& one : children_.held_) one->detached();
+    for (const std::shared_ptr<Node>& one : children_.held_) one->detach();
 }
 
 // Names the node, for `find`.
-void Node::id(std::string name) { id_ = std::move(name); }
+void Node::set_id(std::string name) { id_ = std::move(name); }
 
 // Sets the classes; the node and everything under it is styled again at the next frame.
-void Node::classes(std::vector<std::string> names) {
+void Node::set_classes(std::vector<std::string> names) {
     if (names == classes_) return;
 
-    changing();
+    check_change();
 
     classes_ = std::move(names);
 
@@ -133,7 +133,7 @@ void Node::classes(std::vector<std::string> names) {
 void Node::add_class(std::string_view one) {
     if (has_class(one)) return;
 
-    changing();
+    check_change();
 
     classes_.emplace_back(one);
 
@@ -146,7 +146,7 @@ void Node::drop_class(std::string_view one) {
 
     if (at == classes_.end()) return;
 
-    changing();
+    check_change();
 
     classes_.erase(at);
 
@@ -186,7 +186,7 @@ Size Node::measured(Limits room) {
 // inside, unless it stands where it stood and nothing under it waits. A node that moves or changes
 // size is repainted where it was and where it is. In a debug build a node arranged twice in one
 // frame throws std::logic_error.
-void Node::placed(Area outer) {
+void Node::place(Area outer) {
     const Area border = outer.inner(style_.margin);
 
     if (placed_ && border == area_ && !arranging_) return;
@@ -228,11 +228,11 @@ void Node::placed(Area outer) {
 void Node::enable(bool on) {
     if (enabled_ == on) return;
 
-    changing();
+    check_change();
 
     enabled_ = on;
 
-    state(State::disabled, !on);
+    set_state(State::disabled, !on);
 
     if (!on && document_ != nullptr) {
         if (document_->captured_ != nullptr && holds(*document_->captured_)) document_->captured_ = nullptr;
@@ -261,11 +261,11 @@ void Node::enable(bool on) {
         if (on) {
             Enabled made;
 
-            one.notified(made);
+            one.notify(made);
         } else {
             Disabled made;
 
-            one.notified(made);
+            one.notify(made);
         }
     };
 
@@ -294,7 +294,7 @@ void Node::share(Share how) {
 
     if (how == share_) return;
 
-    changing();
+    check_change();
 
     share_ = how;
 
@@ -322,16 +322,16 @@ bool Node::focused() const { return document_ != nullptr && document_->focus_ ==
 // Says whether the node takes the state `hover` while the mouse is over it or over a node under it.
 // A node that is only the ground under its children does not, so that a sheet's hover look meant
 // for them does not cover it whole; turned off, it loses the state at once.
-void Node::hoverable(bool on) {
+void Node::set_hoverable(bool on) {
     if (hoverable_ == on) return;
 
     hoverable_ = on;
 
-    if (!on) state(State::hover, false);
+    if (!on) set_state(State::hover, false);
 }
 
 // Says whether the node wants the focus. A node that has it and stops wanting it passes it on.
-void Node::focusable(bool on) {
+void Node::set_focusable(bool on) {
     if (focusable_ == on) return;
 
     focusable_ = on;
@@ -348,7 +348,7 @@ void Node::capture() {
 // Begins carrying `carried` from the node: the document follows the pointer with it instead of
 // telling the mouse (`DragOver` to the nodes under it, `Dropped` to the one that takes it when the
 // button comes up; Esc gives up). Nothing outside a document; no load throws std::invalid_argument.
-void Node::dragged(std::shared_ptr<Carried> carried) {
+void Node::start_carrying(std::shared_ptr<Carried> carried) {
     if (carried == nullptr) throw std::invalid_argument{"tal::Node::dragged: nothing carried"};
 
     if (document_ != nullptr) document_->began(std::move(carried));
@@ -365,10 +365,10 @@ std::optional<Spot> Node::local(Spot screen) const {
 }
 
 // Sets the state `one` on or off; the node and everything under it is styled again.
-void Node::state(State one, bool on) {
+void Node::set_state(State one, bool on) {
     if (states_.has(one) == on) return;
 
-    changing();
+    check_change();
 
     states_.set(one, on);
 
@@ -437,7 +437,7 @@ Size Node::measure(Limits room) const {
 
 // Places the children: by default each one over the whole inside, one on top of another.
 void Node::arrange(Area inside) {
-    for (Node& one : children_) one.placed(inside);
+    for (Node& one : children_) one.place(inside);
 }
 
 // Paints the content; a plain node has none, only the background and border the document paints.
@@ -454,7 +454,7 @@ std::optional<Caret> Node::caret() const { return std::nullopt; }
 // Marks the node to be measured and arranged again, and so every node above it, whose size may
 // depend on it; it is repainted too.
 void Node::relayout() {
-    changing();
+    check_change();
     repaint();
 
     for (Node* at = this; at != nullptr; at = at->parent_) {
@@ -520,7 +520,7 @@ Node* Node::found(std::string_view id) {
 }
 
 // Adds a handler of events of `type` to the node; the hook it returns takes it away again.
-Hook Node::hooked(std::type_index type, std::shared_ptr<detail::Slot> slot) {
+Hook Node::hook(std::type_index type, std::shared_ptr<detail::Slot> slot) {
     std::erase_if(slots_, [](const auto& one) { return !one.second->live; });
 
     std::weak_ptr<detail::Slot> held = slot;
@@ -545,11 +545,11 @@ std::vector<std::shared_ptr<detail::Slot>> Node::slots(const Event& one, bool fa
 
 // Calls the handlers of the node for `one` (`slots`) in the order they were added, skipping those
 // whose hook went meanwhile; stops at the first that takes the event. Returns whether it is taken.
-bool Node::called(Event& one, bool fallback, Phase phase) {
+bool Node::call(Event& one, bool fallback, Phase phase) {
     for (const std::shared_ptr<detail::Slot>& slot : slots(one, fallback, phase)) {
         if (!slot->live) continue;
 
-        slot->called(one);
+        slot->call(one);
 
         if (one.taken()) return true;
     }
@@ -558,17 +558,17 @@ bool Node::called(Event& one, bool fallback, Phase phase) {
 }
 
 // Delivers a notification to this node alone, its capturing handlers first.
-void Node::notified(Event& one) {
+void Node::notify(Event& one) {
     one.target_ = this;
 
-    if (!called(one, false, Phase::capture)) (void)called(one, false, Phase::bubble);
+    if (!call(one, false, Phase::capture)) (void)call(one, false, Phase::bubble);
 }
 
 // Tells the node that its property at `source` changed (`Changed`).
-void Node::changed(const void* source) {
+void Node::tell_changed(const void* source) {
     Changed one{source};
 
-    notified(one);
+    notify(one);
 }
 
 // Whether the node or a node above it is inactive.
@@ -622,8 +622,8 @@ std::optional<Area> Node::absolute() const {
 }
 
 // A property of the node changed in the way `effect` says.
-void Node::touched(Effect effect) {
-    changing();
+void Node::apply_effect(Effect effect) {
+    check_change();
 
     if (effect == Effect::layout) relayout();
 
@@ -632,7 +632,7 @@ void Node::touched(Effect effect) {
 
 // In a debug build, throws std::logic_error when the tree is changed while the frame is laid out
 // or painted: a layout that changes what it lays out would never settle.
-void Node::changing() const {
+void Node::check_change() const {
 #ifndef NDEBUG
     if (document_ != nullptr && (document_->stage_ == Document::Stage::laying || document_->stage_ == Document::Stage::painting))
         throw std::logic_error{"tal::Node: the tree changed during layout or painting"};
@@ -659,7 +659,7 @@ void Node::restyle() {
 
 // Joins the node and everything under it to the tree of `parent`: their document is the parent's,
 // and they are styled, measured and placed anew.
-void Node::attached(Node* parent) {
+void Node::attach(Node* parent) {
     parent_ = parent;
 
     std::vector<Node*> waiting{this};
@@ -682,7 +682,7 @@ void Node::attached(Node* parent) {
 }
 
 // Takes the node out of its tree: no parent, and no document for it or anything under it.
-void Node::detached() {
+void Node::detach() {
     parent_ = nullptr;
 
     std::vector<Node*> waiting{this};

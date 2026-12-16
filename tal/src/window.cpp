@@ -29,7 +29,7 @@ using tree::under;
 // takes a key first. A loose window holds the keys as a modal one does, but a press of the mouse
 // outside it closes it and goes on to what lies beneath (`Document`).
 Window::Window(std::string named, Modal modal) : title(*this, Effect::layout, std::move(named)), modal_(modal) {
-    classes(modal != Modal::no ? std::vector<std::string>{"window", "dialog"} : std::vector<std::string>{"window"});
+    set_classes(modal != Modal::no ? std::vector<std::string>{"window", "dialog"} : std::vector<std::string>{"window"});
 
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
         const Key key = what.key;
@@ -98,11 +98,11 @@ void Window::bind(std::shared_ptr<Action> one) {
 void Window::close() {
     const std::shared_ptr<Node> kept = shared_from_this();
 
-    if (auto* layers = dynamic_cast<Layers*>(parent())) layers->closed(*this);
+    if (auto* layers = dynamic_cast<Layers*>(parent())) layers->remove_closing(*this);
 
     Closed told;
 
-    notified(told);
+    notify(told);
 }
 
 // As large as its content, and wide enough for its title on the frame, between two spaces.
@@ -137,12 +137,12 @@ void Window::outline(Canvas& box) const {
 
 // Puts the window in the state `current` (`on`) or out of it: the window on top of its layers is
 // current, so that the sheet can tell the window that holds the focus from those under it.
-void Window::crowned(bool on) { state(State::current, on); }
+void Window::set_crowned(bool on) { set_state(State::current, on); }
 
 // Empty layers, in the class "layers". A press of the mouse in a window that is not on top raises
 // it, before the press goes on to what lies under it.
 Layers::Layers() {
-    classes({"layers"});
+    set_classes({"layers"});
 
     hooks_.add(on<MouseEvent>(
         [this](MouseEvent& what) {
@@ -171,7 +171,7 @@ Window& Layers::open(std::shared_ptr<Window> one) {
 
     if (one->parent() != nullptr) throw std::logic_error{"tal::Layers::open: the window is open already"};
 
-    kept();
+    keep_focus();
 
     Opened made;
 
@@ -189,14 +189,14 @@ Window& Layers::open(std::shared_ptr<Window> one) {
 
         held->entered = true;
 
-        if (top() == &window) entered(window);
+        if (top() == &window) focus_window(window);
     });
 
     opened_.push_back(std::move(made));
 
     if (window.modal() != Modal::no && document() != nullptr) document()->confine(&window);
 
-    crowned();
+    crown_top();
 
     return window;
 }
@@ -233,21 +233,21 @@ void Layers::raise(Window& one) {
 
     if (uppermost(Modal::no, nullptr) == &one) return;
 
-    kept();
+    keep_focus();
 
     const std::shared_ptr<Node> held = children().remove(one);
 
     if (Opened* made = record(one)) made->entered = false;
 
     (void)children().insert(modals(), held);
-    crowned();
+    crown_top();
 }
 
 // Raises the modeless window opened after the top one, round the end.
-void Layers::next() { stepped(false); }
+void Layers::raise_next() { raise_neighbour(false); }
 
 // Raises the modeless window opened before the top one, round the start.
-void Layers::previous() { stepped(true); }
+void Layers::raise_previous() { raise_neighbour(true); }
 
 // Places every window: a full one over the whole inside, a seated one at its seat (from the
 // inside's corner), an anchored one at its anchor in the size of its content, moved back inside
@@ -259,7 +259,7 @@ void Layers::arrange(Area inside) {
         auto* window = dynamic_cast<Window*>(&one);
 
         if (window != nullptr && *window->full) {
-            one.placed(inside);
+            one.place(inside);
 
             continue;
         }
@@ -267,7 +267,7 @@ void Layers::arrange(Area inside) {
         if (window != nullptr && window->seat()) {
             const Area seat = *window->seat();
 
-            one.placed(Area{{inside.at.x + seat.at.x, inside.at.y + seat.at.y}, seat.size});
+            one.place(Area{{inside.at.x + seat.at.x, inside.at.y + seat.at.y}, seat.size});
 
             continue;
         }
@@ -280,7 +280,7 @@ void Layers::arrange(Area inside) {
             const bool lifted = at.y + size.high > inside.size.high && window->above() > 0 && over >= 0;
             const int y = lifted ? over : std::max(std::min(at.y, inside.size.high - size.high), 0);
 
-            one.placed(Area{{inside.at.x + x, inside.at.y + y}, size});
+            one.place(Area{{inside.at.x + x, inside.at.y + y}, size});
 
             continue;
         }
@@ -288,7 +288,7 @@ void Layers::arrange(Area inside) {
         const Size most{std::max(inside.size.wide - 4, 0), std::max(inside.size.high - 2, 0)};
         const Size size = one.measured(Limits{{0, 0}, most});
 
-        one.placed(Area{{inside.at.x + (inside.size.wide - size.wide) / 2, inside.at.y + (inside.size.high - size.high) / 2}, size});
+        one.place(Area{{inside.at.x + (inside.size.wide - size.wide) / 2, inside.at.y + (inside.size.high - size.high) / 2}, size});
     }
 }
 
@@ -297,7 +297,7 @@ void Layers::arrange(Area inside) {
 // focus was in the closing window, it goes back where it was before the window opened (when that
 // lies outside the confinement left, it waits there like any request), or else into the window now
 // on top, which becomes current.
-void Layers::closed(Window& one) {
+void Layers::remove_closing(Window& one) {
     const Opened* held = record(one);
     const std::shared_ptr<Node> returning = held != nullptr ? held->returning.lock() : nullptr;
 
@@ -313,7 +313,7 @@ void Layers::closed(Window& one) {
             if (returning != nullptr && returning->document() == in && !under(one, *returning) && returning->focusable()) {
                 returning->focus();
             } else if (Window* next = uppermost(Modal::yes, &one) != nullptr ? uppermost(Modal::yes, &one) : uppermost(Modal::no, &one)) {
-                entered(*next);
+                focus_window(*next);
             }
         }
     }
@@ -322,13 +322,13 @@ void Layers::closed(Window& one) {
 
     const std::shared_ptr<Node> gone = children().remove(one);
 
-    one.crowned(false);
-    crowned();
+    one.set_crowned(false);
+    crown_top();
 }
 
 // Puts the focus into `one`: where it was when the window last lost it, or on the first node inside
 // that takes it.
-void Layers::entered(Window& one) {
+void Layers::focus_window(Window& one) {
     if (const Opened* held = record(one))
         if (const std::shared_ptr<Node> was = held->kept.lock(); was != nullptr && under(one, *was) && was->focusable()) {
             was->focus();
@@ -339,16 +339,16 @@ void Layers::entered(Window& one) {
     if (Node* first = taking(one)) first->focus();
 }
 
-// Makes the window on top current and none of the others (`Window::crowned`).
-void Layers::crowned() {
+// Makes the window on top current and none of the others (`Window::set_crowned`).
+void Layers::crown_top() {
     const Window* above = top();
 
     for (Node& one : children())
-        if (auto* window = dynamic_cast<Window*>(&one)) window->crowned(window == above);
+        if (auto* window = dynamic_cast<Window*>(&one)) window->set_crowned(window == above);
 }
 
 // Remembers the focus in the window that holds it, for when it comes back on top.
-void Layers::kept() {
+void Layers::keep_focus() {
     if (document() == nullptr || document()->focused() == nullptr) return;
 
     Node* focus = document()->focused();
@@ -358,7 +358,7 @@ void Layers::kept() {
 }
 
 // Raises the modeless window opened after (or, `back`, before) the top one, round the end.
-void Layers::stepped(bool back) {
+void Layers::raise_neighbour(bool back) {
     std::vector<Window*> order;
 
     for (const Opened& made : opened_)
@@ -592,12 +592,12 @@ Palette::Palette(std::vector<std::shared_ptr<Action>> actions, std::string named
     table_->share(Share{1, 0});
 
     heard_.add(field_->on<Changed>([this](Changed& what) {
-        if (what.of(field_->text)) sifted();
+        if (what.of(field_->text)) sift();
     }));
 
     heard_.add(table_->on<Picked>([this](Picked& what) {
         what.take();
-        chosen(what.row);
+        choose(what.row);
     }));
 
     heard_.add(on<KeyEvent>([this](KeyEvent& what) {
@@ -609,7 +609,7 @@ Palette::Palette(std::vector<std::shared_ptr<Action>> actions, std::string named
         if (code == Code::enter) {
             what.take();
 
-            if (many != 0) chosen(std::min(*table_->current, many - 1));
+            if (many != 0) choose(std::min(*table_->current, many - 1));
 
             return;
         }
@@ -631,9 +631,9 @@ Palette::Palette(std::vector<std::shared_ptr<Action>> actions, std::string named
         }
     }));
 
-    for (const std::shared_ptr<Action>& one : actions_) heard_.add(one->on<Altered>([this](Altered&) { sifted(); }));
+    for (const std::shared_ptr<Action>& one : actions_) heard_.add(one->on<Altered>([this](Altered&) { sift(); }));
 
-    sifted();
+    sift();
     field_->focus();
 }
 
@@ -658,7 +658,7 @@ Size Palette::measure(Limits room) const {
 }
 
 // The rows again for what the field holds, the first of them current.
-void Palette::sifted() {
+void Palette::sift() {
     std::vector<std::pair<Answer, std::size_t>> found;
 
     for (std::size_t at = 0; at < actions_.size(); ++at) {
@@ -682,7 +682,7 @@ void Palette::sifted() {
 
 // Empties the field, closes the palette and runs the action of the row `row`. The palette may go
 // with its closing, so the action is held apart first and the field emptied before.
-void Palette::chosen(std::size_t row) {
+void Palette::choose(std::size_t row) {
     if (row >= rows_->rows()) return;
 
     const std::shared_ptr<Action> one = rows_->action(row);

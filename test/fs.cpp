@@ -3022,7 +3022,7 @@ TRIAL("Watch: a file written in many pieces comes in few batches") {
 
     writer.join();
 
-    if (!among(heard, other, Changed::created)) tal::testing::fell(__FILE__, __LINE__, "the new file was not heard; heard:" + told(heard));
+    if (!among(heard, other, Changed::created)) throw tal::testing::Failed{__FILE__, __LINE__, "the new file was not heard; heard:" + told(heard)};
 
     // A hundred writes and the creation after them: at most ten batches of writes and the one with
     // the creation.
@@ -3542,7 +3542,7 @@ TRIAL("Watch: a renamed subdirectory is heard under its new name, once") {
         if (one.where == nowy / "w środku" / "świeży.txt" && one.kind == Changed::created) ++seen;
     }
 
-    if (seen != 1) tal::testing::fell(__FILE__, __LINE__, "heard instead of one creation:" + told(given));
+    if (seen != 1) throw tal::testing::Failed{__FILE__, __LINE__, "heard instead of one creation:" + told(given)};
 }
 
 // A deleted subdirectory is one removal, not three entries: from the parent, from the directory

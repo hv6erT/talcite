@@ -19,7 +19,7 @@ void waited(std::string_view file, int line, std::string_view shown, talcite::Lo
     while (!done()) {
         const auto now = std::chrono::steady_clock::now();
 
-        if (now >= latest) fell(file, line, std::string{shown});
+        if (now >= latest) throw ::tal::testing::Failed{file, line, std::string{shown}};
 
         if (loop.turn() == 0)
             (void)loop.bell().wait(std::chrono::duration_cast<std::chrono::milliseconds>(

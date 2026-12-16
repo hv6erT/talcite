@@ -419,10 +419,10 @@ TRIAL("Following: a node describes its tree, and in a debug build Ctrl+F12 shows
     tal::Pager& reader = column.children().add<tal::Pager>(std::make_shared<tal::Text>("y\n"));
     std::vector<tal::Code> fell;
 
-    column.id("box");
-    label.id("name");
+    column.set_id("box");
+    label.set_id("name");
     label.add_class("big");
-    reader.id("reader");
+    reader.set_id("reader");
     reader.share(tal::Share{1, 0});
     shown.hooks.add(shown.document.on<tal::KeyEvent>([&fell](tal::KeyEvent& one) { fell.push_back(one.key.code()); }));
     shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [

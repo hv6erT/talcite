@@ -35,27 +35,27 @@ public:
     Action(const Action&) = delete;
     Action& operator=(const Action&) = delete;
 
-    void text(std::string said);
+    void set_text(std::string said);
 
     [[nodiscard]] const std::string& text() const { return text_; }
 
-    void letter(std::optional<char32_t> one);
+    void set_letter(std::optional<char32_t> one);
 
     [[nodiscard]] std::optional<char32_t> letter() const { return letter_; }
 
-    void key(std::optional<Key> one);
+    void set_key(std::optional<Key> one);
 
     [[nodiscard]] std::optional<Key> key() const { return key_; }
 
-    void checked(std::optional<bool> on);
+    void set_checked(std::optional<bool> on);
 
     [[nodiscard]] std::optional<bool> checked() const { return checked_; }
 
-    void icon(std::optional<std::string> glyph);
+    void set_icon(std::optional<std::string> glyph);
 
     [[nodiscard]] const std::optional<std::string>& icon() const { return icon_; }
 
-    void destructive(bool on);
+    void set_destructive(bool on);
 
     [[nodiscard]] bool destructive() const { return destructive_; }
 
@@ -66,17 +66,17 @@ public:
     template <typename E>
         requires(std::same_as<E, Run> || std::same_as<E, Altered>)
     [[nodiscard]] Hook on(Fn<E> what) {
-        return hooked(typeid(E), std::make_shared<detail::Typed<E>>(std::move(what)));
+        return hook(typeid(E), std::make_shared<detail::Typed<E>>(std::move(what)));
     }
 
     void run();
 
 private:
-    [[nodiscard]] Hook hooked(std::type_index type, std::shared_ptr<detail::Slot> slot);
+    [[nodiscard]] Hook hook(std::type_index type, std::shared_ptr<detail::Slot> slot);
 
-    void told(Event& one);
+    void tell(Event& one);
 
-    void altered();
+    void tell_altered();
 
     std::string text_;
     std::optional<char32_t> letter_;

@@ -65,7 +65,7 @@ bool throws(F what) {
 class Field : public Node {
 public:
     Field() {
-        focusable(true);
+        set_focusable(true);
 
         hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
             if (what.key.letter() == 0 || what.key.mods() != Mods{}) return;
@@ -667,14 +667,14 @@ TRIAL("Layers: modeless windows raised by a press, each keeping its focus") {
     OUGHT(program.layers->top() == a.get());
     OUGHT(a2.focused());
 
-    program.layers->next();
+    program.layers->raise_next();
     program.scene.wait(0ms);
 
     OUGHT(program.layers->top() == b.get());
 
-    program.layers->previous();
+    program.layers->raise_previous();
     program.scene.wait(0ms);
-    program.layers->previous();
+    program.layers->raise_previous();
     program.scene.wait(0ms);
 
     OUGHT(program.layers->top() == program.screen);
@@ -750,8 +750,8 @@ TRIAL("Window: a disabled action leaves its keys, and a modeless window stays on
     auto made = std::make_shared<Window>("Outer", Modal::yes);
     auto inner = std::make_shared<Window>();
 
-    outer_save->key(Key{Code::f3});
-    inner_save->key(Key{Code::f3});
+    outer_save->set_key(Key{Code::f3});
+    inner_save->set_key(Key{Code::f3});
     inner_save->enable(false);
     inner->bind(inner_save);
     made->bind(outer_save);

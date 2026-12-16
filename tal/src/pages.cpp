@@ -782,8 +782,8 @@ struct Page::Kept {
 // the start of the top line and the first column, since the same byte means another row in the
 // other mode.
 Page::Page() : kept_(std::make_unique<Kept>(*this)) {
-    classes({"page"});
-    focusable(true);
+    set_classes({"page"});
+    set_focusable(true);
 
     hooks_.add(on<Changed>([this](Changed& what) {
         Kept& kept = *kept_;
@@ -1679,7 +1679,7 @@ void Page::served() {
 void Page::scrolled() {
     Scrolled one;
 
-    notified(one);
+    notify(one);
 }
 
 // Tells `Followed` with the address of the mark `mark`; when nobody takes it, the document opens
@@ -1687,7 +1687,7 @@ void Page::scrolled() {
 void Page::followed(std::size_t mark) {
     Followed one{kept_->marks.at(mark).address};
 
-    notified(one);
+    notify(one);
     controlling::unheeded(*this, one);
 }
 
@@ -1750,7 +1750,7 @@ Task<void> Pager::opened(Bytes head) {
 
     Unread one{*trouble};
 
-    notified(one);
+    notify(one);
 }
 
 // Reads the window from `from` and gives it to the page; a read that fails ends the document where
@@ -1771,7 +1771,7 @@ Task<void> Pager::fetched(std::uint64_t from, std::size_t most) {
 
     Unread one{*trouble};
 
-    notified(one);
+    notify(one);
 }
 
 // Shows the text as it is now.

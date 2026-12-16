@@ -51,7 +51,7 @@ protected:
 private:
     friend class Layers;
 
-    void crowned(bool on);
+    void set_crowned(bool on);
 
     Modal modal_;
     std::optional<Area> seat_;
@@ -73,9 +73,9 @@ public:
 
     void raise(Window& one);
 
-    void next();
+    void raise_next();
 
-    void previous();
+    void raise_previous();
 
 protected:
     void arrange(Area inside) override;
@@ -91,15 +91,15 @@ private:
         bool entered = false;
     };
 
-    void closed(Window& one);
+    void remove_closing(Window& one);
 
-    void entered(Window& one);
+    void focus_window(Window& one);
 
-    void kept();
+    void keep_focus();
 
-    void crowned();
+    void crown_top();
 
-    void stepped(bool back);
+    void raise_neighbour(bool back);
 
     [[nodiscard]] Opened* record(const Window& one);
 
@@ -145,9 +145,9 @@ protected:
 private:
     class Rows;
 
-    void sifted();
+    void sift();
 
-    void chosen(std::size_t row);
+    void choose(std::size_t row);
 
     std::vector<std::shared_ptr<Action>> actions_;
     std::shared_ptr<Rows> rows_;

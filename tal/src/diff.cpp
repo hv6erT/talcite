@@ -324,7 +324,7 @@ void Hunks::told(Changes what) {
     const std::vector<std::shared_ptr<detail::Slot>> called = slots_;
 
     for (const std::shared_ptr<detail::Slot>& slot : called)
-        if (slot->live) slot->called(what);
+        if (slot->live) slot->call(what);
 }
 
 // Keeps the handler `slot`; the hook returned removes it.
@@ -427,8 +427,8 @@ struct Diff::Stripe {
 Diff::Diff(std::shared_ptr<Hunks> hunks) : hunks_(std::move(hunks)) {
     if (hunks_ == nullptr) throw std::invalid_argument{"tal::Diff: no hunks"};
 
-    classes({"diff"});
-    focusable(true);
+    set_classes({"diff"});
+    set_focusable(true);
 
     told_ = hunks_->on<Changes>([this](Changes& what) { changed(what); });
 
@@ -1074,7 +1074,7 @@ void Diff::ticked(std::size_t hunk, bool on) {
 
     Ticked one{hunk, on};
 
-    notified(one);
+    notify(one);
 }
 
 // Ticks (`on`) or unticks every hunk of the current one's section that can be ticked: from the
@@ -1155,7 +1155,7 @@ void Diff::changed(const Changes& what) {
 void Diff::scrolled() {
     Scrolled one;
 
-    notified(one);
+    notify(one);
 }
 
 }

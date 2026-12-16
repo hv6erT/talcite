@@ -113,7 +113,7 @@ protected:
 // would have it, in a shape that can be changed.
 class Pointed : public Red {
 public:
-    Pointed() { focusable(true); }
+    Pointed() { set_focusable(true); }
 
     // Asks for the caret in `form`, blinking or not.
     void shaped(Caret::Form form, bool blink) {
@@ -189,7 +189,7 @@ protected:
     void arrange(Area inside) override {
         (void)inside;
 
-        for (Node& one : children()) one.placed(Area{{3, 1}, {2, 1}});
+        for (Node& one : children()) one.place(Area{{3, 1}, {2, 1}});
     }
 };
 
@@ -200,7 +200,7 @@ protected:
     void arrange(Area inside) override {
         int y = inside.at.y;
 
-        for (Node& one : children()) one.placed(Area{{inside.at.x, y++}, {inside.size.wide, 1}});
+        for (Node& one : children()) one.place(Area{{inside.at.x, y++}, {inside.size.wide, 1}});
     }
 };
 

@@ -40,7 +40,7 @@ std::size_t stepped(std::size_t at, long long by) {
 // pressed and moved with the left button, the rows show as they would stand (the row carried in
 // the state `drag`) and the release tells `Reordered` with where it was and where it goes, which
 // becomes current; Alt+↑ and Alt+↓ tell it a row up or down. The list moves nothing itself: the
-// program changes the model. Something carried (`Node::dragged`) resting on the first row shown
+// program changes the model. Something carried (`Node::start_carrying`) resting on the first row shown
 // or the last, with more rows beyond it, moves the view a row that way every 100 ms (`leaned`).
 // While a cell is edited (`edit`) the keys its field leaves stop at the list: Enter tells
 // `Entered`, Esc closes the field and tells `Abandoned`, and the others do nothing, so that neither
@@ -48,8 +48,8 @@ std::size_t stepped(std::size_t at, long long by) {
 List::List(std::shared_ptr<Model> model) : model_(std::move(model)) {
     if (model_ == nullptr) throw std::invalid_argument{"tal::List: no model"};
 
-    classes({"list"});
-    focusable(true);
+    set_classes({"list"});
+    set_focusable(true);
 
     told_ = model_->on<Changes>([this](Changes& what) { changed(what); });
 
@@ -74,7 +74,7 @@ void List::answer_editor_key(KeyEvent& what) {
     if (what.key == Key{Code::enter}) {
         Entered one{*edited_, *editor_->text, false};
 
-        notified(one);
+        notify(one);
     } else if (what.key == Key{Code::escape}) {
         abandoned();
     }
@@ -97,7 +97,7 @@ void List::reorder_by_key(KeyEvent& what) {
     Reordered one{here, up ? here - 1 : here + 1};
 
     current = one.to;
-    notified(one);
+    notify(one);
 }
 
 // The cursor moved by the keys: a row up or down, a page (the view with it), the first or the last
@@ -121,7 +121,7 @@ void List::move_by_key(KeyEvent& what) {
             Picked one{here};
 
             what.take();
-            notified(one);
+            notify(one);
 
             return;
         }
@@ -156,7 +156,7 @@ void List::reorder_by_mouse(MouseEvent& what) {
         if (row == landing_.value_or(*lifting_)) return;
 
         landing_ = row;
-        state(State::drag, true);
+        set_state(State::drag, true);
         repaint();
 
         return;
@@ -169,7 +169,7 @@ void List::reorder_by_mouse(MouseEvent& what) {
 
     lifting_.reset();
     landing_.reset();
-    state(State::drag, false);
+    set_state(State::drag, false);
     repaint();
 
     if (!to || *to == from || std::max(from, *to) >= extent()) return;
@@ -179,7 +179,7 @@ void List::reorder_by_mouse(MouseEvent& what) {
     Reordered one{from, *to};
 
     current = *to;
-    notified(one);
+    notify(one);
 }
 
 // The wheel moves the view; a click makes a row current (`clicked`) and tells `Followed` for an
@@ -208,7 +208,7 @@ void List::answer_mouse(MouseEvent& what) {
     if (what.press == Press::double_click) {
         Picked one{*row};
 
-        notified(one);
+        notify(one);
 
         return;
     }
@@ -228,7 +228,7 @@ void List::answer_mouse(MouseEvent& what) {
 
     Followed one{std::move(address)};
 
-    notified(one);
+    notify(one);
     controlling::unheeded(*this, one);
 }
 
@@ -314,7 +314,7 @@ void List::left() {
 
     Entered one{*edited_, *editor_->text, true};
 
-    notified(one);
+    notify(one);
 }
 
 // The edit of the cell given up: the field closes and the list tells `Abandoned` with its row.
@@ -327,7 +327,7 @@ void List::abandoned() {
 
     Abandoned one{row};
 
-    notified(one);
+    notify(one);
 }
 
 // How many rows the model has.
@@ -393,9 +393,9 @@ void List::seated(Area inside) {
     if (*edited_ >= top_ && *edited_ < top_ + window_) {
         const Area span = cell(*edited_, column_, inside.size.wide);
 
-        editor_->placed(Area{{inside.at.x + span.at.x, inside.at.y + above() + static_cast<int>(*edited_ - top_)}, {span.size.wide, 1}});
+        editor_->place(Area{{inside.at.x + span.at.x, inside.at.y + above() + static_cast<int>(*edited_ - top_)}, {span.size.wide, 1}});
     } else {
-        editor_->placed(Area{inside.at, {0, 0}});
+        editor_->place(Area{inside.at, {0, 0}});
     }
 }
 
@@ -691,7 +691,7 @@ void List::moved(std::size_t row, std::size_t view) {
 void List::scrolled() {
     Scrolled one;
 
-    notified(one);
+    notify(one);
 }
 
 // A table of the rows of `model` in the columns `headings`, in the class "table", under a row of
@@ -699,7 +699,7 @@ void List::scrolled() {
 // sorts its model and tells a reset.
 Table::Table(std::shared_ptr<Model> model, std::vector<Heading> headings)
     : List(std::move(model)), columns(*this, Effect::paint, std::move(headings)) {
-    classes({"table"});
+    set_classes({"table"});
 
     heard_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (what.press != Press::click || what.button != MouseButton::left || !*heading) return;
@@ -720,7 +720,7 @@ Table::Table(std::shared_ptr<Model> model, std::vector<Heading> headings)
                 Sorted told{one};
 
                 what.take();
-                notified(told);
+                notify(told);
 
                 return;
             }
@@ -815,7 +815,7 @@ std::vector<int> Table::spread(int wide) const {
 // branch, the left one closes an open branch and goes from any other row to its parent; a click on
 // the mark opens or closes the branch.
 Tree::Tree(std::shared_ptr<TreeModel> model) : List(std::move(model)) {
-    classes({"list", "tree"});
+    set_classes({"list", "tree"});
 
     heard_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
         const Code code = what.key.code();
@@ -924,12 +924,12 @@ bool Tree::followed(std::size_t row, int depth) const {
 Scroll::Scroll(Scrollable& one) : view_(one.weak_from_this()) {
     if (view_.expired()) throw std::invalid_argument{"tal::Scroll: the view is not held"};
 
-    classes({"scroll"});
-    state(State::focus, one.focused());
+    set_classes({"scroll"});
+    set_state(State::focus, one.focused());
 
     hooks_.add(one.on<Scrolled>([this](Scrolled&) { moved(); }));
-    hooks_.add(one.on<Focused>([this](Focused&) { state(State::focus, true); }));
-    hooks_.add(one.on<Blurred>([this](Blurred&) { state(State::focus, false); }));
+    hooks_.add(one.on<Focused>([this](Focused&) { set_state(State::focus, true); }));
+    hooks_.add(one.on<Blurred>([this](Blurred&) { set_state(State::focus, false); }));
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         Scrollable* shown = view();

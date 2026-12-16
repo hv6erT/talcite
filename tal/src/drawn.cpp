@@ -152,7 +152,7 @@ std::uint64_t fingerprint(const media::Pixels& frame) {
 }
 
 // A drawing of `painter` blending in `blending`, drawn on demand until a rate is given.
-Drawing::Drawing(Painter painter, drawing::Blending blending) : painter_(std::move(painter)), blending_(blending) { classes({"drawing"}); }
+Drawing::Drawing(Painter painter, drawing::Blending blending) : painter_(std::move(painter)), blending_(blending) { set_classes({"drawing"}); }
 
 // Its work on the pool ends with it.
 Drawing::~Drawing() = default;

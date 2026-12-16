@@ -255,7 +255,7 @@ void written(Canvas& onto, int y, int wide, std::string_view whole, std::size_t 
 // A label showing `said`, in the class "label". A click on a mark with an address tells `Followed`,
 // and the document opens it when nobody takes it.
 Label::Label(std::string said) : text(*this, Effect::layout, std::move(said)) {
-    classes({"label"});
+    set_classes({"label"});
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (what.press != Press::click || what.button != MouseButton::left || what.mods.ctrl) return;
@@ -267,7 +267,7 @@ Label::Label(std::string said) : text(*this, Effect::layout, std::move(said)) {
         Followed one{std::move(address)};
 
         what.take();
-        notified(one);
+        notify(one);
         controlling::unheeded(*this, one);
     }));
 }
@@ -373,7 +373,7 @@ void Label::paint(Canvas& onto) const {
 
 // A status line showing `said`, in the class "status", cut at its end when it does not fit.
 Status::Status(std::string said) : Label(std::move(said)) {
-    classes({"status"});
+    set_classes({"status"});
 
     elide = Elide::end;
 }
@@ -382,7 +382,7 @@ Status::Status(std::string said) : Label(std::move(said)) {
 Size Status::measure(Limits room) const { return Size{room.most.wide, 1}; }
 
 // A rule along `axis` with `named` in its middle as its title, in the class "rule".
-Rule::Rule(Axis axis, std::string named) : title(*this, Effect::layout, std::move(named)), axis_(axis) { classes({"rule"}); }
+Rule::Rule(Axis axis, std::string named) : title(*this, Effect::layout, std::move(named)), axis_(axis) { set_classes({"rule"}); }
 
 // One row (or column) as long as the room's least, and long enough for the title with a line on
 // either side.
@@ -424,8 +424,8 @@ void Rule::paint(Canvas& onto) const {
 // space bar and a click run the action; they are default actions, so the program may take the
 // event before them. The primary button carries the class "primary" as well.
 Button::Button(std::shared_ptr<Action> one) : action_(std::move(one)) {
-    classes({"button"});
-    focusable(true);
+    set_classes({"button"});
+    set_focusable(true);
     enable(action_->enabled());
 
     hooks_.add(on<Changed>([this](Changed& what) {
@@ -480,8 +480,8 @@ void Button::paint(Canvas& onto) const {
 // action. Enter, the space bar and a click turn it over and then run the action. The state is
 // `ticked`, not `on`, which would hide `Node::on`.
 Tick::Tick(std::shared_ptr<Action> one, bool on) : ticked(*this, Effect::paint, on), action_(std::move(one)) {
-    classes({"tick"});
-    focusable(true);
+    set_classes({"tick"});
+    set_focusable(true);
     enable(action_->enabled());
 
     hooks_.add(action_->on<Altered>([this](Altered& what) {
@@ -532,8 +532,8 @@ void Tick::toggled() {
 // chooses the option under it. A group without options takes no focus.
 Choice::Choice(std::vector<std::string> options, std::size_t which)
     : chosen(*this, Effect::paint, options.empty() ? 0 : std::min(which, options.size() - 1)), options_(std::move(options)) {
-    classes({"choice"});
-    focusable(!options_.empty());
+    set_classes({"choice"});
+    set_focusable(!options_.empty());
 
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
         if (options_.empty() || what.key.mods() != Mods{}) return;
@@ -617,8 +617,8 @@ protected:
 // Disabled, it closes its list.
 Select::Select(std::vector<std::string> options, std::size_t which)
     : chosen(*this, Effect::paint, options.empty() ? 0 : std::min(which, options.size() - 1)), options_(std::move(options)) {
-    classes({"select"});
-    focusable(true);
+    set_classes({"select"});
+    set_focusable(true);
 
     hooks_.add(on<Disabled>([this](Disabled&) { close(); }));
 
@@ -709,7 +709,7 @@ void Select::paint(Canvas& onto) const {
 
 // A progress bar in the class "gauge", empty and showing its percentage.
 Gauge::Gauge() {
-    classes({"gauge"});
+    set_classes({"gauge"});
 
     hooks_.add(on<Changed>([this](Changed& what) {
         if (what.of(busy)) beating();

@@ -83,7 +83,7 @@ std::uint32_t marked() {
 }
 
 // An empty image in the class "image", playing once it has frames.
-Image::Image() { classes({"image"}); }
+Image::Image() { set_classes({"image"}); }
 
 // Its work on the pool ends with it: the scope cancels what is still under way.
 Image::~Image() = default;

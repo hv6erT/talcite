@@ -413,7 +413,7 @@ TRIAL("Button: it follows its action's text and availability") {
 
     SAME(stage.scene.row(0), std::string{"[ Open ]x     "});
 
-    open->text("Opening");
+    open->set_text("Opening");
     stage.scene.wait(0ms);
 
     SAME(stage.scene.row(0), std::string{"[ Opening ]x  "});
@@ -434,7 +434,7 @@ TRIAL("Button: it follows its action's text and availability") {
         const std::shared_ptr<tal::Node> gone = row.children().remove(button);
     }
 
-    open->text("Shut");
+    open->set_text("Shut");
 
     SAME(open->text(), std::string{"Shut"});
 }

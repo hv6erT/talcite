@@ -131,8 +131,8 @@ Terminal::Terminal(Command program, std::size_t kept, Port<Processes> processes,
       clipboard_(std::move(clipboard)) {
     command_.mode = Mode::terminal;
 
-    classes({"terminal"});
-    focusable(true);
+    set_classes({"terminal"});
+    set_focusable(true);
 
     hooks_.add(on<Changed>([this](Changed& what) {
         if (!what.of(prompt)) return;
@@ -320,25 +320,25 @@ void Terminal::heard(const Bytes& got) {
     if (fed.switched) {
         Switched told{emulator_.modes().alternate};
 
-        notified(told);
+        notify(told);
     }
 
     if (fed.moved) {
         Moved told{emulator_.folder()};
 
-        notified(told);
+        notify(told);
     }
 
     if (fed.titled) {
         Titled told{emulator_.title()};
 
-        notified(told);
+        notify(told);
     }
 
     if (fed.bells > 0) {
         Rang told;
 
-        notified(told);
+        notify(told);
     }
 
     for (const Staged& one : fed.stages) {
@@ -346,7 +346,7 @@ void Terminal::heard(const Bytes& got) {
 
         Marked told{one};
 
-        notified(told);
+        notify(told);
     }
 }
 
@@ -379,7 +379,7 @@ void Terminal::ended(Exit exit) {
 
     Finished told{exit};
 
-    notified(told);
+    notify(told);
 }
 
 // Text for the program, as if typed: a command, a key the shell knows. Before the program runs it
@@ -588,7 +588,7 @@ void Terminal::moused(MouseEvent& what) {
 
         Followed one{std::string{address}};
 
-        notified(one);
+        notify(one);
 
         controlling::unheeded(*this, one);
 
@@ -858,7 +858,7 @@ std::optional<Caret> Terminal::caret() const {
 void Terminal::scrolled() {
     Scrolled one;
 
-    notified(one);
+    notify(one);
 }
 
 }

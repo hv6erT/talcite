@@ -44,7 +44,7 @@ public:
         followed_ = pager_->on<Followed>([this](Followed& what) {
             Followed again{what.address};
 
-            notified(again);
+            notify(again);
         });
     }
 

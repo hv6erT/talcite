@@ -85,8 +85,8 @@ Webview::Webview(std::shared_ptr<docs::Browser> browser, std::string address, do
     : browser_(std::move(browser)), address_(std::move(address)), how_(how) {
     if (browser_ == nullptr) throw std::invalid_argument{"tal::Webview: no browser"};
 
-    classes({"webview"});
-    focusable(true);
+    set_classes({"webview"});
+    set_focusable(true);
 
     hooks_.add(on<Changed>([this](Changed& what) {
         if (!what.of(zoom)) return;
@@ -193,7 +193,7 @@ Size Webview::measure(Limits room) const { return room.least; }
 void Webview::arrange(Area inside) {
     inside_ = inside;
 
-    if (shown_) shown_->placed(inside);
+    if (shown_) shown_->place(inside);
 
     const Mode wanted = pictures(display()) ? Mode::pictures : Mode::text;
 
@@ -409,7 +409,7 @@ Task<void> Webview::read_text(std::string why) {
 
         Visited told{address_, title_};
 
-        notified(told);
+        notify(told);
     }
 
     shown(transcript(plain, std::move(why)));
@@ -449,13 +449,13 @@ Task<void> Webview::watched(std::shared_ptr<docs::Browsed> view) {
 
             Visited told{address_, title_};
 
-            notified(told);
+            notify(told);
         }
 
         for (docs::Refusal& one : change.refusals) {
             Refused told{std::move(one)};
 
-            notified(told);
+            notify(told);
         }
 
         skipped_ = change.skipped;

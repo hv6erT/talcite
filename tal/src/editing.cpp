@@ -213,7 +213,7 @@ void Text::edited(Edited what) {
     const std::vector<std::shared_ptr<detail::Slot>> called = edits_;
 
     for (const std::shared_ptr<detail::Slot>& slot : called)
-        if (slot->live) slot->called(what);
+        if (slot->live) slot->call(what);
 }
 
 // Throws std::out_of_range for a place outside the text or inside a character.

@@ -6,7 +6,7 @@
 namespace tal {
 
 // The handler goes with its hook.
-Hook::~Hook() { released(); }
+Hook::~Hook() { release(); }
 
 // Takes over the handler of `other`, which is left empty.
 Hook::Hook(Hook&& other) noexcept : slot_(std::move(other.slot_)) { other.slot_.reset(); }
@@ -15,7 +15,7 @@ Hook::Hook(Hook&& other) noexcept : slot_(std::move(other.slot_)) { other.slot_.
 Hook& Hook::operator=(Hook&& other) noexcept {
     if (this == &other) return *this;
 
-    released();
+    release();
 
     slot_ = std::move(other.slot_);
     other.slot_.reset();
@@ -25,7 +25,7 @@ Hook& Hook::operator=(Hook&& other) noexcept {
 
 // Stops the handler from being called, also in the middle of a delivery; its node drops it later.
 // A handler whose node is gone is gone already.
-void Hook::released() {
+void Hook::release() {
     if (const std::shared_ptr<detail::Slot> slot = slot_.lock()) slot->live = false;
 
     slot_.reset();
@@ -36,7 +36,7 @@ void Hooks::add(Hook one) { held_.push_back(std::move(one)); }
 
 // Keeps the handler `slot` for events of the kind `type`, the handlers whose hooks went dropped
 // first; the hook returned removes it.
-Hook Bell::hooked(std::type_index type, std::shared_ptr<detail::Slot> slot) {
+Hook Bell::hook(std::type_index type, std::shared_ptr<detail::Slot> slot) {
     std::erase_if(slots_, [](const auto& one) { return !one.second->live; });
 
     std::weak_ptr<detail::Slot> held = slot;
@@ -59,7 +59,7 @@ void Bell::ring(Event& one) const {
     for (const std::shared_ptr<detail::Slot>& slot : called) {
         if (!slot->live) continue;
 
-        slot->called(one);
+        slot->call(one);
 
         if (one.taken()) return;
     }
@@ -68,7 +68,7 @@ void Bell::ring(Event& one) const {
 // Hears that the carrying of this load ended, `taken` when a node took it (`Dropped`), else when it
 // was dropped where nothing takes it or given up (Esc, a press). Nothing by default: for a load
 // whose maker wants to know.
-void Carried::landed(bool taken) { (void)taken; }
+void Carried::land(bool taken) { (void)taken; }
 
 // What the document writes by the pointer while the load is carried; nothing by default.
 std::string Carried::said() const { return {}; }

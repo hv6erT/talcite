@@ -165,8 +165,8 @@ private:
 // `letter`.
 Menu::Item::Item(std::shared_ptr<Action> one, std::string text, std::optional<char32_t> letter, std::shared_ptr<Menu> sub)
     : action(std::move(one)), said(std::move(text)), marked(letter), below(std::move(sub)) {
-    classes({"menu"});
-    focusable(true);
+    set_classes({"menu"});
+    set_focusable(true);
 
     if (action != nullptr) {
         enable(action->enabled());
@@ -253,8 +253,8 @@ void Menu::Separator::paint(Canvas& onto) const {
 
 // The button of `one`.
 Menu::Tile::Tile(std::shared_ptr<Action> one) : action(std::move(one)) {
-    classes({"menu", "strip"});
-    focusable(true);
+    set_classes({"menu", "strip"});
+    set_focusable(true);
     enable(action->enabled());
 
     hooks_.add(action->on<Altered>([this](Altered& what) {
@@ -397,7 +397,7 @@ void Menu::Strip::arrange(Area inside) {
 
         if (extra > 0) --extra;
 
-        one.placed(Area{{x, inside.at.y + 1}, {wide, inside.size.high > 1 ? 1 : 0}});
+        one.place(Area{{x, inside.at.y + 1}, {wide, inside.size.high > 1 ? 1 : 0}});
         x += wide + 1;
     }
 }
@@ -418,8 +418,8 @@ void Menu::Strip::paint(Canvas& onto) const {
 // Enter, the space bar or a position's letter pick it, and the right arrow opens a submenu; these
 // are default actions, so the program may take the key before them.
 Menu::Menu() {
-    classes({"menu", "box"});
-    hoverable(false);
+    set_classes({"menu", "box"});
+    set_hoverable(false);
 
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
         const Key key = what.key;
@@ -533,7 +533,7 @@ void Menu::arrange(Area inside) {
         const int high = std::max(one.measured(Limits{{0, 0}, inside.size}).high, 1);
         const bool room = y + high <= inside.at.y + inside.size.high;
 
-        one.placed(Area{{inside.at.x, y}, {inside.size.wide, room ? high : 0}});
+        one.place(Area{{inside.at.x, y}, {inside.size.wide, room ? high : 0}});
 
         if (room) y += high;
     }
@@ -627,7 +627,7 @@ public:
     Title(std::string text, std::optional<char32_t> letter);
 
     // Lights the title, or puts it out.
-    void lit(bool on) { state(State::focus, on); }
+    void lit(bool on) { set_state(State::focus, on); }
 
     std::string said;
     std::optional<char32_t> marked;
@@ -659,7 +659,7 @@ private:
 
 // A title shown as `text` with `letter`.
 MenuBar::Title::Title(std::string text, std::optional<char32_t> letter) : said(std::move(text)), marked(letter) {
-    classes({"menubar"});
+    set_classes({"menubar"});
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (what.press != Press::down || what.button != MouseButton::left) return;
@@ -730,8 +730,8 @@ MenuBar::Drop::Drop(MenuBar& owner) : Window({}, Modal::yes), bar(owner) {
 // An empty bar, in the class "menubar". The bar is only the ground under its titles and takes no
 // hover, so the sheet's hover look stays on them.
 MenuBar::MenuBar() {
-    classes({"menubar"});
-    hoverable(false);
+    set_classes({"menubar"});
+    set_hoverable(false);
 }
 
 // Closes the menus still open, so that none outlives the bar that runs them.
@@ -810,7 +810,7 @@ void MenuBar::arrange(Area inside) {
         bool first = true;
 
         for (Node& one : children()) {
-            one.placed(Area{{x, inside.at.y}, {first ? wide : 0, first ? std::min(inside.size.high, 1) : 0}});
+            one.place(Area{{x, inside.at.y}, {first ? wide : 0, first ? std::min(inside.size.high, 1) : 0}});
             first = false;
         }
 
@@ -820,7 +820,7 @@ void MenuBar::arrange(Area inside) {
     for (Node& one : children()) {
         const int wide = std::min(one.measured(Limits{{0, 0}, inside.size}).wide, end - x);
 
-        one.placed(Area{{x, inside.at.y}, {wide, std::min(inside.size.high, 1)}});
+        one.place(Area{{x, inside.at.y}, {wide, std::min(inside.size.high, 1)}});
         x += wide;
     }
 }
@@ -939,7 +939,7 @@ private:
 
 // A key for `one`.
 KeyBar::Item::Item(std::shared_ptr<Action> one) : action_(std::move(one)) {
-    classes({"keybar"});
+    set_classes({"keybar"});
     enable(action_->enabled());
 
     hooks_.add(action_->on<Altered>([this](Altered& what) {
@@ -1012,7 +1012,7 @@ void KeyBar::Item::paint(Canvas& onto) const {
 }
 
 // An empty key bar, in the class "keybar".
-KeyBar::KeyBar() { classes({"keybar"}); }
+KeyBar::KeyBar() { set_classes({"keybar"}); }
 
 // Adds a key for `one` at the end.
 void KeyBar::add(std::shared_ptr<Action> one) {
@@ -1041,7 +1041,7 @@ void KeyBar::arrange(Area inside) {
     for (Node& one : children()) {
         const int wide = each + (left > 0 ? 1 : 0);
 
-        one.placed(Area{{x, inside.at.y}, {wide, std::min(inside.size.high, 1)}});
+        one.place(Area{{x, inside.at.y}, {wide, std::min(inside.size.high, 1)}});
         x += wide;
 
         if (left > 0) --left;
@@ -1056,7 +1056,7 @@ public:
     Name(std::string text, std::optional<char32_t> letter);
 
     // Marks the name as the shown page's, or not.
-    void lit(bool on) { state(State::current, on); }
+    void lit(bool on) { set_state(State::current, on); }
 
     // Gives the name the text `text`.
     void retitle(std::string text) {
@@ -1081,7 +1081,7 @@ private:
 
 // A name shown as `text` with `letter`.
 Tabs::Name::Name(std::string text, std::optional<char32_t> letter) : said(std::move(text)), marked(letter) {
-    classes({"tab"});
+    set_classes({"tab"});
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         auto* tabs = dynamic_cast<Tabs*>(parent());
@@ -1129,7 +1129,7 @@ void Tabs::Name::paint(Canvas& onto) const { (void)spelled(onto, {1, 0}, said, m
 // the first row, the pages under it, without a line). A middle click on a name tells `Closing`,
 // and closes the page unless a hook takes it.
 Tabs::Tabs() {
-    classes({"tabs"});
+    set_classes({"tabs"});
 
     hooks_.add(on<Changed>([this](Changed& what) {
         if (what.of(current)) switched();
@@ -1350,22 +1350,22 @@ void Tabs::arrange(Area inside) {
         Name& name = *names_[index];
 
         if (!crowd) {
-            name.placed(Area{{x, row}, {name.wanted(), 1}});
+            name.place(Area{{x, row}, {name.wanted(), 1}});
             x += name.wanted() + (frame ? 1 : 0);
         } else if (index == at) {
             const int fits = std::min(name.wanted(), std::max(room - 2, 0));
             const int from = frame ? start + lead() + 1 : inside.at.x + (wide - fits) / 2;
 
-            name.placed(Area{{from, row}, {fits, 1}});
+            name.place(Area{{from, row}, {fits, 1}});
         } else {
-            name.placed(none);
+            name.place(none);
         }
     }
 
     const int below = edge ? 0 : frame ? 1 : 2;
     const Area page{{inside.at.x, inside.at.y + below}, {inside.size.wide, std::max(inside.size.high - below, 0)}};
 
-    for (std::size_t index = 0; index < pages_.size(); ++index) pages_[index]->placed(index == at ? page : Area{page.at, {0, 0}});
+    for (std::size_t index = 0; index < pages_.size(); ++index) pages_[index]->place(index == at ? page : Area{page.at, {0, 0}});
 }
 
 // Unframed, the thin line under the names, thick under the shown one, and the arrows `tab.left`
@@ -1492,6 +1492,6 @@ void Tabs::turned(int by) {
 
 // Tells `one` as the tabs do, for a name of theirs (a nested class, which MSVC does not let reach
 // what the tabs inherit as protected).
-void Tabs::told(Event& one) { notified(one); }
+void Tabs::told(Event& one) { notify(one); }
 
 }

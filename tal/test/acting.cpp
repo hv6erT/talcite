@@ -45,19 +45,19 @@ TRIAL("Action: a change of what it shows is told to its views, once each") {
                         (what.action.key() ? "k" : ""));
     }));
 
-    one.text("Copy");
-    one.letter(std::nullopt);
-    one.key(std::nullopt);
+    one.set_text("Copy");
+    one.set_letter(std::nullopt);
+    one.set_key(std::nullopt);
     one.enable(true);
 
     OUGHT(heard.empty());
 
-    one.text("Move");
-    one.letter(U'M');
-    one.key(Key{Code::f6});
+    one.set_text("Move");
+    one.set_letter(U'M');
+    one.set_key(Key{Code::f6});
     one.enable(false);
     one.enable(false);
-    one.key(Key{Code::f6});
+    one.set_key(Key{Code::f6});
 
     OUGHT(heard == (std::vector<std::string>{"Move+", "Move+M", "Move+Mk", "Move-Mk"}));
 }

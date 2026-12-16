@@ -178,7 +178,7 @@ public:
 // A node that takes the focus and does nothing else.
 struct Other : tal::Node {
     // Focusable, nothing more.
-    Other() { focusable(true); }
+    Other() { set_focusable(true); }
 };
 
 // A node around the terminal whose default actions catch what the terminal left: keys, pastes and
