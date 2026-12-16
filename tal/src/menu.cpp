@@ -188,7 +188,7 @@ Menu::Item::Item(std::shared_ptr<Action> one, std::string text, std::optional<ch
 
         what.take();
 
-        if (auto* menu = dynamic_cast<Menu*>(parent())) menu->picked(*this);
+        if (auto* menu = dynamic_cast<Menu*>(parent())) menu->pick(*this);
     }));
 }
 
@@ -279,7 +279,7 @@ Menu::Tile::Tile(std::shared_ptr<Action> one) : action(std::move(one)) {
         if (!pressing(key)) return;
 
         what.take();
-        menu->ran(action);
+        menu->run_action(action);
     }));
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
@@ -294,7 +294,7 @@ Menu::Tile::Tile(std::shared_ptr<Action> one) : action(std::move(one)) {
         what.take();
 
         if (auto* strip = dynamic_cast<Strip*>(parent()))
-            if (auto* menu = dynamic_cast<Menu*>(strip->parent())) menu->ran(action);
+            if (auto* menu = dynamic_cast<Menu*>(strip->parent())) menu->run_action(action);
     }));
 }
 
@@ -430,14 +430,14 @@ Menu::Menu() {
 
             if (code == Code::up || code == Code::down || code == Code::home || code == Code::end) {
                 what.take();
-                stepped(what.target(), code == Code::down || code == Code::end ? 1 : -1, code == Code::home || code == Code::end);
+                step_focus(what.target(), code == Code::down || code == Code::end ? 1 : -1, code == Code::home || code == Code::end);
 
                 return;
             }
 
             if (code == Code::right && item != nullptr && item->below != nullptr) {
                 what.take();
-                picked(*item);
+                pick(*item);
 
                 return;
             }
@@ -445,7 +445,7 @@ Menu::Menu() {
 
         if (item != nullptr && pressing(key)) {
             what.take();
-            picked(*item);
+            pick(*item);
 
             return;
         }
@@ -456,7 +456,7 @@ Menu::Menu() {
             if (auto* found = dynamic_cast<Item*>(&one); found != nullptr && found->focusable() && lettering::same(key.letter(), found->letter())) {
                 what.take();
                 found->focus();
-                picked(*found);
+                pick(*found);
 
                 return;
             }
@@ -467,7 +467,7 @@ Menu::Menu() {
 void Menu::add(std::shared_ptr<Action> one) {
     if (one == nullptr) throw std::invalid_argument{"tal::Menu::add: no action"};
 
-    (void)kept(std::make_shared<Item>(std::move(one), std::string{}, std::nullopt, nullptr));
+    (void)add_above_strip(std::make_shared<Item>(std::move(one), std::string{}, std::nullopt, nullptr));
 }
 
 // Adds a position shown as `text` with `letter` that opens a submenu beside it, and gives the
@@ -477,13 +477,13 @@ Menu& Menu::sub(std::string text, std::optional<char32_t> letter) {
 
     made->bar_ = bar_;
 
-    (void)kept(std::make_shared<Item>(nullptr, std::move(text), letter, made));
+    (void)add_above_strip(std::make_shared<Item>(nullptr, std::move(text), letter, made));
 
     return *made;
 }
 
 // Adds a line between the positions above and below.
-void Menu::separator() { (void)kept(std::make_shared<Separator>()); }
+void Menu::add_separator() { (void)add_above_strip(std::make_shared<Separator>()); }
 
 // Puts the buttons of `actions` at the foot of the menu, in a strip of their own under a line, each
 // its action's icon alone (the strip there was goes; none for no actions). ↓ from the last position
@@ -502,7 +502,7 @@ void Menu::strip(std::vector<std::shared_ptr<Action>> actions) {
 }
 
 // Adds `one` at the end, but above the strip, and gives it.
-Node& Menu::kept(std::shared_ptr<Node> one) {
+Node& Menu::add_above_strip(std::shared_ptr<Node> one) {
     if (strip_ == nullptr) return children().add(std::move(one));
 
     return children().insert(children().size() - 1, std::move(one));
@@ -554,19 +554,19 @@ void Menu::outline(Canvas& box) const {
 
 // Picks `one`: a submenu opens beside it; an action closes every open menu of the bar first and
 // then runs, so that a window it opens stands over the screen, not under a menu.
-void Menu::picked(Item& one) {
+void Menu::pick(Item& one) {
     if (one.below != nullptr) {
-        if (bar_ != nullptr) bar_->dropped(*one.below, one);
+        if (bar_ != nullptr) bar_->open_submenu(*one.below, one);
 
         return;
     }
 
-    ran(one.action);
+    run_action(one.action);
 }
 
 // Runs `one` once every open menu of the bar is closed, so that a window it opens stands over the
 // screen, not under a menu.
-void Menu::ran(const std::shared_ptr<Action>& one) {
+void Menu::run_action(const std::shared_ptr<Action>& one) {
     const std::shared_ptr<Action> held = one;
 
     if (bar_ != nullptr) bar_->close();
@@ -577,7 +577,7 @@ void Menu::ran(const std::shared_ptr<Action>& one) {
 // Gives the focus to the enabled row `by` (1 or -1) away from the one `from` stands in (a position,
 // or the strip, which counts as one row below the positions), round the ends, or with `ends` to the
 // last position (1) or the first (-1).
-void Menu::stepped(Node& from, int by, bool ends) {
+void Menu::step_focus(Node& from, int by, bool ends) {
     std::vector<Node*> rows;
 
     for (Node& one : children())
@@ -701,13 +701,13 @@ void MenuBar::Title::paint(Canvas& onto) const {
 MenuBar::Drop::Drop(MenuBar& owner) : Window({}, Modal::yes), bar(owner) {
     add_class("popup");
 
-    heard_.add(on<Closed>([this](Closed&) { bar.left(*this); }));
+    heard_.add(on<Closed>([this](Closed&) { bar.remove_drop(*this); }));
 
     heard_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (&what.target() != this || what.press != Press::down) return;
 
         what.take();
-        bar.outside(what.screen, *this);
+        bar.take_outside_press(what.screen, *this);
     }));
 
     heard_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
@@ -723,7 +723,7 @@ MenuBar::Drop::Drop(MenuBar& owner) : Window({}, Modal::yes), bar(owner) {
             return;
         }
 
-        bar.stepped(code == Code::right ? 1 : -1);
+        bar.open_neighbour(code == Code::right ? 1 : -1);
     }));
 }
 
@@ -837,7 +837,7 @@ std::vector<MenuBar::Title*> MenuBar::titles() const {
 
 // Opens the submenu `one` beside the position `beside` of the menu open on top, in the same layers.
 // A submenu picked while no menu of the bar is open (its menu put elsewhere by hand) opens nothing.
-void MenuBar::dropped(Menu& one, const Node& beside) {
+void MenuBar::open_submenu(Menu& one, const Node& beside) {
     const std::shared_ptr<Drop> top = drops_.empty() ? nullptr : drops_.back().lock();
     auto* layers = top != nullptr ? dynamic_cast<Layers*>(top->parent()) : nullptr;
 
@@ -855,7 +855,7 @@ void MenuBar::dropped(Menu& one, const Node& beside) {
 }
 
 // Closes the open drops from the top down to the one at `from`; each, closed, takes itself off
-// (`left`).
+// (`remove_drop`).
 void MenuBar::shut(std::size_t from) {
     while (drops_.size() > from) {
         const std::shared_ptr<Drop> top = drops_.back().lock();
@@ -872,7 +872,7 @@ void MenuBar::shut(std::size_t from) {
 
 // The drop `one` has closed, always the one on top, since only it hears keys and the mouse: it
 // leaves the stack, and when none is left the title goes out.
-void MenuBar::left(Drop& one) {
+void MenuBar::remove_drop(Drop& one) {
     std::erase_if(drops_, [&one](const std::weak_ptr<Drop>& held) { return held.lock().get() == &one; });
 
     if (!drops_.empty()) return;
@@ -883,7 +883,7 @@ void MenuBar::left(Drop& one) {
 // A press at `screen` outside the menu of the drop `one`: in a menu below it the submenus above
 // that one close; on a title its menu opens, or on the open one's all close; anywhere else every
 // menu closes.
-void MenuBar::outside(Spot screen, Drop& one) {
+void MenuBar::take_outside_press(Spot screen, Drop& one) {
     const auto mine = std::find_if(drops_.begin(), drops_.end(), [&one](const std::weak_ptr<Drop>& held) { return held.lock().get() == &one; });
 
     for (auto index = static_cast<std::size_t>(mine - drops_.begin()); index-- > 0;)
@@ -911,7 +911,7 @@ void MenuBar::outside(Spot screen, Drop& one) {
 }
 
 // Opens the menu `by` (1 or -1) titles away from the open one, round the ends.
-void MenuBar::stepped(int by) {
+void MenuBar::open_neighbour(int by) {
     const std::size_t many = titles().size();
 
     if (many == 0) return;
@@ -1105,7 +1105,7 @@ Tabs::Name::Name(std::string text, std::optional<char32_t> letter) : said(std::m
 
         Closing asked{which};
 
-        tabs->told(asked);
+        tabs->tell(asked);
 
         if (!asked.taken() && which < tabs->pages_.size()) tabs->remove(which);
     }));
@@ -1132,7 +1132,7 @@ Tabs::Tabs() {
     set_classes({"tabs"});
 
     hooks_.add(on<Changed>([this](Changed& what) {
-        if (what.of(current)) switched();
+        if (what.of(current)) follow_switch();
     }));
 
     hooks_.add(on<Arranged>([this](Arranged&) {
@@ -1151,7 +1151,7 @@ Tabs::Tabs() {
 
         if (mods == Mods{true, false, false} && (key.code() == Code::pageup || key.code() == Code::pagedown)) {
             what.take();
-            turned(key.code() == Code::pagedown ? 1 : -1);
+            turn(key.code() == Code::pagedown ? 1 : -1);
 
             return;
         }
@@ -1177,7 +1177,7 @@ Tabs::Tabs() {
             if (!ends || what.at.y != row || (what.at.x != ends->first && what.at.x != ends->second)) return;
 
             what.take();
-            turned(what.at.x == ends->first ? -1 : 1);
+            turn(what.at.x == ends->first ? -1 : 1);
 
             return;
         }
@@ -1189,7 +1189,7 @@ Tabs::Tabs() {
         if (what.at.y != in.top || !crowded(wide) || (x != 0 && x != wide - 1)) return;
 
         what.take();
-        turned(x == 0 ? -1 : 1);
+        turn(x == 0 ? -1 : 1);
     }));
 }
 
@@ -1212,7 +1212,7 @@ Column& Tabs::insert(std::size_t at, std::string title, std::optional<char32_t> 
     if (after) {
         current = shown() + 1;
     } else {
-        lighted();
+        show_current();
     }
 
     return page;
@@ -1243,7 +1243,7 @@ void Tabs::remove(std::size_t which) {
     if (*current != now) {
         current = now;
     } else {
-        switched();
+        follow_switch();
     }
 
     if (held && !pages_.empty()) moving_ = true;
@@ -1272,14 +1272,14 @@ void Tabs::move(std::size_t from, std::size_t to) {
     if (*current != now) {
         current = now;
     } else {
-        lighted();
+        show_current();
     }
 
     relayout();
 }
 
 // Gives the page `which` the name `said`. A page that does not stand throws std::out_of_range.
-void Tabs::title(std::size_t which, std::string said) {
+void Tabs::set_title(std::size_t which, std::string said) {
     if (which >= pages_.size()) throw std::out_of_range{"tal::Tabs::title: no such page"};
 
     names_[which]->retitle(std::move(said));
@@ -1462,15 +1462,15 @@ bool Tabs::edged() const { return *framed && style().border != Border::none; }
 int Tabs::lead() const { return *framed && !heading->empty() ? text::width(*heading, rendering()) + 1 : 0; }
 
 // The names show which page is current.
-void Tabs::lighted() {
+void Tabs::show_current() {
     for (std::size_t at = 0; at < names_.size(); ++at) names_[at]->lit(at == shown());
 }
 
 // The page changed: the names show which one is current, and a focus on a page now hidden moves to
 // the first node of the shown page that takes it, once it is laid out. A shown page with nothing to
 // take the focus leaves it where it was.
-void Tabs::switched() {
-    lighted();
+void Tabs::follow_switch() {
+    show_current();
 
     const Document* in = document();
     const Node* focus = in != nullptr ? in->focused() : nullptr;
@@ -1482,7 +1482,7 @@ void Tabs::switched() {
 }
 
 // Shows the page `by` (1 or -1) away from the shown one, round the ends.
-void Tabs::turned(int by) {
+void Tabs::turn(int by) {
     const std::size_t many = pages_.size();
 
     if (many == 0) return;
@@ -1492,6 +1492,6 @@ void Tabs::turned(int by) {
 
 // Tells `one` as the tabs do, for a name of theirs (a nested class, which MSVC does not let reach
 // what the tabs inherit as protected).
-void Tabs::told(Event& one) { notify(one); }
+void Tabs::tell(Event& one) { notify(one); }
 
 }

@@ -734,7 +734,7 @@ TRIAL("Diff: the view follows the current hunk and never shows past the end") {
     SAME(*shown.diff->current, std::size_t{7});
     OUGHT(shown.row(4).starts_with("[ ] l7"));
 
-    shown.diff->top(100);
+    shown.diff->set_top(100);
     shown.scene.wait(0ms);
     SAME(shown.diff->top(), std::size_t{25});
     OUGHT(shown.row(4).starts_with("[ ] l29"));
@@ -774,7 +774,7 @@ TRIAL("Diff: the view follows the current hunk and never shows past the end") {
     high.scene.wait(0ms);
     OUGHT(high.row(0).starts_with("    x3"));
 
-    high.diff->top(3);
+    high.diff->set_top(3);
     high.scene.wait(0ms);
     OUGHT(high.row(0).starts_with("[ ] x0"));
 
@@ -783,7 +783,7 @@ TRIAL("Diff: the view follows the current hunk and never shows past the end") {
     high.scene.wait(0ms);
     OUGHT(high.row(0).starts_with("[ ] x0"));
 
-    shown.diff->top(20);
+    shown.diff->set_top(20);
     shown.diff->open(5, true);
     shown.scene.wait(0ms);
     SAME(shown.diff->top(), std::size_t{5});
@@ -804,7 +804,7 @@ TRIAL("Diff: the view takes an open hunk whole when it fits, and the wheel goes 
     Shown shown{all, {70, 5}};
 
     shown.diff->open(10, true);
-    shown.diff->top(0);
+    shown.diff->set_top(0);
     shown.diff->current = 10;
     shown.scene.wait(0ms);
     OUGHT(shown.row(2).starts_with("[ ] t0"));
@@ -817,7 +817,7 @@ TRIAL("Diff: the view takes an open hunk whole when it fits, and the wheel goes 
     Shown high{tall, {70, 5}};
 
     high.diff->open(0, true);
-    high.diff->top(1);
+    high.diff->set_top(1);
     high.scene.wait(0ms);
     high.scene.wheel({10, 2}, 1);
     high.scene.wait(0ms);
@@ -902,7 +902,7 @@ TRIAL("Diff: changes at the view's first hunk and at the current one move them; 
 
     Shown shown{all, {70, 5}};
 
-    shown.diff->top(10);
+    shown.diff->set_top(10);
     shown.diff->current = 12;
     shown.diff->mark(12, true);
     shown.scene.wait(0ms);

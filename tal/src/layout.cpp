@@ -438,7 +438,7 @@ Split::Split(Axis along, int gap) : axis(*this, Effect::layout, along), gap_(std
             if (what.press != Press::move) return;
 
             what.take();
-            moved(*dragging_, at - grip_ - border_spot(*dragging_));
+            move_border(*dragging_, at - grip_ - border_spot(*dragging_));
 
             return;
         }
@@ -460,7 +460,7 @@ Split::Split(Axis along, int gap) : axis(*this, Effect::layout, along), gap_(std
 // Sets the part of `child` to `much`: the children share the room in proportion to their parts. A
 // node that is not a child throws std::logic_error; a part that is not a positive number throws
 // std::invalid_argument.
-void Split::part(Node& child, double much) {
+void Split::set_part(Node& child, double much) {
     if (child.parent() != this) throw std::logic_error{"tal::Split::part: the node is not a child of the split"};
 
     if (!std::isfinite(much) || much <= 0) throw std::invalid_argument{"tal::Split::part: a part is a positive number"};
@@ -497,7 +497,7 @@ double Split::part(const Node& child) const {
 // then on every child's part is the length it has, so the room is shared as it now stands. A
 // border that does not stand (past the last child, or before the split is first arranged) and a
 // move that changes nothing do nothing; any other tells `Resized`.
-void Split::moved(std::size_t border, int by) {
+void Split::move_border(std::size_t border, int by) {
     if (crowded_ || border + 1 >= lengths_.size() || by == 0) return;
 
     const int fewest = std::max(*least, 0);

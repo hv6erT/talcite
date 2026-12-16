@@ -111,7 +111,7 @@ public:
 
     [[nodiscard]] std::size_t top() const override { return top_; }
 
-    void top(std::size_t hunk) override;
+    void set_top(std::size_t hunk) override;
 
 protected:
     [[nodiscard]] Size measure(Limits room) const override;

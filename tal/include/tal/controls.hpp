@@ -115,7 +115,7 @@ protected:
     void paint(Canvas& onto) const override;
 
 private:
-    void toggled();
+    void toggle();
 
     std::shared_ptr<Action> action_;
     Hooks hooks_;
@@ -183,7 +183,7 @@ protected:
     void paint(Canvas& onto) const override;
 
 private:
-    void beating();
+    void keep_beating();
 
     Timer beat_;
     int at_ = 0;
@@ -239,17 +239,17 @@ private:
 
     [[nodiscard]] std::size_t word(bool forth) const;
 
-    void typed(std::string_view what);
+    void type(std::string_view what);
 
-    void erased(std::size_t from, std::size_t upto);
+    void erase(std::size_t from, std::size_t upto);
 
-    void restored(const std::string& made, std::size_t now);
+    void restore_edit(const std::string& made, std::size_t now);
 
-    void moved(std::size_t to);
+    void move_cursor(std::size_t to);
 
-    void followed();
+    void follow_cursor();
 
-    void guessing();
+    void ask_guess();
 
     std::string ahead_;
     int shift_ = 0;
@@ -278,9 +278,9 @@ public:
 private:
     class Drop;
 
-    void walked(std::optional<std::size_t> to);
+    void walk_to(std::optional<std::size_t> to);
 
-    void kept();
+    void trim_history();
 
     std::vector<std::string> history_;
     std::optional<std::size_t> walked_;

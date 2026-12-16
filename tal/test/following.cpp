@@ -110,9 +110,9 @@ public:
 
 protected:
     // Empties the rows, then makes the row current as a list does.
-    void clicked(std::size_t row, int x) override {
+    void click_row(std::size_t row, int x) override {
         rows_->left = 0;
-        tal::List::clicked(row, x);
+        tal::List::click_row(row, x);
     }
 
 private:

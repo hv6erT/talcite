@@ -1052,7 +1052,7 @@ std::size_t Page::top() const {
 // Moves the view to `row` of the units of `extent`, as a scrollbar asks. In bytes a row holds many
 // of them, and a move a few bytes down that stays in the top row goes a row down instead, so that
 // a step of the scrollbar's wheel moves the view; a move up always leaves the row.
-void Page::top(std::size_t row) {
+void Page::set_top(std::size_t row) {
     Kept& kept = *kept_;
 
     if (!kept.spool) return;

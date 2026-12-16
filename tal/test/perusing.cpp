@@ -457,7 +457,7 @@ TRIAL("Leaves: the wheel and the keys move the view, and tell it") {
     SAME(shown.leaves.top(), std::size_t{3});
     SAME(scrolled, std::size_t{1});
 
-    shown.leaves.top(3);
+    shown.leaves.set_top(3);
 
     SAME(scrolled, std::size_t{1});
 
@@ -532,12 +532,12 @@ TRIAL("Leaves: the current page, and a page asked for before the layout") {
         Shown even{Display{.screen = {40, 13}, .blocks = Blocks::sextants}};
 
         even.settled();
-        even.leaves.top(21);
+        even.leaves.set_top(21);
         even.settled();
 
         SAME(even.leaves.page(), std::size_t{0});
 
-        even.leaves.top(22);
+        even.leaves.set_top(22);
         even.settled();
 
         SAME(even.leaves.page(), std::size_t{1});
@@ -565,7 +565,7 @@ TRIAL("Leaves: the place on the page kept across layouts, kept tiles shown at on
         shown.scene.press(tal::Key{U'+'});
         shown.scene.press(tal::Key{U'+'});
         shown.settled();
-        shown.leaves.top(161 + 40);
+        shown.leaves.set_top(161 + 40);
         shown.settled();
         shown.scene.press(tal::Key{U'v'});
         shown.settled();
@@ -667,7 +667,7 @@ TRIAL("Leaves: pages of two shapes moved along, and a document of no pages") {
         SAME(shown.leaves.left(), std::size_t{120});
         OUGHT(shown.picture({119, 0}) != nullptr);
 
-        shown.leaves.left(1000);
+        shown.leaves.set_left(1000);
 
         SAME(shown.leaves.left(), std::size_t{120});
 
@@ -725,7 +725,7 @@ TRIAL("Leaves: a lower limit, a turn that scrolls, two changes in one turn") {
     SAME(shown.leaves.held(), std::uint64_t{(512 + 512 + 176) * 1024 * 4});
 
     shown.leaves.most = std::uint64_t{64} << 20;
-    shown.leaves.top(81 + 8);
+    shown.leaves.set_top(81 + 8);
     shown.settled();
     shown.leaves.layout = Leaves::Layout::single;
     shown.leaves.zoom = 1;
@@ -813,7 +813,7 @@ TRIAL("Leaves: lights tint the parts of pages they mark") {
     Shown shown{kitty()};
 
     shown.settled();
-    shown.leaves.lights({tal::Light{0, Region{0.5, 0.25, 0.25, 0.125}}, tal::Light{0, Region{0, 0, 0.1, 0.05}, true}, tal::Light{1, Region{}}});
+    shown.leaves.set_lights({tal::Light{0, Region{0.5, 0.25, 0.25, 0.125}}, tal::Light{0, Region{0, 0, 0.1, 0.05}, true}, tal::Light{1, Region{}}});
     shown.settled();
 
     const tal::media::Pixels* lit = shown.picture({0, 0});
@@ -829,7 +829,7 @@ TRIAL("Leaves: lights tint the parts of pages they mark") {
 
     shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "leaves::light", "style": {"paper": "#80ff80"}},
         {"select": "leaves:current::light", "style": {"paper": "#ff8080"}}], "glyphs": {}})"));
-    shown.leaves.lights({tal::Light{0, Region{0.5, 0.25, 0.25, 0.125}}, tal::Light{0, Region{0, 0, 0.1, 0.05}, true}});
+    shown.leaves.set_lights({tal::Light{0, Region{0.5, 0.25, 0.25, 0.125}}, tal::Light{0, Region{0, 0, 0.1, 0.05}, true}});
     shown.settled();
 
     const tal::media::Pixels* sheeted = shown.picture({0, 0});
@@ -838,7 +838,7 @@ TRIAL("Leaves: lights tint the parts of pages they mark") {
     OUGHT(pixel(*sheeted, 700, 450) == (std::vector<int>{0, 175, 112 * 128 / 255, 255}));
     OUGHT(pixel(*sheeted, 100, 60) == (std::vector<int>{0, 25 * 128 / 255, 15 * 128 / 255, 255}));
 
-    shown.leaves.lights({});
+    shown.leaves.set_lights({});
     shown.settled();
 
     const tal::media::Pixels* plain = shown.picture({0, 0});

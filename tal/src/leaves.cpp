@@ -80,9 +80,9 @@ Leaves::Leaves(std::shared_ptr<docs::Document> document) : document_(std::move(d
             return;
         }
 
-        if (what.of(zoom) || what.of(layout)) anchored(laid_ == Layout::single);
+        if (what.of(zoom) || what.of(layout)) anchor(laid_ == Layout::single);
 
-        if (what.of(most)) trimmed(pinned_);
+        if (what.of(most)) trim(pinned_);
     }));
 
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
@@ -104,14 +104,14 @@ Leaves::Leaves(std::shared_ptr<docs::Document> document) : document_(std::move(d
             const std::size_t page_rows = std::max<std::size_t>(window_ > 1 ? window_ - 1 : 1, 1);
 
             switch (what.key.code()) {
-                case Code::up: top(stepped(top_, -1)); break;
-                case Code::down: top(top_ + 1); break;
-                case Code::left: left(stepped(left_, -static_cast<long long>(panned))); break;
-                case Code::right: left(left_ + panned); break;
-                case Code::pageup: single ? page(stepped(current_, -1)) : top(stepped(top_, -static_cast<long long>(page_rows))); break;
-                case Code::pagedown: single ? page(std::min(current_ + 1, last)) : top(top_ + page_rows); break;
+                case Code::up: set_top(stepped(top_, -1)); break;
+                case Code::down: set_top(top_ + 1); break;
+                case Code::left: set_left(stepped(left_, -static_cast<long long>(panned))); break;
+                case Code::right: set_left(left_ + panned); break;
+                case Code::pageup: single ? page(stepped(current_, -1)) : set_top(stepped(top_, -static_cast<long long>(page_rows))); break;
+                case Code::pagedown: single ? page(std::min(current_ + 1, last)) : set_top(top_ + page_rows); break;
                 case Code::home: page(0); break;
-                case Code::end: single ? page(last) : top(extent_); break;
+                case Code::end: single ? page(last) : set_top(extent_); break;
                 default: return;
             }
         }
@@ -125,9 +125,9 @@ Leaves::Leaves(std::shared_ptr<docs::Document> document) : document_(std::move(d
         const long long by = -static_cast<long long>(wheeled) * what.steps;
 
         if (what.axis == Axis::vertical) {
-            top(stepped(top_, by));
+            set_top(stepped(top_, by));
         } else {
-            left(stepped(left_, by));
+            set_left(stepped(left_, by));
         }
 
         what.take();
@@ -145,14 +145,14 @@ bool Leaves::busy() const { return scope_.has_value() && scope_->busy(); }
 
 // Lights the parts `given` of the pages, the current one most: the pictures in the view are
 // composed again with them, under a colour that tints what is there as a marker would.
-void Leaves::lights(std::vector<Light> given) {
+void Leaves::set_lights(std::vector<Light> given) {
     if (given == lights_) return;
 
     lights_ = std::move(given);
 
     for (auto& [page, shown] : shown_) shown.held = {};
 
-    scheduled();
+    schedule_refresh();
 }
 
 // Shows page `which` (the last when there are fewer) from its top, telling `Scrolled` when the
@@ -162,7 +162,7 @@ void Leaves::page(std::size_t which) {
 
     which = std::min(which, pages_.size() - 1);
 
-    if (*layout == Layout::continuous && which < sheets_.size()) return moved(static_cast<std::size_t>(sheets_[which].from));
+    if (*layout == Layout::continuous && which < sheets_.size()) return move_to_row(static_cast<std::size_t>(sheets_[which].from));
 
     const bool other = which != current_;
     const bool up = top_ != 0;
@@ -176,7 +176,7 @@ void Leaves::page(std::size_t which) {
     if (*layout == Layout::continuous) anchor_ = std::pair<std::size_t, double>{which, 0.0};
 
     repaint();
-    scheduled();
+    schedule_refresh();
 
     if (other || up) {
         Scrolled one;
@@ -193,7 +193,7 @@ void Leaves::page(std::size_t which) {
 
 // The view `column` cells from the left edge of a page wider than it, at most as far as its right
 // edge comes into the view: of the widest page continuously, of the page in the view one at a time.
-void Leaves::left(std::size_t column) {
+void Leaves::set_left(std::size_t column) {
     int widest = 0;
 
     for (std::size_t at = 0; at < sheets_.size(); ++at)
@@ -207,13 +207,13 @@ void Leaves::left(std::size_t column) {
     left_ = made;
     failed_.clear();
     repaint();
-    scheduled();
+    schedule_refresh();
 }
 
 // The view from row `row`: of the document laid out continuously, of the page in the view one at
 // a time; at most as far as the end comes into the view.
-void Leaves::top(std::size_t row) {
-    if (*layout == Layout::continuous) return moved(row);
+void Leaves::set_top(std::size_t row) {
+    if (*layout == Layout::continuous) return move_to_row(row);
 
     const std::size_t made = std::min(row, extent_ > window_ ? extent_ - window_ : 0);
 
@@ -222,7 +222,7 @@ void Leaves::top(std::size_t row) {
     top_ = made;
     failed_.clear();
     repaint();
-    scheduled();
+    schedule_refresh();
 
     Scrolled one;
 
@@ -235,7 +235,7 @@ Size Leaves::measure(Limits room) const { return room.least; }
 // The pages laid out in the room `inside`, kept at the place on the page in the view when the room
 // or the pixels of a cell changed; the images of the parts of them in the view placed where they
 // show what the view wants, and kept out of sight where they do not yet. The tree cannot change
-// while it is laid out, so the images are made, filled and let go after it (`refreshed`, at once
+// while it is laid out, so the images are made, filled and let go after it (`refresh`, at once
 // on the document's clock), and the tiles they lack asked for now. `Scrolled` tells a change of
 // the view, the window or the extent.
 void Leaves::arrange(Area inside) {
@@ -243,10 +243,10 @@ void Leaves::arrange(Area inside) {
     const std::size_t was_top = top_;
     const std::size_t was_extent = extent_;
 
-    if (!sheets_.empty() && !anchor_ && (inside.size != view_ || step_of(display()) != step_)) anchored(laid_ == Layout::single);
+    if (!sheets_.empty() && !anchor_ && (inside.size != view_ || step_of(display()) != step_)) anchor(laid_ == Layout::single);
 
     inside_ = inside;
-    sized(inside.size);
+    lay_out_pages(inside.size);
     slices_ = slicing();
 
     bool stale = false;
@@ -278,9 +278,9 @@ void Leaves::arrange(Area inside) {
         stale = true;
     }
 
-    if (stale) scheduled();
+    if (stale) schedule_refresh();
 
-    asked();
+    ask_tiles();
 
     if (window_ != was_window || top_ != was_top || extent_ != was_extent) {
         Scrolled one;
@@ -353,7 +353,7 @@ bool Leaves::complete(const Slice& slice) const {
 // The images made and let go for the parts of pages in the view as it stands, each filled with
 // what its tiles hold, or emptied while they lack some; the view laid out again with them. Outside
 // layout: after it, or when the view or the tiles changed.
-void Leaves::refreshed() {
+void Leaves::refresh() {
     slices_ = slicing();
 
     std::set<std::size_t> seen;
@@ -390,20 +390,20 @@ void Leaves::refreshed() {
     }
 
     relayout();
-    asked();
+    ask_tiles();
 }
 
 // A refresh appointed at once on the document's clock, unless one is appointed already; none for
 // pages in no document, which refresh when they are laid out in one.
-void Leaves::scheduled() {
+void Leaves::schedule_refresh() {
     if (refresh_.waiting() || document() == nullptr) return;
 
-    refresh_ = document()->after(std::chrono::milliseconds{0}, [this](Timer&) { refreshed(); });
+    refresh_ = document()->after(std::chrono::milliseconds{0}, [this](Timer&) { refresh(); });
 }
 
 // The tiles of the view as it stands and of the view after it (the next rows, or the next page
 // one at a time), to be asked for.
-void Leaves::asked() {
+void Leaves::ask_tiles() {
     std::vector<Key> visible;
     std::vector<Key> ahead;
 
@@ -422,7 +422,7 @@ void Leaves::asked() {
         }
     }
 
-    wanted(visible, ahead);
+    choose_wanted(visible, ahead);
 }
 
 // The view under the pages: its background, and in place of a page whose picture has not come its
@@ -450,7 +450,7 @@ void Leaves::paint(Canvas& onto) const {
 // them; a view anchored to a page before a change of zoom, layout or room comes back to it. A page
 // of no area, or of a size that is no number, is laid out as US Letter; a page is at most 2^20
 // rows, and one at a time at most as high as the view at the zoom.
-void Leaves::sized(Size view) {
+void Leaves::lay_out_pages(Size view) {
     view_ = Size{std::max(view.wide, 0), std::max(view.high, 0)};
     step_ = step_of(display());
     sheets_.assign(pages_.size(), Sheet{});
@@ -512,7 +512,7 @@ void Leaves::sized(Size view) {
 // Keeps the page in the view and how far down it the view stands, laid out one page at a time
 // before when `single`, for a change of zoom or layout to come back to; the troubles of the old
 // tiles are forgotten.
-void Leaves::anchored(bool single) {
+void Leaves::anchor(bool single) {
     failed_.clear();
 
     if (current_ >= sheets_.size()) return;
@@ -526,7 +526,7 @@ void Leaves::anchored(bool single) {
 
 // The continuous view from row `row`, at most as far as the end comes into it, telling `Scrolled`
 // when it moved and `Turned` when another page is now the one it shows most of.
-void Leaves::moved(std::size_t row) {
+void Leaves::move_to_row(std::size_t row) {
     const std::size_t made = std::min(row, extent_ > window_ ? extent_ - window_ : 0);
 
     if (made == top_) return;
@@ -534,7 +534,7 @@ void Leaves::moved(std::size_t row) {
     top_ = made;
     failed_.clear();
     repaint();
-    scheduled();
+    schedule_refresh();
 
     Scrolled scrolled;
 
@@ -631,7 +631,7 @@ std::optional<media::Pixels> Leaves::composed(std::size_t page, Area part) {
         }
     }
 
-    lit(page, keys.front().wide, keys.front().high, part, rgba);
+    tint_lights(page, keys.front().wide, keys.front().high, part, rgba);
 
     std::vector<media::Still> stills(1);
 
@@ -643,7 +643,7 @@ std::optional<media::Pixels> Leaves::composed(std::size_t page, Area part) {
 // Tints in `rgba`, the pixels of the cells `part` of page `page` of `wide` by `high` pixels, the
 // lights on that page: each pixel times the colour of the part "light" of the sheet (the current
 // light's in the state current), and where the sheet gives none, a marker's yellow and orange.
-void Leaves::lit(std::size_t page, std::uint32_t wide, std::uint32_t high, Area part, Bytes& rgba) const {
+void Leaves::tint_lights(std::size_t page, std::uint32_t wide, std::uint32_t high, Area part, Bytes& rgba) const {
     const auto left = static_cast<std::int64_t>(part.at.x) * step_.wide;
     const auto top = static_cast<std::int64_t>(part.at.y) * step_.high;
     const auto across = static_cast<std::int64_t>(part.size.wide) * step_.wide;
@@ -674,7 +674,7 @@ void Leaves::lit(std::size_t page, std::uint32_t wide, std::uint32_t high, Area 
 // The tiles to ask for: those of the view the cache lacks first, then those of the next view while
 // they fit beside what the cache holds; none of a page whose trouble shows. The tiles of the view
 // are kept from going.
-void Leaves::wanted(const std::vector<Key>& visible, const std::vector<Key>& ahead) {
+void Leaves::choose_wanted(const std::vector<Key>& visible, const std::vector<Key>& ahead) {
     wanted_.clear();
     pinned_ = visible;
 
@@ -712,13 +712,13 @@ void Leaves::pump() {
         }
 
         flying_.insert(key);
-        scope_->run(fetched(key));
+        scope_->run(fetch_tile(key));
     }
 }
 
 // Keeps the tile `key` of `pixels`, and lets the least used go while the tiles hold more than
 // `most` bytes.
-void Leaves::kept(const Key& key, media::Pixels pixels) {
+void Leaves::keep_tile(const Key& key, media::Pixels pixels) {
     const media::Size size = pixels.size();
     Tile& tile = tiles_[key];
 
@@ -728,11 +728,11 @@ void Leaves::kept(const Key& key, media::Pixels pixels) {
     tile.used = ++uses_;
     held_ += tile.bytes;
 
-    trimmed(pinned_);
+    trim(pinned_);
 }
 
 // Lets the least used tiles go, but not those in `pinned`, while they hold more than `most` bytes.
-void Leaves::trimmed(const std::vector<Key>& pinned) {
+void Leaves::trim(const std::vector<Key>& pinned) {
     const std::set<Key> kept_now(pinned.begin(), pinned.end());
 
     while (held_ > *most) {
@@ -757,7 +757,7 @@ void Leaves::trimmed(const std::vector<Key>& pinned) {
 // changes the tree. Kept when it comes; its trouble, or any exception's words, shown in place of
 // its page when it fails; the view refreshed either way, which asks for the next tiles. Nothing
 // for a view that is gone, or a tile whose work was cancelled.
-Task<void> Leaves::fetched(Key key) {
+Task<void> Leaves::fetch_tile(Key key) {
     const std::weak_ptr<Node> alive = weak_from_this();
     Executor& here = co_await detail::Here{};
 
@@ -807,10 +807,10 @@ Task<void> Leaves::fetched(Key key) {
     if (trouble) {
         failed_[key.page] = *trouble;
     } else {
-        kept(key, std::move(made));
+        keep_tile(key, std::move(made));
     }
 
-    refreshed();
+    refresh();
 }
 
 }

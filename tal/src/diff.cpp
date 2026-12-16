@@ -637,7 +637,7 @@ std::size_t Diff::extent() const { return hunks_->count(); }
 
 // Shows the hunks from `hunk` on, from its first row, as far as the end lets the view stay full;
 // the view tells `Scrolled`.
-void Diff::top(std::size_t hunk) {
+void Diff::set_top(std::size_t hunk) {
     const std::size_t many = extent();
     const std::size_t was = top_;
     const int part = part_;

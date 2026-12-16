@@ -92,7 +92,7 @@ public:
     std::size_t top() const override { return first_; }
 
     // Shows from `row`.
-    void top(std::size_t row) override { first_ = row; }
+    void set_top(std::size_t row) override { first_ = row; }
 
 private:
     std::size_t all_;
@@ -317,7 +317,7 @@ TRIAL("List: only the rows that changed are painted") {
 
     shown.scene.press(Key{Code::pagedown});
     (void)shown.asked();
-    shown.list->top(0);
+    shown.list->set_top(0);
     shown.scene.wait(0ms);
 
     SAME(shown.asked(), std::size_t{5});
@@ -331,7 +331,7 @@ TRIAL("List: rows coming and going above the view leave the screen as it was") {
     Shown shown{100};
     List& list = *shown.list;
 
-    list.top(50);
+    list.set_top(50);
     list.current = 52;
     list.mark(53, true);
     list.mark(10, true);
@@ -973,7 +973,7 @@ TRIAL("Scroll: the thumb shows and moves the view") {
 
     SAME(list.top(), std::size_t{0});
 
-    list.top(13);
+    list.set_top(13);
     document.mouse(tal::Press::move, tal::MouseButton::none, Spot{7, 8});
     scene.wait(0ms);
 
@@ -1022,21 +1022,21 @@ TRIAL("Scroll: the thumb reckoned for others") {
 
     OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{0, 2}));
 
-    view.top(9);
+    view.set_top(9);
 
     OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{2, 2}));
 
-    view.top(31);
+    view.set_top(31);
 
     OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{7, 2}));
 
-    view.top(50);
+    view.set_top(50);
 
     OUGHT(tal::thumb_of(view, 9) == (tal::Thumb{7, 2}));
     OUGHT(!tal::thumb_of(view, 0));
     OUGHT(tal::thumb_of(view, 1) == (tal::Thumb{0, 1}));
 
-    view.top(31);
+    view.set_top(31);
 
     SAME(tal::top_at(view, 9, 7), std::size_t{31});
     SAME(tal::top_at(view, 9, 2), std::size_t{9});
@@ -1065,10 +1065,10 @@ TRIAL("Scroll: a new size, then the view moving back") {
 
     (void)bar;
     scene.show(document);
-    list.top(30);
+    list.set_top(30);
     scene.wait(0ms);
     scene.resize(Size{8, 20});
-    list.top(0);
+    list.set_top(0);
     scene.wait(0ms);
 
     SAME(scene.at({7, 0}).cluster, std::string{"\xe2\x96\x88"});
@@ -1170,7 +1170,7 @@ TRIAL("List: rows at a mark, into an empty list, just above the view, around its
 
     OUGHT(list.marks() == (std::vector<std::size_t>{6}));
 
-    list.top(10);
+    list.set_top(10);
     list.current = 12;
     shown.scene.wait(0ms);
     (void)shown.asked();
@@ -1180,7 +1180,7 @@ TRIAL("List: rows at a mark, into an empty list, just above the view, around its
     SAME(shown.asked(), std::size_t{0});
     SAME(list.top(), std::size_t{11});
 
-    list.top(50);
+    list.set_top(50);
     list.current = 52;
     shown.scene.wait(0ms);
     shown.rows->remove(48, 5);
@@ -1211,7 +1211,7 @@ TRIAL("List: the view pulled back at the end paints its rows") {
     Shown shown{20};
     List& list = *shown.list;
 
-    list.top(15);
+    list.set_top(15);
     list.current = 16;
     shown.scene.wait(0ms);
     shown.rows->remove(18, 2);
@@ -1223,7 +1223,7 @@ TRIAL("List: the view pulled back at the end paints its rows") {
 
     Shown longer{30};
 
-    longer.list->top(10);
+    longer.list->set_top(10);
     longer.list->current = 11;
     longer.scene.wait(0ms);
     longer.rows->remove(12, 1);
@@ -1432,7 +1432,7 @@ TRIAL("List: a cell edited in a field over it, entered, abandoned, moved along")
 
     table.edit(4, 0, "r4c0", 0);
     scene.wait(0ms);
-    table.top(0);
+    table.set_top(0);
     scene.wait(0ms);
 
     OUGHT(table.edited().has_value());

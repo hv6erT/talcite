@@ -104,20 +104,20 @@ TRIAL("Split: children share the room in proportion to their parts") {
     SAME(split.part(two), 1.0);
     SAME(split.borders(), std::size_t{2});
 
-    split.part(one, 2);
+    split.set_part(one, 2);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{10, 10, 10}));
     SAME(split.part(three), 2.0);
 
-    split.part(two, 1);
+    split.set_part(two, 1);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{13, 7, 10}));
     SAME(split.part(three), 1.5);
 
-    split.part(two, 2);
-    split.part(three, 2);
+    split.set_part(two, 2);
+    split.set_part(three, 2);
     scene.resize(Size{31, 5});
 
     SAME(lengths(split), (std::vector<int>{11, 10, 10}));
@@ -150,9 +150,9 @@ TRIAL("Split: no child below least while the room allows") {
     Node& large = split.children().add<Node>();
     Node& middle = split.children().add<Node>();
 
-    split.part(small, 1);
-    split.part(large, 20);
-    split.part(middle, 1);
+    split.set_part(small, 1);
+    split.set_part(large, 20);
+    split.set_part(middle, 1);
     scene.show(document);
     scene.wait(0ms);
 
@@ -169,9 +169,9 @@ TRIAL("Split: no child below least while the room allows") {
     SAME(lengths(split), (std::vector<int>{8, 7, 7}));
 
     split.least = 4;
-    split.part(small, 3);
-    split.part(large, 3);
-    split.part(middle, 1);
+    split.set_part(small, 3);
+    split.set_part(large, 3);
+    split.set_part(middle, 1);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{9, 9, 4}));
@@ -191,13 +191,13 @@ TRIAL("Split: a border moved by a call") {
     std::vector<std::size_t> told;
     const Hook heard = split.on<Resized>([&told](Resized& what) { told.push_back(what.border); });
 
-    split.moved(0, 3);
+    split.move_border(0, 3);
 
     OUGHT(told.empty());
 
     scene.show(document);
     scene.wait(0ms);
-    split.moved(0, 5);
+    split.move_border(0, 5);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{20, 10}));
@@ -205,26 +205,26 @@ TRIAL("Split: a border moved by a call") {
     SAME(split.part(one), 20.0);
     SAME(split.part(two), 10.0);
 
-    split.moved(0, 100);
+    split.move_border(0, 100);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{26, 4}));
 
-    split.moved(0, 1);
-    split.moved(0, 0);
-    split.moved(1, 3);
-    split.moved(7, -3);
+    split.move_border(0, 1);
+    split.move_border(0, 0);
+    split.move_border(1, 3);
+    split.move_border(7, -3);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{26, 4}));
     SAME(told, (std::vector<std::size_t>{0, 0}));
 
-    split.moved(0, -100);
+    split.move_border(0, -100);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{4, 26}));
 
-    split.moved(0, 11);
+    split.move_border(0, 11);
     scene.resize(Size{60, 3});
 
     SAME(lengths(split), (std::vector<int>{30, 30}));
@@ -391,15 +391,15 @@ TRIAL("Split: a border moved between two of three, and in too little room") {
     Node& two = split.children().add<Node>();
     Node& three = split.children().add<Node>();
 
-    split.part(one, 1);
-    split.part(two, 2);
-    split.part(three, 1);
+    split.set_part(one, 1);
+    split.set_part(two, 2);
+    split.set_part(three, 1);
     scene.show(document);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{10, 20, 10}));
 
-    split.moved(1, 5);
+    split.move_border(1, 5);
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{10, 25, 5}));
@@ -417,8 +417,8 @@ TRIAL("Split: a border moved between two of three, and in too little room") {
 
     SAME(lengths(tight), (std::vector<int>{3, 3}));
 
-    tight.moved(0, 1);
-    tight.moved(0, -1);
+    tight.move_border(0, 1);
+    tight.move_border(0, -1);
     small.wait(0ms);
 
     SAME(lengths(tight), (std::vector<int>{3, 3}));
@@ -433,11 +433,11 @@ TRIAL("Split: parts of strangers and parts that are not positive") {
     Node& one = split.children().add<Node>();
     Node stranger;
 
-    OUGHT(throws<std::logic_error>([&] { split.part(stranger, 1); }));
+    OUGHT(throws<std::logic_error>([&] { split.set_part(stranger, 1); }));
     OUGHT(throws<std::logic_error>([&] { (void)split.part(stranger); }));
 
     for (const double bad : {0.0, -1.0, std::nan(""), std::numeric_limits<double>::infinity()})
-        OUGHT(throws<std::invalid_argument>([&] { split.part(one, bad); }));
+        OUGHT(throws<std::invalid_argument>([&] { split.set_part(one, bad); }));
 
     SAME(split.part(one), 1.0);
     SAME(Split{Axis::horizontal}.borders(), std::size_t{0});
@@ -479,7 +479,7 @@ TRIAL("Split: children that yield give up their place when the room is short") {
     OUGHT(two.area() == (Area{{0, 0}, {31, 5}}));
     OUGHT(scene.row(0).find("│") == std::string::npos);
 
-    split.moved(0, 3);
+    split.move_border(0, 3);
     document.mouse(Press::down, MouseButton::left, Spot{10, 2});
     document.mouse(Press::move, MouseButton::left, Spot{14, 2});
     document.mouse(Press::up, MouseButton::left, Spot{14, 2});

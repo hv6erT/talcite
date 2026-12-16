@@ -26,7 +26,7 @@ public:
 
     Menu& sub(std::string text, std::optional<char32_t> letter = {});
 
-    void separator();
+    void add_separator();
 
     void strip(std::vector<std::shared_ptr<Action>> actions);
 
@@ -45,13 +45,13 @@ private:
     class Strip;
     class Tile;
 
-    Node& kept(std::shared_ptr<Node> one);
+    Node& add_above_strip(std::shared_ptr<Node> one);
 
-    void picked(Item& one);
+    void pick(Item& one);
 
-    void ran(const std::shared_ptr<Action>& one);
+    void run_action(const std::shared_ptr<Action>& one);
 
-    void stepped(Node& from, int by, bool ends);
+    void step_focus(Node& from, int by, bool ends);
 
     [[nodiscard]] Border bordered() const;
 
@@ -95,15 +95,15 @@ private:
 
     [[nodiscard]] std::vector<Title*> titles() const;
 
-    void dropped(Menu& one, const Node& beside);
+    void open_submenu(Menu& one, const Node& beside);
 
     void shut(std::size_t from);
 
-    void left(Drop& one);
+    void remove_drop(Drop& one);
 
-    void outside(Spot screen, Drop& one);
+    void take_outside_press(Spot screen, Drop& one);
 
-    void stepped(int by);
+    void open_neighbour(int by);
 
     std::vector<std::weak_ptr<Drop>> drops_;
     std::size_t root_ = 0;
@@ -139,7 +139,7 @@ public:
 
     void move(std::size_t from, std::size_t to);
 
-    void title(std::size_t which, std::string said);
+    void set_title(std::size_t which, std::string said);
 
     [[nodiscard]] const std::string& title(std::size_t which) const;
 
@@ -177,13 +177,13 @@ private:
 
     [[nodiscard]] std::optional<std::pair<int, int>> arrows() const;
 
-    void lighted();
+    void show_current();
 
-    void switched();
+    void follow_switch();
 
-    void turned(int by);
+    void turn(int by);
 
-    void told(Event& one);
+    void tell(Event& one);
 
     std::vector<Name*> names_;
     std::vector<Column*> pages_;

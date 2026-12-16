@@ -677,7 +677,7 @@ void Palette::sift() {
 
     rows_->reset(std::move(made));
     table_->current = 0;
-    table_->top(0);
+    table_->set_top(0);
 }
 
 // Empties the field, closes the palette and runs the action of the row `row`. The palette may go

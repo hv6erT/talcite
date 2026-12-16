@@ -378,7 +378,7 @@ TRIAL("Pager: a jump to a byte, and the view in lines or bytes") {
     SAME(pager.window(), std::size_t{3});
     SAME(pager.top(), std::size_t{8});
 
-    pager.top(50);
+    pager.set_top(50);
 
     SAME(pager.first(), std::size_t{50});
 
@@ -398,19 +398,19 @@ TRIAL("Pager: a jump to a byte, and the view in lines or bytes") {
     SAME(long_one.window(), std::size_t{20});
     SAME(long_one.top(), std::size_t{2000});
 
-    long_one.top(2003);
+    long_one.set_top(2003);
 
     SAME(long_one.at(), std::uint64_t{2010});
 
-    long_one.top(2008);
+    long_one.set_top(2008);
 
     SAME(long_one.at(), std::uint64_t{2000});
 
-    long_one.top(2000);
+    long_one.set_top(2000);
 
     SAME(long_one.at(), std::uint64_t{2000});
 
-    long_one.top(10);
+    long_one.set_top(10);
 
     SAME(long_one.at(), std::uint64_t{10});
 }

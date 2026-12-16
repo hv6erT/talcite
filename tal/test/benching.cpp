@@ -337,7 +337,7 @@ struct Viewed {
 
         left->focus();
         left->current = 10000;
-        left->top(9980);
+        left->set_top(9980);
 
         for (int at = 0; at < 2; ++at) (void)app->turn();
     }

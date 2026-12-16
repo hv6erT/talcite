@@ -50,7 +50,7 @@ public:
 
 protected:
     // Takes the row clicked.
-    void clicked(std::size_t row, int x) override {
+    void click_row(std::size_t row, int x) override {
         (void)x;
 
         drop_.chosen(row);

@@ -63,7 +63,7 @@ public:
 
     [[nodiscard]] virtual std::size_t top() const = 0;
 
-    virtual void top(std::size_t row) = 0;
+    virtual void set_top(std::size_t row) = 0;
 };
 
 struct Thumb {
@@ -108,7 +108,7 @@ public:
 
     [[nodiscard]] std::size_t top() const override { return top_; }
 
-    void top(std::size_t row) override;
+    void set_top(std::size_t row) override;
 
 protected:
     [[nodiscard]] Size measure(Limits room) const override;
@@ -119,19 +119,19 @@ protected:
 
     [[nodiscard]] virtual int above() const;
 
-    virtual void drawn(Canvas& onto, std::size_t row, States states) const;
+    virtual void draw_row(Canvas& onto, std::size_t row, States states) const;
 
-    virtual void clicked(std::size_t row, int x);
+    virtual void click_row(std::size_t row, int x);
 
     [[nodiscard]] virtual Area cell(std::size_t row, std::size_t column, int wide) const;
 
-    void written(Canvas& onto, const Entry& one, Edge align, States states) const;
+    void draw_entry(Canvas& onto, const Entry& one, Edge align, States states) const;
 
     [[nodiscard]] std::size_t shown() const;
 
     [[nodiscard]] Sides inset() const;
 
-    void redrawn(std::size_t from, std::size_t count);
+    void repaint_rows(std::size_t from, std::size_t count);
 
 private:
     [[nodiscard]] std::optional<std::size_t> under(Spot at) const;
@@ -140,25 +140,25 @@ private:
 
     [[nodiscard]] std::size_t placed_at(std::size_t position) const;
 
-    void changed(const Changes& what);
+    void follow_changes(const Changes& what);
 
-    void lit();
+    void light_current();
 
-    void moved(std::size_t row, std::size_t view);
+    void move_current(std::size_t row, std::size_t view);
 
-    void scrolled();
+    void tell_scrolled();
 
-    void leaned(Spot screen);
+    void lean(Spot screen);
 
-    void crept(Timer& self);
+    void creep(Timer& self);
 
     [[nodiscard]] Area inner() const;
 
-    void seated(Area inside);
+    void seat_field(Area inside);
 
-    void left();
+    void take_left_field();
 
-    void abandoned();
+    void abandon_edit();
 
     void answer_editor_key(KeyEvent& what);
 
@@ -209,7 +209,7 @@ protected:
 
     [[nodiscard]] int above() const override;
 
-    void drawn(Canvas& onto, std::size_t row, States states) const override;
+    void draw_row(Canvas& onto, std::size_t row, States states) const override;
 
     [[nodiscard]] Area cell(std::size_t row, std::size_t column, int wide) const override;
 
@@ -226,9 +226,9 @@ public:
     Property<bool> branches{*this, Effect::paint, false};
 
 protected:
-    void drawn(Canvas& onto, std::size_t row, States states) const override;
+    void draw_row(Canvas& onto, std::size_t row, States states) const override;
 
-    void clicked(std::size_t row, int x) override;
+    void click_row(std::size_t row, int x) override;
 
     [[nodiscard]] Area cell(std::size_t row, std::size_t column, int wide) const override;
 
@@ -258,9 +258,9 @@ private:
 
     [[nodiscard]] int track() const;
 
-    void moved();
+    void follow_view();
 
-    void dragged(int y);
+    void drag_thumb(int y);
 
     std::weak_ptr<Node> view_;
     std::optional<Thumb> shown_;

@@ -137,7 +137,7 @@ struct Program {
         file = &file_menu;
         file_menu.add(open);
         file_menu.add(save);
-        file_menu.separator();
+        file_menu.add_separator();
         recent = &file_menu.sub("Recent", U'R');
         recent->add(one);
         recent->add(two);
@@ -1318,7 +1318,7 @@ TRIAL("Tabs: pages put in, taken away and moved, the shown one staying shown") {
 
     SAME(*tabs.current, std::size_t{1});
 
-    tabs.title(0, "Uno");
+    tabs.set_title(0, "Uno");
     scene.wait(0ms);
 
     SAME(tabs.title(0), std::string{"Uno"});
@@ -1328,7 +1328,7 @@ TRIAL("Tabs: pages put in, taken away and moved, the shown one staying shown") {
     OUGHT(throws<std::out_of_range>([&tabs] { tabs.remove(2); }));
     OUGHT(throws<std::out_of_range>([&tabs] { tabs.move(0, 2); }));
     OUGHT(throws<std::out_of_range>([&tabs] { tabs.move(2, 0); }));
-    OUGHT(throws<std::out_of_range>([&tabs] { tabs.title(2, "x"); }));
+    OUGHT(throws<std::out_of_range>([&tabs] { tabs.set_title(2, "x"); }));
     OUGHT(throws<std::out_of_range>([&tabs] { (void)tabs.title(2); }));
     OUGHT(throws<std::out_of_range>([&tabs] { (void)tabs.page(2); }));
 

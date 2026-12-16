@@ -777,7 +777,7 @@ std::size_t Terminal::window() const { return static_cast<std::size_t>(emulator_
 std::size_t Terminal::top() const { return static_cast<std::size_t>(deepest() - scrolled_); }
 
 // Shows the rows from `row` on, as far as the history and the screen reach.
-void Terminal::top(std::size_t row) { slid(static_cast<long long>(deepest() - scrolled_) - static_cast<long long>(std::min<std::size_t>(row, static_cast<std::size_t>(deepest())))); }
+void Terminal::set_top(std::size_t row) { slid(static_cast<long long>(deepest() - scrolled_) - static_cast<long long>(std::min<std::size_t>(row, static_cast<std::size_t>(deepest())))); }
 
 // The least room: the layout gives the terminal its size, as to a list.
 Size Terminal::measure(Limits room) const { return room.least; }

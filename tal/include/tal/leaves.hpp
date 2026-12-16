@@ -63,7 +63,7 @@ public:
 
     [[nodiscard]] std::size_t left() const { return left_; }
 
-    void left(std::size_t column);
+    void set_left(std::size_t column);
 
     [[nodiscard]] std::uint64_t held() const { return held_; }
 
@@ -71,7 +71,7 @@ public:
 
     [[nodiscard]] const std::vector<Light>& lights() const { return lights_; }
 
-    void lights(std::vector<Light> given);
+    void set_lights(std::vector<Light> given);
 
     [[nodiscard]] std::size_t extent() const override { return extent_; }
 
@@ -79,7 +79,7 @@ public:
 
     [[nodiscard]] std::size_t top() const override { return top_; }
 
-    void top(std::size_t row) override;
+    void set_top(std::size_t row) override;
 
 protected:
     [[nodiscard]] Size measure(Limits room) const override;
@@ -122,7 +122,7 @@ private:
         std::tuple<std::size_t, Size, Area, Size> held;
     };
 
-    void sized(Size view);
+    void lay_out_pages(Size view);
 
     [[nodiscard]] std::vector<Slice> slicing() const;
 
@@ -134,15 +134,15 @@ private:
 
     [[nodiscard]] bool complete(const Slice& slice) const;
 
-    void refreshed();
+    void refresh();
 
-    void scheduled();
+    void schedule_refresh();
 
-    void asked();
+    void ask_tiles();
 
-    void anchored(bool single);
+    void anchor(bool single);
 
-    void moved(std::size_t row);
+    void move_to_row(std::size_t row);
 
     [[nodiscard]] std::size_t under(std::size_t row) const;
 
@@ -150,17 +150,17 @@ private:
 
     [[nodiscard]] std::optional<media::Pixels> composed(std::size_t page, Area part);
 
-    void wanted(const std::vector<Key>& visible, const std::vector<Key>& ahead);
+    void choose_wanted(const std::vector<Key>& visible, const std::vector<Key>& ahead);
 
-    void lit(std::size_t page, std::uint32_t wide, std::uint32_t high, Area part, Bytes& rgba) const;
+    void tint_lights(std::size_t page, std::uint32_t wide, std::uint32_t high, Area part, Bytes& rgba) const;
 
     void pump();
 
-    void kept(const Key& key, media::Pixels pixels);
+    void keep_tile(const Key& key, media::Pixels pixels);
 
-    void trimmed(const std::vector<Key>& pinned);
+    void trim(const std::vector<Key>& pinned);
 
-    [[nodiscard]] Task<void> fetched(Key key);
+    [[nodiscard]] Task<void> fetch_tile(Key key);
 
     std::shared_ptr<docs::Document> document_;
     std::vector<docs::Page> pages_;

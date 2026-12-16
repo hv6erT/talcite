@@ -493,14 +493,14 @@ Tick::Tick(std::shared_ptr<Action> one, bool on) : ticked(*this, Effect::paint, 
         if (!pressing(what.key)) return;
 
         what.take();
-        toggled();
+        toggle();
     }));
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (!clicking(what)) return;
 
         what.take();
-        toggled();
+        toggle();
     }));
 }
 
@@ -520,7 +520,7 @@ void Tick::paint(Canvas& onto) const {
 }
 
 // Turns the box over and runs the action, which sees the new state.
-void Tick::toggled() {
+void Tick::toggle() {
     ticked = !*ticked;
 
     action_->run();
@@ -712,10 +712,10 @@ Gauge::Gauge() {
     set_classes({"gauge"});
 
     hooks_.add(on<Changed>([this](Changed& what) {
-        if (what.of(busy)) beating();
+        if (what.of(busy)) keep_beating();
     }));
 
-    hooks_.add(on<Arranged>([this](Arranged&) { beating(); }));
+    hooks_.add(on<Arranged>([this](Arranged&) { keep_beating(); }));
 }
 
 // At least ten cells for the bar with its brackets, and five before it for the percentage.
@@ -799,7 +799,7 @@ void Gauge::paint(Canvas& onto) const {
 
 // Keeps the busy block running on the document's clock while the gauge is busy and in a document,
 // and stops it otherwise.
-void Gauge::beating() {
+void Gauge::keep_beating() {
     if (!*busy || document() == nullptr) {
         beat_ = Timer{};
 

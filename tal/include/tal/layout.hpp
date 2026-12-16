@@ -87,11 +87,11 @@ public:
     Property<Axis> axis;
     Property<int> least{*this, Effect::layout, 4};
 
-    void part(Node& child, double much);
+    void set_part(Node& child, double much);
 
     [[nodiscard]] double part(const Node& child) const;
 
-    void moved(std::size_t border, int by);
+    void move_border(std::size_t border, int by);
 
     [[nodiscard]] std::size_t borders() const;
 

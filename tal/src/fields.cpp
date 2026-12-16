@@ -45,14 +45,14 @@ struct Field::Edit : Step {
     void undo() override {
         const std::string& said = *field.text;
 
-        field.restored(said.substr(0, piece.from) + piece.gone + said.substr(lining::ended(piece.from, piece.came)), before);
+        field.restore_edit(said.substr(0, piece.from) + piece.gone + said.substr(lining::ended(piece.from, piece.came)), before);
     }
 
     // Puts what came again, the cursor after it.
     void redo() override {
         const std::string& said = *field.text;
 
-        field.restored(said.substr(0, piece.from) + piece.came + said.substr(lining::ended(piece.from, piece.gone)), lining::ended(piece.from, piece.came));
+        field.restore_edit(said.substr(0, piece.from) + piece.came + said.substr(lining::ended(piece.from, piece.gone)), lining::ended(piece.from, piece.came));
     }
 
     // What the edit was, for a menu.
@@ -107,8 +107,8 @@ Field::Field(std::string said) : text(*this, Effect::paint, std::move(said)) {
         if (what.of(text)) undo_.clear();
         else undo_.seal();
 
-        followed();
-        guessing();
+        follow_cursor();
+        ask_guess();
     }));
 
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
@@ -120,7 +120,7 @@ Field::Field(std::string said) : text(*this, Effect::paint, std::move(said)) {
         if (mods.ctrl && !mods.alt) {
             if (lettering::same(key.letter(), U'z')) (void)undo_.undo();
             else if (lettering::same(key.letter(), U'y')) (void)undo_.redo();
-            else if (key.code() == Code::left || key.code() == Code::right) moved(word(key.code() == Code::right));
+            else if (key.code() == Code::left || key.code() == Code::right) move_cursor(word(key.code() == Code::right));
             else return;
 
             what.take();
@@ -131,25 +131,25 @@ Field::Field(std::string said) : text(*this, Effect::paint, std::move(said)) {
         if (mods.ctrl || mods.alt) return;
 
         switch (key.code()) {
-            case Code::left: moved(text::before(line, here, rendering())); break;
+            case Code::left: move_cursor(text::before(line, here, rendering())); break;
             case Code::right:
-                if (here == line.size() && !ahead_.empty()) typed(ahead_.substr(0, text::after(ahead_, 0, rendering())));
-                else moved(text::after(line, here, rendering()));
+                if (here == line.size() && !ahead_.empty()) type(ahead_.substr(0, text::after(ahead_, 0, rendering())));
+                else move_cursor(text::after(line, here, rendering()));
                 break;
-            case Code::home: moved(0); break;
+            case Code::home: move_cursor(0); break;
             case Code::end:
-                if (here == line.size() && !ahead_.empty()) typed(ahead_);
-                else moved(line.size());
+                if (here == line.size() && !ahead_.empty()) type(ahead_);
+                else move_cursor(line.size());
                 break;
-            case Code::backspace: erased(text::before(line, here, rendering()), here); break;
-            case Code::remove: erased(here, text::after(line, here, rendering())); break;
+            case Code::backspace: erase(text::before(line, here, rendering()), here); break;
+            case Code::remove: erase(here, text::after(line, here, rendering())); break;
             case Code::none: {
                 if (key.letter() == 0) return;
 
                 std::string one;
 
                 text::encoded(one, key.letter());
-                typed(one);
+                type(one);
 
                 break;
             }
@@ -161,14 +161,14 @@ Field::Field(std::string said) : text(*this, Effect::paint, std::move(said)) {
 
     hooks_.add(otherwise<PasteEvent>([this](PasteEvent& what) {
         what.take();
-        typed(flattened(what.text));
+        type(flattened(what.text));
     }));
 
     hooks_.add(on<DropEvent>([this](DropEvent& what) {
         if (&what.target() != this) return;
 
         what.take();
-        typed(flattened(what.text));
+        type(flattened(what.text));
     }));
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
@@ -177,7 +177,7 @@ Field::Field(std::string said) : text(*this, Effect::paint, std::move(said)) {
         const int line = style().border == Border::none ? 0 : 1;
 
         what.take();
-        moved(under(what.at.x - line - style().padding.left));
+        move_cursor(under(what.at.x - line - style().padding.left));
     }));
 }
 
@@ -192,7 +192,7 @@ Size Field::measure(Limits room) const {
 void Field::arrange(Area inside) {
     wide_ = inside.size.wide;
 
-    followed();
+    follow_cursor();
 }
 
 // The text from where it is shifted to, or stood as `justify` says while it fits; each character
@@ -277,7 +277,7 @@ std::size_t Field::word(bool forth) const { return lining::worded(*text, at(), f
 
 // Types `what` at the cursor: each character the field is told about (`Typing`), the refused ones
 // left out.
-void Field::typed(std::string_view what) {
+void Field::type(std::string_view what) {
     std::string kept;
 
     for (std::size_t at = 0; at < what.size();) {
@@ -298,38 +298,38 @@ void Field::typed(std::string_view what) {
 
 // Erases the bytes from `from` to `upto`: back, as Backspace does, when they end at the cursor, and
 // otherwise forth, as Delete does.
-void Field::erased(std::size_t from, std::size_t upto) {
+void Field::erase(std::size_t from, std::size_t upto) {
     const lining::Doing kind = upto == at() ? lining::Doing::back : lining::Doing::forth;
 
     Edit::made(*this, kind, lining::Piece<std::size_t>{from, text->substr(from, upto - from), {}});
 }
 
 // Sets the text and the cursor from an edit, keeps the cursor in view and asks for a guess.
-void Field::restored(const std::string& made, std::size_t now) {
+void Field::restore_edit(const std::string& made, std::size_t now) {
     editing_ = true;
     text = made;
     cursor = now;
     editing_ = false;
 
-    followed();
-    guessing();
+    follow_cursor();
+    ask_guess();
 }
 
 // Moves the cursor to `to`; typing after it no longer joins the typing before.
-void Field::moved(std::size_t to) {
+void Field::move_cursor(std::size_t to) {
     undo_.seal();
 
     editing_ = true;
     cursor = to;
     editing_ = false;
 
-    followed();
-    guessing();
+    follow_cursor();
+    ask_guess();
 }
 
 // Shifts the text as little as it takes to show the cursor, and no further than the text needs. It
 // goes with a change of the cursor, the text or the size, which paint anyway.
-void Field::followed() {
+void Field::follow_cursor() {
     if (wide_ <= 0) return;
 
     const int here = column(at());
@@ -343,7 +343,7 @@ void Field::followed() {
 }
 
 // Asks for a guess (`Guessing`) while the cursor stands at the end of a shown text; none otherwise.
-void Field::guessing() {
+void Field::ask_guess() {
     std::string made;
 
     if (!*hidden && at() == text->size()) {
@@ -382,14 +382,14 @@ protected:
 // and down walk through the history, the text typed coming back below the newest entry; typing
 // leaves the walk. `open` shows the history in a list under the field, and disabling closes it.
 HistoryField::HistoryField(std::vector<std::string> earlier) : history_(std::move(earlier)) {
-    kept();
+    trim_history();
 
     heard_.add(on<Disabled>([this](Disabled&) { close(); }));
 
     heard_.add(on<Changed>([this](Changed& what) {
         if (what.of(text)) walked_.reset();
 
-        if (what.of(keeps)) kept();
+        if (what.of(keeps)) trim_history();
     }));
 
     heard_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
@@ -402,14 +402,14 @@ HistoryField::HistoryField(std::vector<std::string> earlier) : history_(std::mov
         if (key.code() == Code::up) {
             if (history_.empty()) return;
 
-            walked(walked_ ? std::min(*walked_ + 1, history_.size() - 1) : 0);
+            walk_to(walked_ ? std::min(*walked_ + 1, history_.size() - 1) : 0);
 
             return;
         }
 
         if (!walked_) return;
 
-        walked(*walked_ == 0 ? std::nullopt : std::optional<std::size_t>{*walked_ - 1});
+        walk_to(*walked_ == 0 ? std::nullopt : std::optional<std::size_t>{*walked_ - 1});
     }));
 }
 
@@ -421,7 +421,7 @@ void HistoryField::remember(std::string one) {
     std::erase(history_, one);
     history_.insert(history_.begin(), std::move(one));
     walked_.reset();
-    kept();
+    trim_history();
 }
 
 // Shows the history as a list under the field, or over it when there is no room under it
@@ -444,7 +444,7 @@ bool HistoryField::opened() const { return !drop_.expired(); }
 
 // Shows the entry `to` of the history, or with none the text typed before the walk began. The text
 // put ends the walk, as every change of the text does, so the walk is set again after it.
-void HistoryField::walked(std::optional<std::size_t> to) {
+void HistoryField::walk_to(std::optional<std::size_t> to) {
     if (!walked_) typed_ = *text;
 
     put(to ? history_[*to] : typed_);
@@ -453,7 +453,7 @@ void HistoryField::walked(std::optional<std::size_t> to) {
 }
 
 // Keeps no more entries than `keeps`.
-void HistoryField::kept() {
+void HistoryField::trim_history() {
     if (history_.size() > *keeps) history_.resize(*keeps);
 }
 

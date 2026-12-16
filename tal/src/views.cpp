@@ -41,7 +41,7 @@ std::size_t stepped(std::size_t at, long long by) {
 // the state `drag`) and the release tells `Reordered` with where it was and where it goes, which
 // becomes current; Alt+↑ and Alt+↓ tell it a row up or down. The list moves nothing itself: the
 // program changes the model. Something carried (`Node::start_carrying`) resting on the first row shown
-// or the last, with more rows beyond it, moves the view a row that way every 100 ms (`leaned`).
+// or the last, with more rows beyond it, moves the view a row that way every 100 ms (`lean`).
 // While a cell is edited (`edit`) the keys its field leaves stop at the list: Enter tells
 // `Entered`, Esc closes the field and tells `Abandoned`, and the others do nothing, so that neither
 // the list nor the program above acts on them.
@@ -51,16 +51,16 @@ List::List(std::shared_ptr<Model> model) : model_(std::move(model)) {
     set_classes({"list"});
     set_focusable(true);
 
-    told_ = model_->on<Changes>([this](Changes& what) { changed(what); });
+    told_ = model_->on<Changes>([this](Changes& what) { follow_changes(what); });
 
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { answer_editor_key(what); }));
     hooks_.add(on<Changed>([this](Changed& what) {
-        if (what.of(current)) lit();
+        if (what.of(current)) light_current();
     }));
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { reorder_by_key(what); }));
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { move_by_key(what); }));
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) { reorder_by_mouse(what); }));
-    hooks_.add(on<DragOver>([this](DragOver& what) { leaned(what.screen); }));
+    hooks_.add(on<DragOver>([this](DragOver& what) { lean(what.screen); }));
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) { answer_mouse(what); }));
 }
 
@@ -76,7 +76,7 @@ void List::answer_editor_key(KeyEvent& what) {
 
         notify(one);
     } else if (what.key == Key{Code::escape}) {
-        abandoned();
+        abandon_edit();
     }
 }
 
@@ -113,8 +113,8 @@ void List::move_by_key(KeyEvent& what) {
     switch (what.key.code()) {
         case Code::up: current = here == 0 ? 0 : here - 1; break;
         case Code::down: current = std::min(here + 1, many - 1); break;
-        case Code::pageup: moved(here > page ? here - page : 0, top_ > page ? top_ - page : 0); break;
-        case Code::pagedown: moved(std::min(here + page, many - 1), top_ + page); break;
+        case Code::pageup: move_current(here > page ? here - page : 0, top_ > page ? top_ - page : 0); break;
+        case Code::pagedown: move_current(std::min(here + page, many - 1), top_ + page); break;
         case Code::home: current = 0; break;
         case Code::end: current = many - 1; break;
         case Code::enter: {
@@ -182,7 +182,7 @@ void List::reorder_by_mouse(MouseEvent& what) {
     notify(one);
 }
 
-// The wheel moves the view; a click makes a row current (`clicked`) and tells `Followed` for an
+// The wheel moves the view; a click makes a row current (`click_row`) and tells `Followed` for an
 // address under it, a double click tells `Picked`.
 void List::answer_mouse(MouseEvent& what) {
     if (what.press == Press::wheel) {
@@ -190,7 +190,7 @@ void List::answer_mouse(MouseEvent& what) {
 
         const std::size_t was = top_;
 
-        top(stepped(top_, -static_cast<long long>(wheeled) * what.steps));
+        set_top(stepped(top_, -static_cast<long long>(wheeled) * what.steps));
 
         if (top_ != was) what.take();
 
@@ -214,7 +214,7 @@ void List::answer_mouse(MouseEvent& what) {
     }
 
     current = *row;
-    clicked(*row, what.at.x - inset().left);
+    click_row(*row, what.at.x - inset().left);
 
     const Sides in = inset();
     const int wide = area().size.wide - in.left - in.right;
@@ -222,7 +222,7 @@ void List::answer_mouse(MouseEvent& what) {
 
     if (at >= extent()) return;
 
-    std::string address = controlling::addressed(wide, what.at.x - in.left, rendering(), [this, at](Canvas& onto) { drawn(onto, at, States{}); });
+    std::string address = controlling::addressed(wide, what.at.x - in.left, rendering(), [this, at](Canvas& onto) { draw_row(onto, at, States{}); });
 
     if (address.empty()) return;
 
@@ -244,7 +244,7 @@ void List::mark(std::size_t row, bool on) {
     if (on) marks_.insert(at, row);
     else marks_.erase(at);
 
-    redrawn(row, 1);
+    repaint_rows(row, 1);
 }
 
 // Whether the row `row` is marked.
@@ -256,7 +256,7 @@ void List::unmark() {
 
     marks_.clear();
 
-    for (const std::size_t one : were) redrawn(one, 1);
+    for (const std::size_t one : were) repaint_rows(one, 1);
 }
 
 // Edits the cell of the row `row` in the column `column`: a field (class "editor") over the cell's
@@ -279,10 +279,10 @@ void List::edit(std::size_t row, std::size_t column, std::string text, std::size
     editor_ = &made;
     edited_ = row;
     column_ = column;
-    editing_.add(made.on<Blurred>([this](Blurred&) { left(); }));
+    editing_.add(made.on<Blurred>([this](Blurred&) { take_left_field(); }));
     current = row;
 
-    seated(inner());
+    seat_field(inner());
     made.focus();
     focusing_ = !made.focused();
     relayout();
@@ -305,11 +305,11 @@ void List::unedit() {
 
     if (had) focus();
 
-    redrawn(row, 1);
+    repaint_rows(row, 1);
 }
 
 // The focus left the field of the cell edited: `Entered` with its text, marked as left.
-void List::left() {
+void List::take_left_field() {
     if (editor_ == nullptr) return;
 
     Entered one{*edited_, *editor_->text, true};
@@ -318,7 +318,7 @@ void List::left() {
 }
 
 // The edit of the cell given up: the field closes and the list tells `Abandoned` with its row.
-void List::abandoned() {
+void List::abandon_edit() {
     if (!edited_) return;
 
     const std::size_t row = *edited_;
@@ -335,7 +335,7 @@ std::size_t List::extent() const { return model_->rows(); }
 
 // Shows the rows from `row` on, as far as the last row lets the view stay full; only a paint, and
 // the view tells `Scrolled`.
-void List::top(std::size_t row) {
+void List::set_top(std::size_t row) {
     const std::size_t many = extent();
     const std::size_t made = std::min(row, many > window_ ? many - window_ : 0);
 
@@ -344,8 +344,8 @@ void List::top(std::size_t row) {
     top_ = made;
 
     repaint();
-    seated(inner());
-    scrolled();
+    seat_field(inner());
+    tell_scrolled();
 }
 
 // The least room: the layout gives a view its size (a weight, a seat), not the number of its rows,
@@ -368,14 +368,14 @@ void List::arrange(Area inside) {
 
     if (window_ > 0 && here >= top_ + window_) top_ = here - window_ + 1;
 
-    seated(inside);
+    seat_field(inside);
 
     if (focusing_ && editor_ != nullptr) {
         editor_->focus();
         focusing_ = !editor_->focused();
     }
 
-    if (window_ != was || top_ != from) scrolled();
+    if (window_ != was || top_ != from) tell_scrolled();
 }
 
 // The inside of the list: its box but the border and padding.
@@ -387,7 +387,7 @@ Area List::inner() const {
 
 // Lays the field of the cell edited over the cell, in the inside `inside`, while its row is in
 // the view; without room while it is not.
-void List::seated(Area inside) {
+void List::seat_field(Area inside) {
     if (editor_ == nullptr) return;
 
     if (*edited_ >= top_ && *edited_ < top_ + window_) {
@@ -432,7 +432,7 @@ void List::paint(Canvas& onto) const {
         Canvas line = onto.within(Area{{0, y}, {onto.size().wide, 1}});
 
         line.fill(Area{{0, 0}, line.size()}, look({}, states));
-        drawn(line, row, states);
+        draw_row(line, row, states);
     }
 }
 
@@ -441,8 +441,8 @@ int List::above() const { return 0; }
 
 // Something carried over the spot `screen` of the screen: on the first row shown with rows above
 // it, or on the last with rows below, the list leans that way and, unless it already does, moves
-// its view a row that way in 100 ms (`crept`); elsewhere it leans no way.
-void List::leaned(Spot screen) {
+// its view a row that way in 100 ms (`creep`); elsewhere it leans no way.
+void List::lean(Spot screen) {
     const std::optional<Spot> here = local(screen);
     const std::optional<std::size_t> row = here ? under(*here) : std::nullopt;
 
@@ -457,13 +457,13 @@ void List::leaned(Spot screen) {
 
     if (leaning_ == 0 || crawling_ || crawl_.waiting() || in == nullptr) return;
 
-    crawl_ = in->after(std::chrono::milliseconds{100}, [this](Timer& self) { crept(self); });
+    crawl_ = in->after(std::chrono::milliseconds{100}, [this](Timer& self) { creep(self); });
 }
 
 // The time of a step came: the load is asked where it is now (`Document::shifted`), and when it
 // leans on an edge still, the view moves a row that way, the load is over the rows it shows now
 // and the next step comes in 100 ms.
-void List::crept(Timer& self) {
+void List::creep(Timer& self) {
     Document* in = document();
 
     if (in == nullptr || in->carried() == nullptr) return;
@@ -473,7 +473,7 @@ void List::crept(Timer& self) {
     in->shifted();
 
     if (leaning_ != 0) {
-        top(leaning_ < 0 ? top_ - 1 : top_ + 1);
+        set_top(leaning_ < 0 ? top_ - 1 : top_ + 1);
         in->shifted();
         self.again(std::chrono::milliseconds{100});
     }
@@ -482,7 +482,7 @@ void List::crept(Timer& self) {
 }
 
 // The first column of the row `row` on `onto`, a canvas of the row's width.
-void List::drawn(Canvas& onto, std::size_t row, States states) const { written(onto, model_->entry(row, 0), Edge::start, states); }
+void List::draw_row(Canvas& onto, std::size_t row, States states) const { draw_entry(onto, model_->entry(row, 0), Edge::start, states); }
 
 // Where the text of the column `column` of the row `row` stands in a row `wide` columns wide: for
 // a list, which shows the first column, all the row.
@@ -494,7 +494,7 @@ Area List::cell(std::size_t row, std::size_t column, int wide) const {
 }
 
 // A click at the column `x` of the row `row`, after it became current: nothing more for a list.
-void List::clicked(std::size_t row, int x) {
+void List::click_row(std::size_t row, int x) {
     (void)row;
     (void)x;
 }
@@ -502,7 +502,7 @@ void List::clicked(std::size_t row, int x) {
 // The entry `one` on `onto`, a canvas of its width, stood as `align` says: in the look of its part
 // in `states` (a part of its own fills the canvas), or of the row without one; its marks in the
 // looks of their parts, cut with the glyph `elide` as it asks.
-void List::written(Canvas& onto, const Entry& one, Edge align, States states) const {
+void List::draw_entry(Canvas& onto, const Entry& one, Edge align, States states) const {
     const Look plain = one.part.empty() ? look({}, states) : look(one.part, states);
     std::vector<Look> marked;
 
@@ -527,7 +527,7 @@ std::size_t List::shown() const {
 Sides List::inset() const { return controlling::boxed(style()); }
 
 // Paints again the rows from `from` on, `count` of them, where they stand in the view.
-void List::redrawn(std::size_t from, std::size_t count) {
+void List::repaint_rows(std::size_t from, std::size_t count) {
     const std::size_t start = std::max(from, top_);
     const std::size_t end = std::min(from + count, top_ + window_);
 
@@ -587,7 +587,7 @@ std::size_t List::placed_at(std::size_t position) const {
 // painted again, a change paints its rows, and a reset takes the marks away and paints all. The
 // row edited moves with the rows before it; when it goes, or the model is reset, the edit is
 // abandoned (`Abandoned`).
-void List::changed(const Changes& what) {
+void List::follow_changes(const Changes& what) {
     const std::size_t many = extent();
     const std::size_t from = what.from;
     const std::size_t count = what.count;
@@ -596,7 +596,7 @@ void List::changed(const Changes& what) {
         const std::size_t row = *edited_;
 
         if (what.kind == Changes::Kind::reset || (what.kind == Changes::Kind::removed && row >= from && row < from + count)) {
-            abandoned();
+            abandon_edit();
         } else if (what.kind == Changes::Kind::inserted && from <= row) {
             edited_ = row + count;
         } else if (what.kind == Changes::Kind::removed && row >= from + count) {
@@ -617,7 +617,7 @@ void List::changed(const Changes& what) {
 
             if (many > count && from <= *current) current = *current + count;
 
-            if (!before) redrawn(from, window_);
+            if (!before) repaint_rows(from, window_);
 
             break;
         }
@@ -641,13 +641,13 @@ void List::changed(const Changes& what) {
 
                 repaint();
             } else if (!before) {
-                redrawn(std::max(from, top_), window_);
+                repaint_rows(std::max(from, top_), window_);
             }
 
             break;
         }
 
-        case Changes::Kind::changed: redrawn(from, count); return;
+        case Changes::Kind::changed: repaint_rows(from, count); return;
 
         case Changes::Kind::reset:
             marks_.clear();
@@ -658,37 +658,37 @@ void List::changed(const Changes& what) {
             break;
     }
 
-    seated(inner());
-    scrolled();
+    seat_field(inner());
+    tell_scrolled();
 }
 
 // The current row changed: the row lit before and the new one are painted again, and the view
 // moves to show the new one.
-void List::lit() {
+void List::light_current() {
     const std::size_t here = shown();
 
     if (here == lit_) return;
 
-    redrawn(lit_, 1);
+    repaint_rows(lit_, 1);
 
     lit_ = here;
 
-    if (window_ > 0 && here < top_) top(here);
-    else if (window_ > 0 && here >= top_ + window_) top(here - window_ + 1);
+    if (window_ > 0 && here < top_) set_top(here);
+    else if (window_ > 0 && here >= top_ + window_) set_top(here - window_ + 1);
 
-    redrawn(here, 1);
+    repaint_rows(here, 1);
 }
 
 // Makes `row` current and moves the view to start at `view`, as far as the rows let it; the current
 // row then stays in the view.
-void List::moved(std::size_t row, std::size_t view) {
-    top(view);
+void List::move_current(std::size_t row, std::size_t view) {
+    set_top(view);
 
     current = row;
 }
 
 // Tells the view's bar that the rows, the window or the view moved.
-void List::scrolled() {
+void List::tell_scrolled() {
     Scrolled one;
 
     notify(one);
@@ -760,7 +760,7 @@ void Table::paint(Canvas& onto) const {
 int Table::above() const { return *heading ? 1 : 0; }
 
 // The cells of the row `row`, each in its column; a cell that spans takes the rest of the row.
-void Table::drawn(Canvas& onto, std::size_t row, States states) const {
+void Table::draw_row(Canvas& onto, std::size_t row, States states) const {
     const std::vector<int> widths = spread(onto.size().wide);
     int at = 0;
 
@@ -771,7 +771,7 @@ void Table::drawn(Canvas& onto, std::size_t row, States states) const {
         const int room = entry.spans ? onto.size().wide - at : widths[one];
         Canvas cell = onto.within(Area{{at, 0}, {std::max(room, 0), 1}});
 
-        written(cell, entry, (*columns)[one].align, states);
+        draw_entry(cell, entry, (*columns)[one].align, states);
 
         if (entry.spans) return;
 
@@ -779,7 +779,7 @@ void Table::drawn(Canvas& onto, std::size_t row, States states) const {
     }
 }
 
-// Where the cell of the column `column` stands in a row `wide` columns wide: where `drawn` puts it
+// Where the cell of the column `column` stands in a row `wide` columns wide: where `draw_row` puts it
 // (the rest of the row for the last column, or one past the last).
 Area Table::cell(std::size_t row, std::size_t column, int wide) const {
     (void)row;
@@ -857,7 +857,7 @@ Tree::Tree(std::shared_ptr<TreeModel> model) : List(std::move(model)) {
 // leaf), a space and its first column. With `branches` the indent holds the lines of the branches
 // (the part "branch"): down from every level whose row has more below it, and into the row from
 // the left, a joint when more follow it at its level and a corner at the last.
-void Tree::drawn(Canvas& onto, std::size_t row, States states) const {
+void Tree::draw_row(Canvas& onto, std::size_t row, States states) const {
     const int depth = std::max(tree().depth(row), 0);
     const int indent = 2 * depth;
     const Branch branch = tree().branch(row);
@@ -877,7 +877,7 @@ void Tree::drawn(Canvas& onto, std::size_t row, States states) const {
 
     Canvas rest = onto.within(Area{{indent + 2, 0}, {std::max(onto.size().wide - indent - 2, 0), 1}});
 
-    written(rest, model().entry(row, 0), Edge::start, states);
+    draw_entry(rest, model().entry(row, 0), Edge::start, states);
 }
 
 // Where the text of the row `row` stands in a row `wide` columns wide: past its indent, its mark and
@@ -891,7 +891,7 @@ Area Tree::cell(std::size_t row, std::size_t column, int wide) const {
 }
 
 // A click on the mark of a branch at `x` opens or closes it.
-void Tree::clicked(std::size_t row, int x) {
+void Tree::click_row(std::size_t row, int x) {
     const Branch branch = tree().branch(row);
 
     if (branch == Branch::leaf || x != 2 * std::max(tree().depth(row), 0)) return;
@@ -927,7 +927,7 @@ Scroll::Scroll(Scrollable& one) : view_(one.weak_from_this()) {
     set_classes({"scroll"});
     set_state(State::focus, one.focused());
 
-    hooks_.add(one.on<Scrolled>([this](Scrolled&) { moved(); }));
+    hooks_.add(one.on<Scrolled>([this](Scrolled&) { follow_view(); }));
     hooks_.add(one.on<Focused>([this](Focused&) { set_state(State::focus, true); }));
     hooks_.add(one.on<Blurred>([this](Blurred&) { set_state(State::focus, false); }));
 
@@ -940,7 +940,7 @@ Scroll::Scroll(Scrollable& one) : view_(one.weak_from_this()) {
             if (what.axis != Axis::vertical) return;
 
             what.take();
-            shown->top(stepped(shown->top(), -static_cast<long long>(wheeled) * what.steps));
+            shown->set_top(stepped(shown->top(), -static_cast<long long>(wheeled) * what.steps));
 
             return;
         }
@@ -955,7 +955,7 @@ Scroll::Scroll(Scrollable& one) : view_(one.weak_from_this()) {
 
         if (grip_) {
             what.take();
-            dragged(y - *grip_);
+            drag_thumb(y - *grip_);
 
             return;
         }
@@ -971,9 +971,9 @@ Scroll::Scroll(Scrollable& one) : view_(one.weak_from_this()) {
         const std::size_t window = std::max<std::size_t>(shown->window(), 1);
 
         if (y < thumb->from) {
-            shown->top(shown->top() > window ? shown->top() - window : 0);
+            shown->set_top(shown->top() > window ? shown->top() - window : 0);
         } else if (y >= thumb->from + thumb->length) {
-            shown->top(shown->top() + window);
+            shown->set_top(shown->top() + window);
         } else {
             grip_ = y - thumb->from;
             capture();
@@ -1021,7 +1021,7 @@ int Scroll::track() const {
 
 // The view moved, or its rows or its window changed: the bar is painted again where the thumb
 // moves, and not at all when it stands as it stood, as when a row comes far from the view.
-void Scroll::moved() {
+void Scroll::follow_view() {
     const std::optional<Thumb> now = thumb(track());
 
     if (now == shown_) return;
@@ -1041,10 +1041,10 @@ std::optional<Thumb> Scroll::thumb(int high) const {
 
 // The thumb dragged to start at the row `y` of the track: the view moves to the place that stands
 // for it, rounded to the nearest.
-void Scroll::dragged(int y) {
+void Scroll::drag_thumb(int y) {
     Scrollable* shown = view();
 
-    if (shown != nullptr) shown->top(top_at(*shown, track(), y));
+    if (shown != nullptr) shown->set_top(top_at(*shown, track(), y));
 }
 
 // Where the thumb of `view` stands in a track `track` rows long: as long as the window is to all

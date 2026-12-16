@@ -651,7 +651,7 @@ TRIAL("Terminal: Shift with the page keys walks the history; output or a key bri
 
     SAME(shown.row(0), std::string{"line 16"});
 
-    shown.terminal->top(2);
+    shown.terminal->set_top(2);
     shown.settled();
 
     SAME(shown.row(0), std::string{"line 2"});
@@ -661,7 +661,7 @@ TRIAL("Terminal: Shift with the page keys walks the history; output or a key bri
     SAME(shown.row(0), std::string{"line 16"});
     SAME(shown.typed(), std::string{"q"});
 
-    shown.terminal->top(1000);
+    shown.terminal->set_top(1000);
     shown.settled();
 
     SAME(shown.row(0), std::string{"line 16"});
@@ -971,7 +971,7 @@ TRIAL("Terminal: a hidden prompt shortens the history walked, and the view keeps
     for (int at = 0; at < 20; ++at) lines += "line " + std::to_string(at) + "\r\n";
 
     shown.shows(lines + "\x1b]133;A\x07$ ");
-    shown.terminal->top(0);
+    shown.terminal->set_top(0);
     shown.settled();
 
     SAME(shown.row(0), std::string{"line 0"});
