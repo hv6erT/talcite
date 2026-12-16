@@ -66,7 +66,7 @@ public:
             marks_.push_back(std::move(one));
         }
 
-        pager_->marks(marks_);
+        pager_->set_marks(marks_);
     }
 
     // The pages of `prose` read in order on the program's loop and added, each after the line of

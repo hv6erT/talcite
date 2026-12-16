@@ -996,7 +996,7 @@ struct App::Held {
 
     // Tells the document shown what the terminal is.
     void displayed() const {
-        if (onto != nullptr) onto->display(Display{able.size, able.colors, able.unicode, able.rendering, able.graphics, able.blocks, able.cell});
+        if (onto != nullptr) onto->set_display(Display{able.size, able.colors, able.unicode, able.rendering, able.graphics, able.blocks, able.cell});
     }
 
     // Takes away and forgets every kitty picture, on leaving and when handing the terminal over:
@@ -1075,7 +1075,7 @@ App::~App() {
     }
 
     if (held.onto != nullptr) {
-        held.onto->homed(nullptr);
+        held.onto->set_home(nullptr);
         held.onto->app_ = nullptr;
     }
 
@@ -1130,7 +1130,7 @@ void App::show(Document& one) {
     Held& held = *held_;
 
     if (held.onto != nullptr && held.onto != &one) {
-        held.onto->homed(nullptr);
+        held.onto->set_home(nullptr);
         held.onto->app_ = nullptr;
     }
 
@@ -1138,9 +1138,9 @@ void App::show(Document& one) {
 
     held.onto = &one;
     one.app_ = this;
-    one.homed(&held.loop);
+    one.set_home(&held.loop);
 
-    one.double_click(held.console->double_click());
+    one.set_double_click(held.console->double_click());
 
     held.displayed();
 
@@ -1198,7 +1198,7 @@ void App::draw() {
     Held& held = *held_;
 
     const std::uint64_t before = held.framed;
-    const Surface& surface = held.onto->frame();
+    const Surface& surface = held.onto->make_frame();
     const Size size = surface.size();
     const Graphics kind = held.able.graphics == Graphics::sixel && (held.able.cell.wide <= 0 || held.able.cell.high <= 0) ? Graphics::none : held.able.graphics;
     const Frame made{surface, kind, Area{{0, 0}, {size.wide, kind == Graphics::sixel ? size.high - 1 : size.high}}};
@@ -1371,7 +1371,7 @@ bool App::turn() {
 
         Ended told{why};
 
-        held.onto->delivered(told, *held.onto);
+        held.onto->deliver(told, *held.onto);
     };
 
     if (held.away > 0) {

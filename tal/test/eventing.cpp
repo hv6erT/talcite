@@ -119,14 +119,14 @@ struct Stage {
     Hooks hooks;
 
     Stage() {
-        document.display({.screen = {20, 2}, .colors = Colors::rgb, .unicode = true});
+        document.set_display({.screen = {20, 2}, .colors = Colors::rgb, .unicode = true});
 
         strip = &document.children().add<Strip>();
         first = &strip->children().add<Knob>(4);
         middle = &strip->children().add<Knob>(4, false);
         last = &strip->children().add<Knob>(4);
 
-        (void)document.frame();
+        (void)document.make_frame();
     }
 
     // Notes every key event `one` hears in `phase`, under `name`.
@@ -151,7 +151,7 @@ TRIAL("Events: down from the root through capture, back up through bubble, the t
     }
 
     stage.last->focus();
-    stage.document.key(Key{U'x'});
+    stage.document.deliver_key(Key{U'x'});
 
     SAME(stage.heard, (std::vector<std::string>{"document:capture@last", "strip:capture@last", "last:capture@last", "last:bubble@last",
                                                 "strip:bubble@last", "document:bubble@last"}));
@@ -166,7 +166,7 @@ TRIAL("Events: taking an event stops it and cancels the default actions") {
     stage.hooks.add(stage.strip->on<KeyEvent>([](KeyEvent& one) { one.take(); }, Phase::capture));
     stage.listen(*stage.first, "first", Phase::capture);
 
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
 
     OUGHT(stage.heard.empty());
     OUGHT(cancelled);
@@ -184,13 +184,13 @@ TRIAL("Events: default actions go from the target up, and the first that takes e
         one.take();
     }));
 
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
 
     SAME(done, (std::vector<std::string>{"first", "taking"}));
     OUGHT(stage.first->focused());
 
     stage.hooks = Hooks{};
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
 
     OUGHT(stage.last->focused());
 }
@@ -207,17 +207,17 @@ TRIAL("Events: a hook that goes takes its handler with it, also while the event 
 
     second = stage.document.on<KeyEvent>([&later](KeyEvent&) { ++later; });
 
-    stage.document.key(Key{U'a'});
+    stage.document.deliver_key(Key{U'a'});
     SAME(earlier, 1);
     SAME(later, 0);
 
     Hook moved = std::move(first);
 
-    stage.document.key(Key{U'a'});
+    stage.document.deliver_key(Key{U'a'});
     SAME(earlier, 2);
 
     moved = Hook{};
-    stage.document.key(Key{U'a'});
+    stage.document.deliver_key(Key{U'a'});
     SAME(earlier, 2);
 }
 
@@ -285,28 +285,28 @@ TRIAL("Focus: Tab and Shift+Tab go through the nodes that take it in tree order,
 
     Knob& fourth = stage.strip->children().add<Knob>(4);
 
-    (void)stage.document.frame();
+    (void)stage.document.make_frame();
 
     OUGHT(stage.document.focused() == nullptr);
 
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
     OUGHT(stage.first->focused());
     OUGHT(stage.first->states().has(State::focus));
 
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
     OUGHT(stage.last->focused());
     OUGHT(!stage.first->states().has(State::focus));
 
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
     OUGHT(fourth.focused());
 
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
     OUGHT(stage.first->focused());
 
-    stage.document.key(Key{Code::tab, Mods{.shift = true}});
+    stage.document.deliver_key(Key{Code::tab, Mods{.shift = true}});
     OUGHT(fourth.focused());
 
-    stage.document.key(Key{Code::tab, Mods{.shift = true}});
+    stage.document.deliver_key(Key{Code::tab, Mods{.shift = true}});
     OUGHT(stage.last->focused());
 
     stage.middle->focus();
@@ -328,7 +328,7 @@ TRIAL("Focus: an inactive node takes none, and making it inactive passes the foc
     stage.first->focus();
     OUGHT(stage.last->focused());
 
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
     OUGHT(stage.last->focused());
 
     stage.strip->enable(false);
@@ -337,7 +337,7 @@ TRIAL("Focus: an inactive node takes none, and making it inactive passes the foc
 
     stage.strip->enable(true);
     stage.first->enable(true);
-    stage.document.key(Key{Code::tab});
+    stage.document.deliver_key(Key{Code::tab});
     OUGHT(stage.first->focused());
 
     stage.first->takes(false);
@@ -410,7 +410,7 @@ TRIAL("Focus: removing the node that has it passes it on, and keys go to the doc
     (void)stage.strip->children().remove(*stage.first);
     OUGHT(stage.document.focused() == nullptr);
 
-    stage.document.key(Key{U'q'});
+    stage.document.deliver_key(Key{U'q'});
     stage.document.paste("pasted");
 
     SAME(got, (std::vector<std::string>{"document", "pasted"}));
@@ -444,7 +444,7 @@ TRIAL("Mouse: the deepest active node under the pointer, a later sibling on top,
 
     Node& above = stage.document.children().add<Node>();
 
-    (void)stage.document.frame();
+    (void)stage.document.make_frame();
     got.clear();
     stage.hooks.add(above.on<MouseEvent>([&got, &above](MouseEvent& event) { got.emplace_back(&above, event.at); }));
     stage.document.mouse(Press::move, MouseButton::none, Spot{1, 0});
@@ -457,7 +457,7 @@ TRIAL("Mouse: a press gives the focus to the deepest node on the way that takes 
     Stage stage;
     Node& inside = stage.last->children().add<Node>();
 
-    (void)stage.document.frame();
+    (void)stage.document.make_frame();
 
     stage.document.mouse(Press::down, MouseButton::left, Spot{9, 0});
     OUGHT(stage.last->focused());
@@ -578,12 +578,12 @@ TRIAL("Arranged: every arranged node hears it; a repaint goes into the same fram
 
     stage.first->label = "x";
 
-    (void)stage.document.frame();
+    (void)stage.document.make_frame();
     SAME(arranged, 1);
     OUGHT(stage.document.due());
     SAME(stage.document.tally().painted, std::uint64_t{6});
 
-    (void)stage.document.frame();
+    (void)stage.document.make_frame();
     SAME(arranged, 1);
     OUGHT(!stage.document.due());
 }
@@ -595,7 +595,7 @@ TRIAL("Timers: ring on the document's clock, earliest first; a dropped one never
     Timer sooner = stage.document.after(50ms, [&rang](Timer&) { rang.push_back("sooner"); });
     Timer same = stage.document.after(100ms, [&rang](Timer& one) {
         rang.push_back("same");
-        one.again(30ms);
+        one.restart(30ms);
     });
     std::optional<Timer> dropped{stage.document.after(10ms, [&rang](Timer&) { rang.push_back("dropped"); })};
 

@@ -230,7 +230,7 @@ std::size_t Recording::steps() const { return steps_ ? steps_->all.size() : 0; }
 // large), each with the opacity and smoothing it was recorded with; on a raster of the recording's
 // size and blending as it would have been drawn there. The pen's state is as before afterwards,
 // also when a step throws, as a raster refuses a path the matrix carries beyond the numbers.
-void Recording::played(Pen& onto) const {
+void Recording::play(Pen& onto) const {
     if (!steps_) return;
 
     const Matrix base = onto.placed();
@@ -260,8 +260,8 @@ void Recording::played(Pen& onto) const {
             }
 
             onto.place(one.matrix.then(base));
-            onto.opacity(one.opacity);
-            onto.smoothing(one.smooth);
+            onto.set_opacity(one.opacity);
+            onto.set_smoothing(one.smooth);
 
             switch (one.kind) {
             case Step::Kind::clip: onto.clip(one.path, one.rule); break;

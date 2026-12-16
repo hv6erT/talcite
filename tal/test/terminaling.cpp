@@ -1031,7 +1031,7 @@ TRIAL("Terminal: a double click on half a wide character takes its word; a selec
 TRIAL("Terminal: the terminal's own colors under the program's defaults, links over wide characters, a steady cursor") {
     Shown shown;
 
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "terminal", "style": {"ink": "#ff0000"}}], "glyphs": {}})"));
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "terminal", "style": {"ink": "#ff0000"}}], "glyphs": {}})"));
     shown.shows("x\x1b[32my\x1b[0m\x1b]8;;https://x.pl/\x07日\x1b]8;;\x07\x1b[2 q");
 
     OUGHT(shown.scene.at({0, 0}).look.ink == (tal::Color{255, 0, 0}));

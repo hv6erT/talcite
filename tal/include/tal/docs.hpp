@@ -116,21 +116,21 @@ public:
 
     [[nodiscard]] virtual Task<Shot> shot() = 0;
 
-    [[nodiscard]] virtual Task<void> resized(media::Size size) = 0;
+    [[nodiscard]] virtual Task<void> resize(media::Size size) = 0;
 
-    [[nodiscard]] virtual Task<void> went(std::string address) = 0;
+    [[nodiscard]] virtual Task<void> go_to(std::string address) = 0;
 
-    [[nodiscard]] virtual Task<void> stepped(Step step) = 0;
+    [[nodiscard]] virtual Task<void> step(Step step) = 0;
 
-    [[nodiscard]] virtual Task<void> clicked(double x, double y) = 0;
+    [[nodiscard]] virtual Task<void> click(double x, double y) = 0;
 
-    [[nodiscard]] virtual Task<void> wheeled(double dx, double dy) = 0;
+    [[nodiscard]] virtual Task<void> wheel(double dx, double dy) = 0;
 
-    [[nodiscard]] virtual Task<void> keyed(Key key) = 0;
+    [[nodiscard]] virtual Task<void> press_key(Key key) = 0;
 
-    [[nodiscard]] virtual Task<void> typed(std::string text) = 0;
+    [[nodiscard]] virtual Task<void> type(std::string text) = 0;
 
-    [[nodiscard]] virtual Task<void> zoomed(double factor) = 0;
+    [[nodiscard]] virtual Task<void> zoom(double factor) = 0;
 
     [[nodiscard]] virtual Task<Change> changed(std::uint64_t after) = 0;
 };
@@ -141,7 +141,7 @@ public:
 
     [[nodiscard]] static std::shared_ptr<Browser> builtin();
 
-    [[nodiscard]] virtual Task<std::shared_ptr<Browsed>> opened(std::string address, Browsing how, media::Size size) = 0;
+    [[nodiscard]] virtual Task<std::shared_ptr<Browsed>> open(std::string address, Browsing how, media::Size size) = 0;
 };
 
 class Renderers final : public Renderer {
@@ -165,7 +165,7 @@ public:
 
     [[nodiscard]] std::string_view name() const override { return name_; }
 
-    [[nodiscard]] Task<std::shared_ptr<Browsed>> opened(std::string address, Browsing how, media::Size size) override;
+    [[nodiscard]] Task<std::shared_ptr<Browsed>> open(std::string address, Browsing how, media::Size size) override;
 
 private:
     std::vector<std::shared_ptr<Browser>> links_;
@@ -267,13 +267,13 @@ class ScriptedBrowser : public Browser {
 public:
     [[nodiscard]] std::string_view name() const override { return "scripted"; }
 
-    [[nodiscard]] Task<std::shared_ptr<Browsed>> opened(std::string address, Browsing how, media::Size size) override;
+    [[nodiscard]] Task<std::shared_ptr<Browsed>> open(std::string address, Browsing how, media::Size size) override;
 
-    void changed(std::string title, std::string address, bool loading = false, bool back = false, bool forward = false);
+    void tell_changed(std::string title, std::string address, bool loading = false, bool back = false, bool forward = false);
 
-    void refused(Refusal refusal);
+    void tell_refused(Refusal refusal);
 
-    void lost();
+    void tell_lost();
 
     std::vector<std::string> addresses;
     std::vector<Browsing> ways;

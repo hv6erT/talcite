@@ -576,8 +576,8 @@ TRIAL("Decoder: every value reaches the document as its event") {
     std::vector<std::string> among;
     Hooks hooks;
 
-    sheet.display({.screen = {20, 5}, .colors = Colors::mono, .unicode = false});
-    (void)sheet.frame();
+    sheet.set_display({.screen = {20, 5}, .colors = Colors::mono, .unicode = false});
+    (void)sheet.make_frame();
 
     hooks.add(sheet.on<KeyEvent>([&among](KeyEvent& what) { among.push_back(spoken(Struck{what.key})); }));
     hooks.add(sheet.on<MouseEvent>([&among](MouseEvent& what) {

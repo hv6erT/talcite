@@ -493,7 +493,7 @@ void dispatched(const Heard& one, Document& onto) {
     static_assert(std::variant_size_v<Heard> == 6, "every value a decoder gives is delivered here");
 
     if (const auto* struck = std::get_if<Struck>(&one)) {
-        onto.key(struck->key);
+        onto.deliver_key(struck->key);
     } else if (const auto* moused = std::get_if<Moused>(&one)) {
         onto.mouse(moused->press, moused->button, moused->where, moused->mods, 0, Axis::vertical, moused->pixel);
     } else if (const auto* wheeled = std::get_if<Wheeled>(&one)) {
@@ -501,7 +501,7 @@ void dispatched(const Heard& one, Document& onto) {
     } else if (const auto* pasted = std::get_if<Pasted>(&one)) {
         onto.paste(pasted->text);
     } else if (const auto* windowed = std::get_if<Windowed>(&one)) {
-        onto.window(windowed->in);
+        onto.tell_window_focus(windowed->in);
     }
 }
 

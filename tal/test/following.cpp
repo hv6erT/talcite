@@ -252,7 +252,7 @@ TRIAL("Following: a click on an address in a label tells Followed, and the docum
 
         label.marks = std::vector<Mark>{Mark{4, 16, {}, "https://x.pl"}};
         shown.listen(label);
-        shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "label", "style": {"padding": [1, 0, 0, 2]}}], "glyphs": {}})"));
+        shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "label", "style": {"padding": [1, 0, 0, 2]}}], "glyphs": {}})"));
         shown.show();
         shown.scene.click({4, 1});
         shown.scene.click({17, 0});
@@ -323,7 +323,7 @@ TRIAL("Following: a click on an address in a list, a table and a tree") {
         tal::List& list = shown.document.children().add<tal::List>(std::make_shared<Rows>());
 
         shown.listen(list);
-        shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list", "style": {"padding": [0, 0, 0, 2]}}], "glyphs": {}})"));
+        shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list", "style": {"padding": [0, 0, 0, 2]}}], "glyphs": {}})"));
         shown.show();
         shown.scene.click({1, 0});
         shown.scene.click({5, 1});
@@ -370,7 +370,7 @@ TRIAL("Following: Enter or a click on an address in a page opens it") {
     Shown shown;
     tal::Pager& pager = shown.document.children().add<tal::Pager>(std::make_shared<tal::Text>("one\nhttps://x.pl two\n"));
 
-    pager.marks({tal::Stretch{tal::Place{1, 0}, tal::Place{1, 12}, "link", "https://x.pl"}});
+    pager.set_marks({tal::Stretch{tal::Place{1, 0}, tal::Place{1, 12}, "link", "https://x.pl"}});
     shown.show();
     pager.focus();
     shown.scene.click({3, 1});
@@ -397,7 +397,7 @@ TRIAL("Following: a new sheet on a live document restyles every window, its fram
 
     OUGHT(before.has_value());
 
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [
         {"select": "window", "style": {"border": "twin", "padding": [0, 2, 0, 2], "paper": "#000080"}},
         {"select": "label", "style": {"ink": "#ffff00"}}], "glyphs": {}})"));
     shown.settled();
@@ -425,7 +425,7 @@ TRIAL("Following: a node describes its tree, and in a debug build Ctrl+F12 shows
     reader.set_id("reader");
     reader.share(tal::Share{1, 0});
     shown.hooks.add(shown.document.on<tal::KeyEvent>([&fell](tal::KeyEvent& one) { fell.push_back(one.key.code()); }));
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [
         {"select": "label.big", "style": {"ink": "#ffff00", "paper": "#000080", "bold": true}}], "glyphs": {}})"));
     shown.show();
     reader.focus();

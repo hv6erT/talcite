@@ -159,8 +159,8 @@ std::string row(const Surface& one, int y) {
 std::unique_ptr<Document> documented(int wide, int high, std::string_view sheet = R"({"rules": []})") {
     auto made = std::make_unique<Document>();
 
-    made->sheet(StyleSheet::parsed(sheet));
-    made->display({.screen = {wide, high}, .colors = Colors::rgb, .unicode = true});
+    made->set_sheet(StyleSheet::parsed(sheet));
+    made->set_display({.screen = {wide, high}, .colors = Colors::rgb, .unicode = true});
 
     return made;
 }
@@ -255,13 +255,13 @@ TRIAL("Box: margin, border and padding around the content, bounded by the room")
     Label& one = top->children().add<Label>("abc");
 
     one.set_classes({"boxed"});
-    (void)top->frame();
+    (void)top->make_frame();
 
     SAME(one.measured(Limits{{0, 0}, {tal::endless, tal::endless}}), (Size{9, 4}));
     SAME(one.measured(Limits{{12, 0}, {tal::endless, 3}}), (Size{12, 3}));
     SAME(one.area(), (Area{{2, 1}, {18, 5}}));
 
-    const Surface& screen = top->frame();
+    const Surface& screen = top->make_frame();
 
     SAME(screen.at({2, 1}).cluster, std::string{"\u250c"});
     SAME(screen.at({3, 1}).cluster, std::string{"\u2500"});
@@ -277,7 +277,7 @@ TRIAL("Box: margin, border and padding around the content, bounded by the room")
 
     top->children().remove(one);
     holder.set_classes({"boxed"});
-    (void)top->frame();
+    (void)top->make_frame();
 
     SAME(holder.area(), (Area{{2, 1}, {18, 5}}));
     SAME(held.area(), (Area{{2, 1}, {14, 3}}));
@@ -309,16 +309,16 @@ TRIAL("Frame: nothing changed, nothing done; one leaf changed, only its line is 
     Label& left = line.children().add<Label>("left");
     Label& right = line.children().add<Label>("right");
 
-    (void)top->frame();
+    (void)top->make_frame();
     OUGHT(!top->due());
 
-    (void)top->frame();
+    (void)top->make_frame();
     SAME(top->tally(), Tally{});
 
     left.text = "LEFT";
     OUGHT(top->due());
 
-    const Surface& screen = top->frame();
+    const Surface& screen = top->make_frame();
 
     SAME(top->tally().measured, std::uint64_t{3});
     SAME(top->tally().arranged, std::uint64_t{3});
@@ -334,17 +334,17 @@ TRIAL("Frame: only nodes that meet the damage are painted, and only there") {
     Label& left = line.children().add<Label>("left");
     Label& right = line.children().add<Label>("right");
 
-    (void)top->frame();
+    (void)top->make_frame();
     SAME(top->tally().painted, std::uint64_t{4});
 
     right.text = "RIGHT";
 
-    (void)top->frame();
+    (void)top->make_frame();
     SAME(top->tally().painted, std::uint64_t{3});
 
     right.again();
 
-    const Surface& screen = top->frame();
+    const Surface& screen = top->make_frame();
 
     SAME(top->tally().painted, std::uint64_t{3});
     SAME(top->tally().measured, std::uint64_t{3});
@@ -359,16 +359,16 @@ TRIAL("Frame: a node that grows moves the ones after it, and the old places are 
 
     line.children().add<Label>("cd");
 
-    SAME(row(top->frame(), 0), std::string{"abcd        "});
+    SAME(row(top->make_frame(), 0), std::string{"abcd        "});
 
     left.text = "abcde";
-    SAME(row(top->frame(), 0), std::string{"abcdecd     "});
+    SAME(row(top->make_frame(), 0), std::string{"abcdecd     "});
 
     left.text = "a";
-    SAME(row(top->frame(), 0), std::string{"acd         "});
+    SAME(row(top->make_frame(), 0), std::string{"acd         "});
 
     (void)line.children().remove(left);
-    SAME(row(top->frame(), 0), std::string{"cd          "});
+    SAME(row(top->make_frame(), 0), std::string{"cd          "});
 }
 
 TRIAL("Paint: background and border first, then the content, then the children, the later on top") {
@@ -379,7 +379,7 @@ TRIAL("Paint: background and border first, then the content, then the children, 
     pane.children().add<Label>("abcdefghij");
     pane.children().add<Label>("XY");
 
-    const Surface& screen = top->frame();
+    const Surface& screen = top->make_frame();
 
     SAME(row(screen, 0), std::string{"\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2557"});
     SAME(row(screen, 1), std::string{"\u2551XY    \u2551"});
@@ -400,27 +400,27 @@ TRIAL("Style: classes and states from the sheet, an ancestor's class restyling w
 
     one.set_classes({"label"});
 
-    const Surface& screen = top->frame();
+    const Surface& screen = top->make_frame();
 
     OUGHT(screen.at({0, 0}).look.bold);
     SAME(one.key_look().ink, (std::optional<tal::Color>{tal::Color{128, 0, 0}}));
     SAME(one.key_glyph(), std::string_view{"\u2026"});
 
     one.lit(true);
-    (void)top->frame();
-    OUGHT(top->frame().at({0, 0}).look.reverse);
+    (void)top->make_frame();
+    OUGHT(top->make_frame().at({0, 0}).look.reverse);
 
     line.add_class("loud");
-    (void)top->frame();
+    (void)top->make_frame();
     SAME(top->tally().measured, std::uint64_t{0});
     SAME(top->tally().styled, std::uint64_t{2});
-    OUGHT(top->frame().at({0, 0}).look.under);
+    OUGHT(top->make_frame().at({0, 0}).look.under);
 
     line.drop_class("loud");
     line.add_class("wide");
-    (void)top->frame();
+    (void)top->make_frame();
     OUGHT(top->tally().measured > 0);
-    SAME(row(top->frame(), 0).substr(0, 5), std::string{"  x  "});
+    SAME(row(top->make_frame(), 0).substr(0, 5), std::string{"  x  "});
     OUGHT(line.has_class("wide"));
     OUGHT(!line.has_class("loud"));
 }
@@ -429,7 +429,7 @@ TRIAL("Property: a layout property lays out, the same value does nothing") {
     auto top = documented(10, 1);
     Label& one = top->children().add<Label>("ab");
 
-    (void)top->frame();
+    (void)top->make_frame();
 
     one.text = "ab";
     OUGHT(!top->due());
@@ -445,13 +445,13 @@ TRIAL("Display: a new size or level makes the whole screen again") {
     Label& one = top->children().add<Label>("ab");
 
     one.set_classes({"label"});
-    (void)top->frame();
-    OUGHT(top->frame().at({0, 0}).look.ink.has_value());
+    (void)top->make_frame();
+    OUGHT(top->make_frame().at({0, 0}).look.ink.has_value());
 
-    top->display({.screen = {8, 2}, .colors = Colors::mono, .unicode = true});
+    top->set_display({.screen = {8, 2}, .colors = Colors::mono, .unicode = true});
     OUGHT(top->due());
 
-    const Surface& screen = top->frame();
+    const Surface& screen = top->make_frame();
 
     SAME(screen.size(), (Size{8, 2}));
     OUGHT(screen.at({0, 0}).look.bold);
@@ -466,7 +466,7 @@ TRIAL("Clip: a child shows only inside its parent's border") {
     narrow.set_classes({"thin"});
     narrow.children().add<Label>("abcdefgh");
 
-    const Surface& screen = top->frame();
+    const Surface& screen = top->make_frame();
 
     SAME(narrow.area().size, (Size{4, 2}));
     SAME(row(screen, 0), std::string{"abcd      "});

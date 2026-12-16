@@ -127,7 +127,7 @@ void Pattern::place(const Matrix& where) {
 // A new subpath at `to`.
 void Path::move(Point to) {
     finite({to.x, to.y});
-    added(Piece{.kind = Kind::move, .points = {to, Point{}, Point{}}});
+    append_piece(Piece{.kind = Kind::move, .points = {to, Point{}, Point{}}});
     start_ = to;
     last_ = to;
 }
@@ -142,7 +142,7 @@ void Path::line(Point to) {
         return;
     }
 
-    added(Piece{.kind = Kind::line, .points = {to, Point{}, Point{}}});
+    append_piece(Piece{.kind = Kind::line, .points = {to, Point{}, Point{}}});
     last_ = to;
 }
 
@@ -150,9 +150,9 @@ void Path::line(Point to) {
 void Path::quad(Point control, Point to) {
     finite({control.x, control.y, to.x, to.y});
 
-    if (!last_) started(control);
+    if (!last_) start_at(control);
 
-    added(Piece{.kind = Kind::quad, .points = {control, to, Point{}}});
+    append_piece(Piece{.kind = Kind::quad, .points = {control, to, Point{}}});
     last_ = to;
 }
 
@@ -160,9 +160,9 @@ void Path::quad(Point control, Point to) {
 void Path::cubic(Point first, Point second, Point to) {
     finite({first.x, first.y, second.x, second.y, to.x, to.y});
 
-    if (!last_) started(first);
+    if (!last_) start_at(first);
 
-    added(Piece{.kind = Kind::cubic, .points = {first, second, to}});
+    append_piece(Piece{.kind = Kind::cubic, .points = {first, second, to}});
     last_ = to;
 }
 
@@ -210,13 +210,13 @@ void Path::ellipse(Point center, double rx, double ry, double turn, double from,
     finite({begin.x, begin.y, end.x, end.y});
 
     if (last_) {
-        added(Piece{.kind = Kind::line, .points = {begin, Point{}, Point{}}});
+        append_piece(Piece{.kind = Kind::line, .points = {begin, Point{}, Point{}}});
     } else {
-        added(Piece{.kind = Kind::move, .points = {begin, Point{}, Point{}}});
+        append_piece(Piece{.kind = Kind::move, .points = {begin, Point{}, Point{}}});
         start_ = begin;
     }
 
-    added(Piece{.kind = Kind::arc, .points = {center, end, Point{}}, .rx = rx, .ry = ry, .turn = turn, .from = from, .sweep = sweep});
+    append_piece(Piece{.kind = Kind::arc, .points = {center, end, Point{}}, .rx = rx, .ry = ry, .turn = turn, .from = from, .sweep = sweep});
     last_ = end;
 }
 
@@ -240,20 +240,20 @@ void Path::rectangle(Rect box) {
 void Path::close() {
     if (!last_ || pieces_.empty() || pieces_.back().kind == Kind::close) return;
 
-    added(Piece{.kind = Kind::close});
+    append_piece(Piece{.kind = Kind::close});
     last_ = start_;
 }
 
 // A new subpath at `at`, for a curve that came with no point.
-void Path::started(Point at) {
-    added(Piece{.kind = Kind::move, .points = {at, Point{}, Point{}}});
+void Path::start_at(Point at) {
+    append_piece(Piece{.kind = Kind::move, .points = {at, Point{}, Point{}}});
     start_ = at;
     last_ = at;
 }
 
 // `one` added; after a closed subpath anything but a move first moves back to its start. Throws
 // Trouble full past `most_pieces`.
-void Path::added(const Piece& one) {
+void Path::append_piece(const Piece& one) {
     const bool reopened = !pieces_.empty() && pieces_.back().kind == Kind::close && one.kind != Kind::move && one.kind != Kind::close;
 
     if (pieces_.size() + (reopened ? 2 : 1) > most_pieces) throw Trouble{tal::Kind::full, "A path of more than " + std::to_string(most_pieces) + " pieces."};

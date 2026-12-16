@@ -772,7 +772,7 @@ struct Page::Kept {
 };
 
 
-// A page with no document yet, in the class "page". The keys nobody took go to `keyed`: for a
+// A page with no document yet, in the class "page". The keys nobody took go to `take_key`: for a
 // page the arrows, the page keys, Home and End move the view, and without wrapping the arrows to
 // the sides move it sideways; Enter tells `Followed` for the current mark when it has an address,
 // as a click on such a mark does (a click with Ctrl is the terminal's, which opens the link
@@ -803,19 +803,19 @@ Page::Page() : kept_(std::make_unique<Kept>(*this)) {
 
         kept.fresh = true;
 
-        refreshed();
-        served();
-        scrolled();
+        refresh();
+        serve();
+        tell_scrolled();
     }));
 
-    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { keyed(what); }));
+    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { take_key(what); }));
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (what.press == Press::wheel) {
             const int by = -wheeled * what.steps;
 
             if (what.axis == Axis::vertical) {
-                if (slid(by)) what.take();
+                if (slide(by)) what.take();
 
                 return;
             }
@@ -843,26 +843,26 @@ Page::Page() : kept_(std::make_unique<Kept>(*this)) {
         if (mark == kept_->marks.end()) return;
 
         what.take();
-        followed(static_cast<std::size_t>(mark - kept_->marks.begin()));
+        follow_mark(static_cast<std::size_t>(mark - kept_->marks.begin()));
     }));
 }
 
 // The keys of a page that nobody took, without Ctrl or Alt: the arrows, the page keys, Home and
 // End move the view, the arrows to the sides sideways without wrapping, and Enter follows the
 // current mark when it has an address.
-void Page::keyed(KeyEvent& what) {
+void Page::take_key(KeyEvent& what) {
     if (what.key.mods().ctrl || what.key.mods().alt) return;
 
     const int page = std::max(kept_->sized.high, 1);
 
     switch (what.key.code()) {
-        case Code::up: (void)slid(-1); break;
-        case Code::down: (void)slid(1); break;
-        case Code::pageup: (void)slid(-page); break;
-        case Code::pagedown: (void)slid(page); break;
+        case Code::up: (void)slide(-1); break;
+        case Code::down: (void)slide(1); break;
+        case Code::pageup: (void)slide(-page); break;
+        case Code::pagedown: (void)slide(page); break;
         case Code::home:
             shift = 0;
-            first(0);
+            set_first(0);
             break;
         case Code::end: end(); break;
         case Code::left:
@@ -878,7 +878,7 @@ void Page::keyed(KeyEvent& what) {
         case Code::enter:
             if (!*current || kept_->marks.at(**current).address.empty()) return;
 
-            followed(**current);
+            follow_mark(**current);
             break;
         default: return;
     }
@@ -902,7 +902,7 @@ std::size_t Page::first() const { return kept_->top; }
 
 // Puts the line `line` at the top, the last line when it lies past it, and no further down than the
 // last row stays at the bottom.
-void Page::first(std::size_t line) {
+void Page::set_first(std::size_t line) {
     Kept& kept = *kept_;
 
     if (!kept.spool) return;
@@ -918,11 +918,11 @@ void Page::first(std::size_t line) {
     kept.fresh = true;
 
     (void)kept.placed();
-    (void)moved(0);
+    (void)move_view(0);
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 }
 
 // Shows the last line at the bottom. The end of a document read in windows is known only after
@@ -940,7 +940,7 @@ void Page::end() {
     if (!many) {
         kept.ending = true;
 
-        served();
+        serve();
 
         return;
     }
@@ -952,7 +952,7 @@ void Page::end() {
     if (!from) {
         kept.ending = true;
 
-        served();
+        serve();
 
         return;
     }
@@ -965,7 +965,7 @@ void Page::end() {
         if (!last) {
             kept.ending = true;
 
-            served();
+            serve();
 
             return;
         }
@@ -980,19 +980,19 @@ void Page::end() {
 
     const int high = std::max(kept.sized.high, 1);
 
-    (void)moved(1 - high);
+    (void)move_view(1 - high);
 
     const std::optional<int> rows = kept.ahead_of(high);
 
     kept.ending = rows && *rows < high;
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 }
 
 // Puts the marks `all` on the page, in the order of their starts, with none current.
-void Page::marks(std::vector<Stretch> all) {
+void Page::set_marks(std::vector<Stretch> all) {
     std::sort(all.begin(), all.end(), sooner);
 
     kept_->marks = std::move(all);
@@ -1012,11 +1012,11 @@ void Page::reach(std::size_t mark) {
 
     current = mark;
 
-    if (!revealed(one.from)) return;
+    if (!reveal(one.from)) return;
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 }
 
 // How far the view goes: in lines when they are known and short, in bytes otherwise.
@@ -1058,7 +1058,7 @@ void Page::set_top(std::size_t row) {
     if (!kept.spool) return;
 
     if (kept.lined()) {
-        first(row);
+        set_first(row);
 
         return;
     }
@@ -1067,7 +1067,7 @@ void Page::set_top(std::size_t row) {
 
     jump(row);
 
-    if (kept.row_at == was && row > was) (void)slid(1);
+    if (kept.row_at == was && row > was) (void)slide(1);
 }
 
 // Shows the document of `given`. The view keeps its line, the last when the document is shorter;
@@ -1085,11 +1085,11 @@ void Page::hold(std::shared_ptr<Spool> given) {
     if (const std::optional<std::size_t> many = lines(); many && kept.top >= *many) kept.top = *many > 0 ? *many - 1 : 0;
 
     (void)kept.placed();
-    (void)moved(0);
+    (void)move_view(0);
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 }
 
 // How many bytes the document has; none without one.
@@ -1121,7 +1121,7 @@ void Page::jump(std::uint64_t byte) {
     if (kept.spool->stalled()) {
         kept.sought = byte;
 
-        served();
+        serve();
 
         return;
     }
@@ -1131,7 +1131,7 @@ void Page::jump(std::uint64_t byte) {
     if (!from) {
         kept.sought = byte;
 
-        served();
+        serve();
 
         return;
     }
@@ -1144,7 +1144,7 @@ void Page::jump(std::uint64_t byte) {
         if (!row) {
             kept.sought = byte;
 
-            served();
+            serve();
 
             return;
         }
@@ -1157,14 +1157,14 @@ void Page::jump(std::uint64_t byte) {
     kept.row_at = start;
     kept.fresh = true;
 
-    (void)moved(0);
+    (void)move_view(0);
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 }
 
-// Reads the window from `from` of `most` bytes and gives it to `arrived`: nothing for a document at
+// Reads the window from `from` of `most` bytes and gives it to `take_window`: nothing for a document at
 // hand, which orders nothing.
 void Page::order(std::uint64_t from, std::size_t most) {
     (void)from;
@@ -1173,7 +1173,7 @@ void Page::order(std::uint64_t from, std::size_t most) {
 
 // The window read from `from` has come: laying the rows out goes on, and so does the end or the
 // jump that waited for it.
-void Page::arrived(std::uint64_t from, Bytes got) {
+void Page::take_window(std::uint64_t from, Bytes got) {
     Kept& kept = *kept_;
 
     kept.spool->arrived(from, std::move(got));
@@ -1182,9 +1182,9 @@ void Page::arrived(std::uint64_t from, Bytes got) {
 
     if (kept.ending) end();
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 }
 
 // The document changed from the line `line` on, at once and whole, as an editor tells after its
@@ -1192,7 +1192,7 @@ void Page::arrived(std::uint64_t from, Bytes got) {
 // last when fewer are left) and so does its top row, found again in the line, and the rows are laid
 // out with the next frame. Laying out at every change would cost a frame per change when many come
 // at once.
-void Page::edited(std::size_t line) {
+void Page::forget_lines_from(std::size_t line) {
     Kept& kept = *kept_;
 
     if (!kept.spool) return;
@@ -1222,16 +1222,16 @@ void Page::edited(std::size_t line) {
 
 // Moves the view as little as shows the place `where`, as `reach` does for a mark.
 void Page::show(Place where) {
-    if (!revealed(where)) return;
+    if (!reveal(where)) return;
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 }
 
 // Paints the stretches `all` over the rows and the marks in the look of the page in the state
 // `select`, as an editor shows its selection and its block.
-void Page::lit(std::vector<Range> all) {
+void Page::light_stretches(std::vector<Range> all) {
     if (all == kept_->lit) return;
 
     kept_->lit = std::move(all);
@@ -1381,7 +1381,7 @@ void Page::arrange(Area inside) {
     if (kept.settling) {
         kept.settling = false;
 
-        (void)moved(0);
+        (void)move_view(0);
     }
 
     if (kept.wish) {
@@ -1389,12 +1389,12 @@ void Page::arrange(Area inside) {
 
         kept.wish.reset();
 
-        (void)revealed(where);
+        (void)reveal(where);
     }
 
     spread();
-    served();
-    scrolled();
+    serve();
+    tell_scrolled();
 }
 
 // The rows, the marks over them in the looks of their parts (the current one in the state
@@ -1564,7 +1564,7 @@ void Page::spread() {
 }
 
 // Lays the rows out again after the view moved, and paints.
-void Page::refreshed() {
+void Page::refresh() {
     spread();
     repaint();
 }
@@ -1574,7 +1574,7 @@ void Page::refreshed() {
 // last row stands at the bottom; that holds for no step too, and puts a jump to the last page in
 // order. A row the spool does not have yet is not the end: the step stops at what there is. It lays
 // nothing out and tells nothing, so that a move in two steps tells once.
-bool Page::moved(int rows) {
+bool Page::move_view(int rows) {
     Kept& kept = *kept_;
 
     if (!kept.spool) return false;
@@ -1600,14 +1600,14 @@ bool Page::moved(int rows) {
     return true;
 }
 
-// Moves the view by `rows` rows of the screen as `moved` does, and when it moved lays the rows out
+// Moves the view by `rows` rows of the screen as `move_view` does, and when it moved lays the rows out
 // and tells `Scrolled`; gives whether it moved.
-bool Page::slid(int rows) {
-    if (!moved(rows)) return false;
+bool Page::slide(int rows) {
+    if (!move_view(rows)) return false;
 
-    refreshed();
-    served();
-    scrolled();
+    refresh();
+    serve();
+    tell_scrolled();
 
     return true;
 }
@@ -1615,7 +1615,7 @@ bool Page::slid(int rows) {
 // Moves the view as little as shows the place `where`: not at all when it shows, to the top when it
 // lies above, to the bottom when below, and without wrapping sideways as far as needed. Gives
 // whether the view moved. Before the page has a size, the place waits for it.
-bool Page::revealed(Place where) {
+bool Page::reveal(Place where) {
     Kept& kept = *kept_;
 
     if (kept.sized.high <= 0 || kept.sized.wide <= 0) {
@@ -1663,20 +1663,20 @@ bool Page::revealed(Place where) {
     kept.row_at = start;
     kept.fresh = true;
 
-    if (!above) (void)moved(-std::max(kept.sized.high - 1, 0));
+    if (!above) (void)move_view(-std::max(kept.sized.high - 1, 0));
 
     return true;
 }
 
 // Hands the spool's order of a window to `order`.
-void Page::served() {
+void Page::serve() {
     if (!kept_->spool) return;
 
     if (const std::optional<Spool::Order> one = kept_->spool->ordered()) order(one->from, one->most);
 }
 
 // Tells `Scrolled`, for a scrollbar beside the page.
-void Page::scrolled() {
+void Page::tell_scrolled() {
     Scrolled one;
 
     notify(one);
@@ -1684,7 +1684,7 @@ void Page::scrolled() {
 
 // Tells `Followed` with the address of the mark `mark`; when nobody takes it, the document opens
 // the address (`Document::follow`).
-void Page::followed(std::size_t mark) {
+void Page::follow_mark(std::size_t mark) {
     Followed one{kept_->marks.at(mark).address};
 
     notify(one);
@@ -1718,7 +1718,7 @@ Pager::Pager(fs::File file, Bytes head) : file_(std::move(file)) {
     wrap = true;
 
     scope_.emplace();
-    scope_->run(opened(std::move(head)));
+    scope_->run(learn_size(std::move(head)));
 }
 
 // The size of the document in bytes, once known.
@@ -1728,13 +1728,13 @@ std::optional<std::uint64_t> Pager::size() const { return whole(); }
 std::uint64_t Pager::at() const { return Page::at().value_or(0); }
 
 // Moves the view to the row holding the byte `byte`; past the end, to the last line.
-void Pager::at(std::uint64_t byte) { jump(byte); }
+void Pager::jump_to(std::uint64_t byte) { jump(byte); }
 
 // Reads the window in the pager's scope; only a pager of a file orders one.
-void Pager::order(std::uint64_t from, std::size_t most) { scope_->run(fetched(from, most)); }
+void Pager::order(std::uint64_t from, std::size_t most) { scope_->run(fetch_window(from, most)); }
 
 // Learns the size of the file and shows it, its head at hand.
-Task<void> Pager::opened(Bytes head) {
+Task<void> Pager::learn_size(Bytes head) {
     std::uint64_t much = 0;
     std::optional<Trouble> trouble;
 
@@ -1755,7 +1755,7 @@ Task<void> Pager::opened(Bytes head) {
 
 // Reads the window from `from` and gives it to the page; a read that fails ends the document where
 // it got and tells `Unread`.
-Task<void> Pager::fetched(std::uint64_t from, std::size_t most) {
+Task<void> Pager::fetch_window(std::uint64_t from, std::size_t most) {
     Bytes got;
     std::optional<Trouble> trouble;
 
@@ -1765,7 +1765,7 @@ Task<void> Pager::fetched(std::uint64_t from, std::size_t most) {
         trouble = why;
     }
 
-    arrived(from, std::move(got));
+    take_window(from, std::move(got));
 
     if (!trouble) co_return;
 

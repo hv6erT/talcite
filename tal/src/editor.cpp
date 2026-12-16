@@ -161,7 +161,7 @@ Editor::Editor(std::shared_ptr<Text> text, std::shared_ptr<Undo> undo, Port<Clip
 
     hold(held.lines);
 
-    held.told = held.text->on<Edited>([this](Edited& what) { heard(what); });
+    held.told = held.text->on<Edited>([this](Edited& what) { follow_edit(what); });
 
     hooks_.add(on<Changed>([this](Changed& what) {
         Held& kept = *held_;
@@ -170,12 +170,12 @@ Editor::Editor(std::shared_ptr<Text> text, std::shared_ptr<Undo> undo, Port<Clip
 
         if (kept.inner || (!what.of(cursor) && !what.of(anchor))) return;
 
-        stood(fitted(*cursor), *anchor ? std::optional<Place>{fitted(**anchor)} : std::nullopt);
+        set_cursor(fitted(*cursor), *anchor ? std::optional<Place>{fitted(**anchor)} : std::nullopt);
 
         kept.column.reset();
         kept.undo->seal();
 
-        settled();
+        settle();
     }));
 
     hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
@@ -186,7 +186,7 @@ Editor::Editor(std::shared_ptr<Text> text, std::shared_ptr<Undo> undo, Port<Clip
 
             kept.dragging = false;
 
-            if (*anchor == std::optional<Place>{*cursor}) stood(*cursor, std::nullopt);
+            if (*anchor == std::optional<Place>{*cursor}) set_cursor(*cursor, std::nullopt);
 
             return;
         }
@@ -195,7 +195,7 @@ Editor::Editor(std::shared_ptr<Text> text, std::shared_ptr<Undo> undo, Port<Clip
             if (!kept.dragging) return;
 
             what.take();
-            dragged(what.at);
+            drag_to(what.at);
 
             return;
         }
@@ -207,7 +207,7 @@ Editor::Editor(std::shared_ptr<Text> text, std::shared_ptr<Undo> undo, Port<Clip
         const Place place = aimed(what.at);
 
         if (what.press == Press::double_click) {
-            worded(place);
+            select_word(place);
 
             return;
         }
@@ -218,12 +218,12 @@ Editor::Editor(std::shared_ptr<Text> text, std::shared_ptr<Undo> undo, Port<Clip
         kept.dragging = true;
 
         if (what.mods.shift) {
-            went(place, true);
+            go_to(place, true);
 
             return;
         }
 
-        went(place, false);
+        go_to(place, false);
     }));
 
     hooks_.add(otherwise<PasteEvent>([this](PasteEvent& what) {
@@ -270,7 +270,7 @@ int Editor::column() const {
 }
 
 // Puts the cursor at the start of the line `which`, the last line past it, with nothing selected.
-void Editor::line(std::size_t which) { went(Place{std::min(which, held_->text->lines() - 1), 0}, false); }
+void Editor::go_to_line(std::size_t which) { go_to(Place{std::min(which, held_->text->lines() - 1), 0}, false); }
 
 // Puts `what` where the selection is, or at the cursor, as one step of the history that joins no
 // other; the cursor goes after it. Nothing while read-only, and nothing put in place of nothing is
@@ -286,7 +286,7 @@ void Editor::insert(std::string_view what) {
 
     one->pieces.push_back(Change::Piece{where.from, held.text->between(where.from, where.upto), cleaned});
 
-    (void)made(std::move(one), true);
+    (void)make_change(std::move(one), true);
 }
 
 // Undoes the last step of the history, with nothing selected: the cursor goes where it stood
@@ -303,10 +303,10 @@ bool Editor::undo() {
 
     if (!held.undo->undo()) return false;
 
-    if (step != nullptr && step->whole) stood(step->before, std::nullopt);
-    else if (held.landing) stood(*held.landing, std::nullopt);
+    if (step != nullptr && step->whole) set_cursor(step->before, std::nullopt);
+    else if (held.landing) set_cursor(*held.landing, std::nullopt);
 
-    settled();
+    settle();
 
     return true;
 }
@@ -321,9 +321,9 @@ bool Editor::redo() {
 
     if (!held.undo->redo()) return false;
 
-    if (held.landing) stood(*held.landing, std::nullopt);
+    if (held.landing) set_cursor(*held.landing, std::nullopt);
 
-    settled();
+    settle();
 
     return true;
 }
@@ -365,7 +365,7 @@ Task<bool> Editor::cut() {
 
     one->pieces.push_back(Change::Piece{now->from, what, {}});
 
-    co_return made(std::move(one), true);
+    co_return make_change(std::move(one), true);
 }
 
 // Puts the clipboard's text where the selection is, or at the cursor, as `insert` does; false while
@@ -392,13 +392,13 @@ void Editor::mark() {
     Held& held = *held_;
 
     if (held.marking) {
-        blocked();
+        end_block();
     } else {
         held.block = Range{*cursor, *cursor};
         held.marking = true;
     }
 
-    settled();
+    settle();
 }
 
 // The block, its ends in order: while it is being marked, from its start to the cursor.
@@ -417,7 +417,7 @@ void Editor::unblock() {
     held_->block.reset();
     held_->marking = false;
 
-    settled();
+    settle();
 }
 
 // Puts a copy of the block at the cursor as one step, the cursor after it; the block stays and
@@ -428,7 +428,7 @@ bool Editor::copy_block() {
 
     if (!editable()) return false;
 
-    blocked();
+    end_block();
 
     if (!held.block) return false;
 
@@ -436,7 +436,7 @@ bool Editor::copy_block() {
 
     one->pieces.push_back(Change::Piece{*cursor, {}, held.text->between(held.block->from, held.block->upto)});
 
-    return made(std::move(one), true);
+    return make_change(std::move(one), true);
 }
 
 // Moves the block to the cursor as one step; the block then covers it there and the cursor stands
@@ -447,7 +447,7 @@ bool Editor::move_block() {
 
     if (!editable()) return false;
 
-    blocked();
+    end_block();
 
     if (!held.block || (held.block->from <= *cursor && *cursor <= held.block->upto)) return false;
 
@@ -459,11 +459,11 @@ bool Editor::move_block() {
     one->pieces.push_back(Change::Piece{was.from, what, {}});
     one->pieces.push_back(Change::Piece{target, {}, what});
 
-    if (!made(std::move(one), true)) return false;
+    if (!make_change(std::move(one), true)) return false;
 
     held.block = Range{target, *cursor};
 
-    settled();
+    settle();
 
     return true;
 }
@@ -475,7 +475,7 @@ bool Editor::erase_block() {
 
     if (!editable()) return false;
 
-    blocked();
+    end_block();
 
     if (!held.block) return false;
 
@@ -483,7 +483,7 @@ bool Editor::erase_block() {
 
     one->pieces.push_back(Change::Piece{held.block->from, held.text->between(held.block->from, held.block->upto), {}});
 
-    return made(std::move(one), false);
+    return make_change(std::move(one), false);
 }
 
 // Finds `how` from the cursor on, or back before it: forth from the end of the selection, back from
@@ -499,11 +499,11 @@ bool Editor::find(const Comb& how, bool back) {
 
     if (!got) return false;
 
-    stood(back ? got->from : got->upto, back ? got->upto : got->from);
+    set_cursor(back ? got->from : got->upto, back ? got->upto : got->from);
 
     held_->column.reset();
 
-    settled();
+    settle();
 
     return true;
 }
@@ -526,7 +526,7 @@ bool Editor::replace(const Comb& how, std::string_view with) {
 
             change->pieces.push_back(Change::Piece{range->from, held.text->between(range->from, range->upto), unified(with)});
 
-            done = made(std::move(change), true);
+            done = make_change(std::move(change), true);
         }
     }
 
@@ -557,14 +557,14 @@ std::size_t Editor::replace_all(const Comb& how, std::string_view with) {
 
     const std::size_t many = change->pieces.size();
 
-    (void)made(std::move(change), false);
+    (void)make_change(std::move(change), false);
 
     return many;
 }
 
 // The editor's keys, as the constructor tells; keys it does not take go on to the nodes above, the
 // up and down keys too when there is no row to go to.
-void Editor::keyed(KeyEvent& what) {
+void Editor::take_key(KeyEvent& what) {
     Held& held = *held_;
     const Key key = what.key;
     const Mods mods = key.mods();
@@ -575,7 +575,7 @@ void Editor::keyed(KeyEvent& what) {
     if (mods.ctrl) {
         if (code != Code::left && code != Code::right) return;
 
-        went(word(*cursor, code == Code::right), mods.shift);
+        go_to(word(*cursor, code == Code::right), mods.shift);
         what.take();
 
         return;
@@ -588,19 +588,19 @@ void Editor::keyed(KeyEvent& what) {
             std::string one;
 
             text::encoded(one, key.letter());
-            typed(one);
+            type(one);
 
             break;
         }
-        case Code::enter: typed("\n"); break;
-        case Code::backspace: erased(false); break;
+        case Code::enter: type("\n"); break;
+        case Code::backspace: erase(false); break;
         case Code::remove:
             if (mods.shift) return;
 
-            erased(true);
+            erase(true);
             break;
         case Code::left:
-        case Code::right: went(stepped(*cursor, code == Code::right), mods.shift); break;
+        case Code::right: go_to(stepped(*cursor, code == Code::right), mods.shift); break;
         case Code::up:
         case Code::down:
         case Code::pageup:
@@ -612,14 +612,14 @@ void Editor::keyed(KeyEvent& what) {
 
             if (!to) return;
 
-            went(*to, mods.shift);
+            go_to(*to, mods.shift);
 
             held.column = column;
 
             break;
         }
-        case Code::home: went(Place{cursor->line, 0}, mods.shift); break;
-        case Code::end: went(Place{cursor->line, held.text->line(cursor->line).size()}, mods.shift); break;
+        case Code::home: go_to(Place{cursor->line, 0}, mods.shift); break;
+        case Code::end: go_to(Place{cursor->line, held.text->line(cursor->line).size()}, mods.shift); break;
         default: return;
     }
 
@@ -638,12 +638,12 @@ std::optional<Caret> Editor::caret() const {
 // Follows a change of the text: the spool, the cursor, the anchor and the block go along (the block
 // goes when nothing is left of it, unless it is being marked), the page lays the changed lines out
 // again, and the end of the change is kept for the cursor of a change of this editor's own.
-void Editor::heard(const Edited& what) {
+void Editor::follow_edit(const Edited& what) {
     Held& held = *held_;
 
     held.lines->edited(what.from.line, what.upto.line, what.end.line);
 
-    stood(shifted(*cursor, what, false), *anchor ? std::optional<Place>{shifted(**anchor, what, false)} : std::nullopt);
+    set_cursor(shifted(*cursor, what, false), *anchor ? std::optional<Place>{shifted(**anchor, what, false)} : std::nullopt);
 
     if (held.block) {
         held.block->from = shifted(held.block->from, what, true);
@@ -658,14 +658,14 @@ void Editor::heard(const Edited& what) {
     held.landing = what.end;
     held.column.reset();
 
-    edited(what.from.line);
-    lighted();
+    forget_lines_from(what.from.line);
+    light_selection();
 }
 
 // Does the change `one` and, when the text changed, keeps it in the history with the cursor as it
 // stood before; with `landing` the cursor goes to the end of what it did last, otherwise it stays
 // where the change moved it, and nothing is selected. Gives whether the text changed.
-bool Editor::made(std::unique_ptr<Change> one, bool landing) {
+bool Editor::make_change(std::unique_ptr<Change> one, bool landing) {
     Held& held = *held_;
 
     one->before = *cursor;
@@ -677,15 +677,15 @@ bool Editor::made(std::unique_ptr<Change> one, bool landing) {
 
     held.undo->push(std::move(one));
 
-    stood(landing ? *held.landing : *cursor, std::nullopt);
+    set_cursor(landing ? *held.landing : *cursor, std::nullopt);
 
-    settled();
+    settle();
 
     return true;
 }
 
 // Types `what` at the cursor, over the selection, as typing that joins the typing before it.
-void Editor::typed(std::string_view what) {
+void Editor::type(std::string_view what) {
     Held& held = *held_;
 
     if (!editable()) return;
@@ -695,12 +695,12 @@ void Editor::typed(std::string_view what) {
 
     one->pieces.push_back(Change::Piece{where.from, held.text->between(where.from, where.upto), std::string{what}});
 
-    (void)made(std::move(one), true);
+    (void)make_change(std::move(one), true);
 }
 
 // Erases the selection, or else the character after the cursor (`forth`) or before it, a line end
 // too, as erasing that joins the erasing before it; nothing past the ends of the text.
-void Editor::erased(bool forth) {
+void Editor::erase(bool forth) {
     Held& held = *held_;
 
     if (!editable()) return;
@@ -719,24 +719,24 @@ void Editor::erased(bool forth) {
 
     one->pieces.push_back(Change::Piece{where->from, held.text->between(where->from, where->upto), {}});
 
-    (void)made(std::move(one), true);
+    (void)make_change(std::move(one), true);
 }
 
 // Moves the cursor to `to`: `stretching` the selection from where the cursor stood, otherwise
 // selecting nothing. Typing after it joins no typing before it.
-void Editor::went(Place to, bool stretching) {
+void Editor::go_to(Place to, bool stretching) {
     Held& held = *held_;
 
-    stood(to, stretching ? std::optional<Place>{(*anchor).value_or(*cursor)} : std::nullopt);
+    set_cursor(to, stretching ? std::optional<Place>{(*anchor).value_or(*cursor)} : std::nullopt);
 
     held.column.reset();
     held.undo->seal();
 
-    settled();
+    settle();
 }
 
 // Sets the cursor and the anchor as the editor's own doing, which its handler of `Changed` lets be.
-void Editor::stood(Place to, std::optional<Place> from) {
+void Editor::set_cursor(Place to, std::optional<Place> from) {
     Held& held = *held_;
 
     held.inner = true;
@@ -746,21 +746,21 @@ void Editor::stood(Place to, std::optional<Place> from) {
 }
 
 // Lights the selection and the block, and paints again, for the cursor too.
-void Editor::lighted() {
+void Editor::light_selection() {
     std::vector<Range> all;
 
     if (const std::optional<Range> one = selected()) all.push_back(*one);
 
     if (const std::optional<Range> one = block()) all.push_back(*one);
 
-    lit(std::move(all));
+    light_stretches(std::move(all));
     repaint();
 }
 
 // Lights the selection and the block and shows the cursor, after the editor moved it or changed the
 // text; a change from elsewhere leaves the view where it is.
-void Editor::settled() {
-    lighted();
+void Editor::settle() {
+    light_selection();
     show(*cursor);
 }
 
@@ -783,27 +783,27 @@ Place Editor::aimed(Spot at) {
 
 // Stretches the selection to the cell `at` while the mouse drags; past the top or the bottom the
 // view goes a row that way, as far as the mouse goes on moving.
-void Editor::dragged(Spot at) {
+void Editor::drag_to(Spot at) {
     const Style& style = this->style();
     const int top = (style.border == Border::none ? 0 : 1) + style.padding.top;
     const int y = at.y - top;
     const Place place = aimed(at);
 
     if (y >= 0 && y < high()) {
-        went(place, true);
+        go_to(place, true);
 
         return;
     }
 
     const std::optional<Place> past = beyond(place, y < 0 ? -1 : 1, across(place).value_or(0));
 
-    went(past.value_or(place), true);
+    go_to(past.value_or(place), true);
 }
 
 // Selects the word at `at`, or the run of spaces or of other characters there: the cluster at the
 // place, the one before it at the end of the line. The press before a double click took the column
 // kept for the up and down keys already.
-void Editor::worded(Place at) {
+void Editor::select_word(Place at) {
     const std::string_view line = held_->text->line(at.line);
     const text::Rendering how = rendering();
     const std::size_t here = at.byte < line.size() ? at.byte : text::before(line, line.size(), how);
@@ -815,14 +815,14 @@ void Editor::worded(Place at) {
 
     while (upto < line.size() && lettered(line, upto) == kind) upto = text::after(line, upto, how);
 
-    stood(Place{at.line, upto}, Place{at.line, from});
+    set_cursor(Place{at.line, upto}, Place{at.line, from});
 
-    settled();
+    settle();
 }
 
 // Ends marking the block at the cursor, from the start it was marked from: its ends in order, and a
 // block of nothing goes.
-void Editor::blocked() {
+void Editor::end_block() {
     Held& held = *held_;
 
     if (!held.marking) return;

@@ -89,7 +89,7 @@ Timer& Timer::operator=(Timer&& other) noexcept {
 }
 
 // Sets the timer to ring `wait` from now by its document's clock, whether or not it rang.
-void Timer::again(std::chrono::milliseconds wait) {
+void Timer::restart(std::chrono::milliseconds wait) {
     if (state_ == nullptr) return;
 
     state_->when = state_->clock->now() + wait;
@@ -99,11 +99,11 @@ void Timer::again(std::chrono::milliseconds wait) {
 // Whether the timer is set and has not rung yet.
 bool Timer::waiting() const { return state_ != nullptr && state_->waiting; }
 
-// The root of a tree of nodes, with the built-in sheet and a screen of no size until `display`.
+// The root of a tree of nodes, with the built-in sheet and a screen of no size until `set_display`.
 // The clock serves the timers that come with events, the processes open the addresses followed.
 // Its own default actions: Tab and Shift+Tab move the focus, a press of a pointing button gives it
 // to the deepest node on the way that can take it. In a debug build Ctrl+F12 opens the view of the
-// tree (`inspected`) before anything else hears it.
+// tree (`show_inspector`) before anything else hears it.
 Document::Document(Port<Clock> time, Port<Processes> processes) : time_(std::move(time)), processes_(std::move(processes)) {
     document_ = this;
 
@@ -130,7 +130,7 @@ Document::Document(Port<Clock> time, Port<Processes> processes) : time_(std::mov
         if (next == nullptr) return;
 
         one.take();
-        moved(next);
+        move_focus(next);
     }));
 
     own_.add(otherwise<MouseEvent>([this](MouseEvent& one) {
@@ -138,7 +138,7 @@ Document::Document(Port<Clock> time, Port<Processes> processes) : time_(std::mov
 
         for (Node* at = &one.target(); at != nullptr; at = at->parent_)
             if (at->focusable()) {
-                moved(at);
+                move_focus(at);
 
                 return;
             }
@@ -147,13 +147,13 @@ Document::Document(Port<Clock> time, Port<Processes> processes) : time_(std::mov
 
 // Takes another sheet: every node is styled again and the whole screen painted again, since the
 // glyphs may differ too.
-void Document::sheet(StyleSheet given) {
+void Document::set_sheet(StyleSheet given) {
     check_change();
 
     sheet_ = std::move(given);
 
     restyle();
-    damaged(Area{{0, 0}, display_.screen});
+    damage(Area{{0, 0}, display_.screen});
 }
 
 // Says what the document is shown on: the size of the screen in cells, its color level, whether
@@ -163,7 +163,7 @@ void Document::sheet(StyleSheet given) {
 // the width of text, and new pictures change what a picture asks for, so every node is measured
 // again; a new level styles every node again; Unicode changes the glyphs, so everything is painted
 // again.
-void Document::display(Display shown) {
+void Document::set_display(Display shown) {
     if (shown == display_) return;
 
     check_change();
@@ -195,7 +195,7 @@ void Document::display(Display shown) {
 
     if (shown.colors != was.colors) restyle();
 
-    damaged(Area{{0, 0}, display_.screen});
+    damage(Area{{0, 0}, display_.screen});
 }
 
 // Whether a frame would change anything: a node to style, measure or arrange, or a place to paint.
@@ -204,7 +204,7 @@ bool Document::due() const { return restyling_ || sizing_ || arranging_ || !dama
 // Makes a frame: styles the nodes that wait for it, measures and arranges from the root, skipping
 // what has not changed, and paints the damaged places only, each node that meets one of them. The
 // surface's damage is what this frame changed.
-const Surface& Document::frame() {
+const Surface& Document::make_frame() {
     struct Ending {
         Document& one;
 
@@ -219,7 +219,7 @@ const Surface& Document::frame() {
 
     if (restyling_) {
         restyling_ = false;
-        styled(*this);
+        style_node(*this);
     }
 
     stage_ = Stage::laying;
@@ -256,7 +256,7 @@ const Surface& Document::frame() {
 
     damage_.clear();
 
-    for (const Area& part : parts) painted(*this, Spot{0, 0}, screen, part.common(screen));
+    for (const Area& part : parts) paint_tree(*this, Spot{0, 0}, screen, part.common(screen));
 
     // What is carried writes its name by the pointer, over everything, where the damage met it.
     if (badge_ && std::any_of(parts.begin(), parts.end(), [this](const Area& one) {
@@ -278,11 +278,11 @@ const Surface& Document::frame() {
 }
 
 // Notes that `part` of the screen must be painted again.
-void Document::damaged(Area part) { damage::added(damage_, part, most_damaged); }
+void Document::damage(Area part) { damage::added(damage_, part, most_damaged); }
 
 // Styles `one` and everything under it that waits for a style. A new box lays the node out again,
 // a new look (or a veil coming or going) only paints it again.
-void Document::styled(Node& one) {
+void Document::style_node(Node& one) {
     if (!one.styled_) {
         const std::vector<std::vector<std::string>> classes = one.lineage();
         const Style made = sheet_.style(Selection{classes, one.states_, {}}, display_.colors);
@@ -304,7 +304,7 @@ void Document::styled(Node& one) {
         one.styled_ = true;
     }
 
-    for (Node& child : one.children_) styled(child);
+    for (Node& child : one.children_) style_node(child);
 }
 
 // Paints `one`, whose parent stands at `origin` on the screen, where it meets `clip` (what its
@@ -313,13 +313,13 @@ void Document::styled(Node& one) {
 // everything under it, since children show only inside their parent. What `outline` draws goes on
 // the box after the border. A node whose style casts a shadow casts it last, over what lies before
 // it and inside its parent, also where the damage meets only the shadow.
-void Document::painted(Node& one, Spot origin, Area clip, Area part) {
+void Document::paint_tree(Node& one, Spot origin, Area clip, Area part) {
     if (!one.placed_) return;
 
     const Area box{{origin.x + one.area_.at.x, origin.y + one.area_.at.y}, one.area_.size};
     const Area seen = box.common(clip).common(part);
 
-    if (seen.size.wide > 0 && seen.size.high > 0) drawn(one, box, seen, clip, part);
+    if (seen.size.wide > 0 && seen.size.high > 0) paint_node(one, box, seen, clip, part);
 
     if (!one.style_.shadow) return;
 
@@ -334,7 +334,7 @@ void Document::painted(Node& one, Spot origin, Area clip, Area part) {
 // Paints `one`, standing at `box` on the screen, where it shows (`seen`): its background, border
 // and outline, its content, then its children. A node whose style is a veil has no background of
 // its own: what lies beneath it takes its look and keeps its letters (`Canvas::shade`).
-void Document::drawn(Node& one, Area box, Area seen, Area clip, Area part) {
+void Document::paint_node(Node& one, Area box, Area seen, Area clip, Area part) {
     Canvas whole = surface_.canvas(seen).within(Area{{box.at.x - seen.at.x, box.at.y - seen.at.y}, box.size});
     const Style& style = one.style_;
     const Area all{{0, 0}, box.size};
@@ -357,7 +357,7 @@ void Document::drawn(Node& one, Area box, Area seen, Area clip, Area part) {
 
     ++tally_.painted;
 
-    for (Node& child : one.children_) painted(child, box.at, box.common(clip), part);
+    for (Node& child : one.children_) paint_tree(child, box.at, box.common(clip), part);
 }
 
 // The caret of the node with the focus, on the screen: where the node says it stands inside its
@@ -389,7 +389,7 @@ std::optional<Caret> Document::caret() const {
 std::chrono::steady_clock::time_point Document::now() const { return time_->now(); }
 
 // Starts the timer `what`, to ring once `wait` from now by the document's clock (`ring`). The
-// handle it returns owns it: gone, it never rings. `what` gets the handle and may set it `again`.
+// handle it returns owns it: gone, it never rings. `what` gets the handle and may set it `restart`.
 Timer Document::after(std::chrono::milliseconds wait, Fn<Timer> what) {
     auto made = std::make_shared<Timer::State>();
 
@@ -404,21 +404,21 @@ Timer Document::after(std::chrono::milliseconds wait, Fn<Timer> what) {
 }
 
 // Delivers the key `one` to the node with the focus, or to the document when none has it; while a
-// drop is checked it waits for it (`waited`).
-void Document::key(Key one) {
-    if (waited([this, one] { key(one); })) return;
+// drop is checked it waits for it (`queue_after_drop`).
+void Document::deliver_key(Key one) {
+    if (queue_after_drop([this, one] { deliver_key(one); })) return;
 
     check_change();
 
     if (carrying_ && one.code() == Code::escape && one.mods() == Mods{}) {
-        ended(false);
+        end_carrying(false);
 
         return;
     }
 
     KeyEvent made{one};
 
-    delivered(made, keyed());
+    deliver(made, keyed());
 }
 
 // Delivers what the mouse did at `screen` (for the wheel, `steps` along `axis`): to the node that
@@ -426,19 +426,19 @@ void Document::key(Key one) {
 // is hovered. A press ends any capture before it is aimed and a release after it is delivered. A
 // release where the press was, with the same button, adds a click, or a double click when it is the
 // second one there within the double-click time; the back and forward buttons make no clicks.
-// While a drop is checked it waits for it (`waited`), and comes after it at the moment it came.
+// While a drop is checked it waits for it (`queue_after_drop`), and comes after it at the moment it came.
 // `pixel`, where the terminal tells it, is the pixel of the screen under the pointer, and goes
 // with every event the action makes.
 void Document::mouse(Press press, MouseButton button, Spot screen, Mods mods, int steps, Axis axis, std::optional<Spot> pixel) {
     const auto now = time_->now();
 
-    if (waited([=, this] { moused(press, button, screen, mods, steps, axis, now, pixel); })) return;
+    if (queue_after_drop([=, this] { take_mouse(press, button, screen, mods, steps, axis, now, pixel); })) return;
 
-    moused(press, button, screen, mods, steps, axis, now, pixel);
+    take_mouse(press, button, screen, mods, steps, axis, now, pixel);
 }
 
 // What the mouse did at `now` by the document's clock (see `mouse`).
-void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, int steps, Axis axis, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel) {
+void Document::take_mouse(Press press, MouseButton button, Spot screen, Mods mods, int steps, Axis axis, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel) {
     check_change();
 
     pointer_ = screen;
@@ -449,7 +449,7 @@ void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, i
     // comes of a drag.
     if (carrying_) {
         if (press == Press::move) {
-            over(screen);
+            carry_over(screen);
 
             return;
         }
@@ -465,15 +465,15 @@ void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, i
 
             if (const std::optional<Area> where = below.absolute()) made.at = Spot{screen.x - where->at.x, screen.y - where->at.y};
 
-            delivered(made, below);
+            deliver(made, below);
 
-            if (carrying_) over(screen);
+            if (carrying_) carry_over(screen);
 
             return;
         }
 
         if (press == Press::up) {
-            ended(true);
+            end_carrying(true);
             captured_ = nullptr;
             pressing_ = MouseButton::none;
 
@@ -482,7 +482,7 @@ void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, i
 
         if (press != Press::down) return;
 
-        ended(false);
+        end_carrying(false);
     }
 
     if (press == Press::down) captured_ = nullptr;
@@ -501,7 +501,7 @@ void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, i
     Node& below = confined_ != nullptr && !confined_->holds(found) ? *confined_ : found;
     const std::shared_ptr<Node> curtain = press == Press::down && &below != &found ? below.shared_from_this() : nullptr;
 
-    hovered(&below);
+    set_hovered(&below);
 
     Node& aimed = captured_ != nullptr ? *captured_ : below;
     MouseEvent made{press, button, mods, screen, steps, axis};
@@ -510,11 +510,11 @@ void Document::moused(Press press, MouseButton button, Spot screen, Mods mods, i
 
     if (const std::optional<Area> where = aimed.absolute()) made.at = Spot{screen.x - where->at.x, screen.y - where->at.y};
 
-    delivered(made, aimed);
+    deliver(made, aimed);
 
     if (press == Press::up) captured_ = nullptr;
 
-    if (press == Press::down || press == Press::up) clicked(press, button, screen, mods, now, pixel);
+    if (press == Press::down || press == Press::up) take_click(press, button, screen, mods, now, pixel);
 
     if (curtain != nullptr && confined_ != curtain.get()) pressing_ = MouseButton::none;
 }
@@ -524,34 +524,34 @@ std::shared_ptr<Carried> Document::carried() const { return carrying_ ? carrying
 
 // What lies under the pointer moved while something is carried (a view scrolled or read anew
 // under it): the load is over what lies there now. Nothing while nothing is carried.
-void Document::shifted() {
-    if (carrying_) over(pointer_);
+void Document::follow_shift() {
+    if (carrying_) carry_over(pointer_);
 }
 
 // Begins carrying `carried` (`Node::start_carrying`), at once over what lies under the pointer; the mouse
 // is no longer captured.
-void Document::began(std::shared_ptr<Carried> carried) {
+void Document::begin_carrying(std::shared_ptr<Carried> carried) {
     carrying_ = Carrying{std::move(carried), {}};
     captured_ = nullptr;
 
-    over(pointer_);
+    carry_over(pointer_);
 }
 
 // The load carried over `screen`: `DragOver` goes to the deepest node there (to the confinement,
 // outside it), its spot counted from that node; the node whose hook accepts it is the taker, with
 // the state `drag` while it is, the one before losing it.
-void Document::over(Spot screen) {
+void Document::carry_over(Spot screen) {
     Node& found = under(screen);
     Node& below = confined_ != nullptr && !confined_->holds(found) ? *confined_ : found;
     DragOver made{carrying_->carried, screen};
 
     if (const std::optional<Area> where = below.absolute()) made.at = Spot{screen.x - where->at.x, screen.y - where->at.y};
 
-    delivered(made, below);
+    deliver(made, below);
 
     if (!carrying_) return;
 
-    badged();
+    repaint_badge();
 
     const std::shared_ptr<Node> was = carrying_->taker.lock();
 
@@ -566,11 +566,11 @@ void Document::over(Spot screen) {
 
 // The carrying ends: the taker loses the state `drag` and, when `dropping`, is told `Dropped`, its
 // spot counted from the taker; then the load hears how it landed (`Carried::land`).
-void Document::ended(bool dropping) {
+void Document::end_carrying(bool dropping) {
     const Carrying held = std::move(*carrying_);
 
     carrying_.reset();
-    badged();
+    repaint_badge();
 
     const std::shared_ptr<Node> taker = held.taker.lock();
 
@@ -605,14 +605,14 @@ std::optional<Area> Document::badge() const {
 }
 
 // The name of what is carried painted again where it went, and where it was.
-void Document::badged() {
+void Document::repaint_badge() {
     const std::optional<Area> now = badge();
 
     if (now == badge_) return;
 
-    if (badge_) damaged(*badge_);
+    if (badge_) damage(*badge_);
 
-    if (now) damaged(*now);
+    if (now) damage(*now);
 
     badge_ = now;
 }
@@ -621,9 +621,9 @@ void Document::badged() {
 // (`locating::dropped`, what a terminal pastes when files are dropped on it) is a drop when they
 // are all there. Whether they are is asked of the files on the loop of the application that shows
 // the document, or on the program's loop, and what comes meanwhile waits for the answer
-// (`waited`). Without a loop to ask on, the text is a paste.
+// (`queue_after_drop`). Without a loop to ask on, the text is a paste.
 void Document::paste(std::string text) {
-    if (waited([this, text]() mutable { paste(std::move(text)); })) return;
+    if (queue_after_drop([this, text]() mutable { paste(std::move(text)); })) return;
 
     std::optional<std::vector<Path>> paths = locating::dropped(text);
     Executor* home = home_;
@@ -637,7 +637,7 @@ void Document::paste(std::string text) {
     }
 
     if (!paths) {
-        pasted(std::move(text));
+        deliver_paste(std::move(text));
 
         return;
     }
@@ -646,36 +646,36 @@ void Document::paste(std::string text) {
     dropped_ = text;
     ticket_ = std::make_shared<int>(0);
     drops_.emplace(*home);
-    drops_->run(dropping(std::move(*paths), std::move(text), ticket_));
+    drops_->run(check_drop(std::move(*paths), std::move(text), ticket_));
 }
 
 // Keeps `again` to come after the drop being checked, and after what waits already, and says
 // whether it kept it. With no check running, what waits goes first, and `again` with it; while
 // that goes (`releasing_`) and no check runs, each comes at once.
-bool Document::waited(Work again) {
+bool Document::queue_after_drop(Work again) {
     if (!checking_ && (releasing_ || held_.empty())) return false;
 
     held_.push_back(std::move(again));
 
-    if (!checking_) released();
+    if (!checking_) release_waiting();
 
     return true;
 }
 
 // Delivers the text as a paste, to the node with the focus, or to the document.
-void Document::pasted(std::string text) {
+void Document::deliver_paste(std::string text) {
     check_change();
 
     PasteEvent made{std::move(text)};
 
-    delivered(made, keyed());
+    deliver(made, keyed());
 }
 
 // Asks whether every one of `paths` is there, for at most `checked_within`, and hands the answer
-// back on the loop it was started on as work of its own (`landed`), so that no handler runs inside
+// back on the loop it was started on as work of its own (`deliver_drop`), so that no handler runs inside
 // this task and a handler may even destroy the document; the work does nothing when the document
 // is gone or gave the check up (`ticket`). Any failure of the files is an answer: no.
-Task<void> Document::dropping(std::vector<Path> paths, std::string text, std::weak_ptr<int> ticket) {
+Task<void> Document::check_drop(std::vector<Path> paths, std::string text, std::weak_ptr<int> ticket) {
     Executor& back = co_await detail::Here{};
     bool there = false;
 
@@ -692,14 +692,14 @@ Task<void> Document::dropping(std::vector<Path> paths, std::string text, std::we
     back.post([this, ticket = std::move(ticket), there, paths = std::move(paths), text = std::move(text)]() mutable {
         if (ticket.expired()) return;
 
-        landed(there, std::move(paths), std::move(text));
+        deliver_drop(there, std::move(paths), std::move(text));
     });
 }
 
 // Delivers the drop to the node with the focus when the files are `there`, or the text as a paste
 // when one is missing, the files did not answer in time, or no node took the drop; then lets what
 // waited go. The delivery goes first among what waited, so that what its handlers do comes at once.
-void Document::landed(bool there, std::vector<Path> paths, std::string text) {
+void Document::deliver_drop(bool there, std::vector<Path> paths, std::string text) {
     checking_ = false;
     dropped_.clear();
     ticket_.reset();
@@ -710,21 +710,21 @@ void Document::landed(bool there, std::vector<Path> paths, std::string text) {
 
             DropEvent made{std::move(paths), text};
 
-            delivered(made, keyed());
+            deliver(made, keyed());
 
             if (made.taken()) return;
         }
 
-        pasted(std::move(text));
+        deliver_paste(std::move(text));
     });
 
-    released();
+    release_waiting();
 }
 
 // Does what waited for a drop, in its order, until it is done or one of it starts another check,
 // after which the rest waits again. A handler that throws leaves the rest waiting for the next
 // input, which lets it go first.
-void Document::released() {
+void Document::release_waiting() {
     // The mark of the release, taken away however it ends.
     struct Releasing {
         bool& on;
@@ -760,7 +760,7 @@ Document::~Document() {
 // Takes `home` as the loop the document's drops are checked on: the application's that shows it,
 // or none. A check running on another loop is given up, and its text waits to come first as a
 // paste, so that a loop that goes leaves no check behind.
-void Document::homed(Executor* home) {
+void Document::set_home(Executor* home) {
     if (home == home_) return;
 
     home_ = home;
@@ -770,23 +770,23 @@ void Document::homed(Executor* home) {
     drops_.reset();
     ticket_.reset();
     checking_ = false;
-    held_.emplace_front([this, text = std::exchange(dropped_, {})]() mutable { pasted(std::move(text)); });
+    held_.emplace_front([this, text = std::exchange(dropped_, {})]() mutable { deliver_paste(std::move(text)); });
 }
 
 // Tells the document that the terminal's window gained the focus or lost it (`WindowFocused`,
 // `WindowBlurred`), at the document itself: the window is the whole document's, not a node's.
-// While a drop is checked it waits for it (`waited`).
-void Document::window(bool focused) {
-    if (waited([this, focused] { window(focused); })) return;
+// While a drop is checked it waits for it (`queue_after_drop`).
+void Document::tell_window_focus(bool focused) {
+    if (queue_after_drop([this, focused] { tell_window_focus(focused); })) return;
 
     if (focused) {
         WindowFocused made;
 
-        delivered(made, *this);
+        deliver(made, *this);
     } else {
         WindowBlurred made;
 
-        delivered(made, *this);
+        deliver(made, *this);
     }
 }
 
@@ -808,11 +808,11 @@ void Document::follow(std::string address) {
         }
     }
 
-    scope_->run(opened(std::move(address)));
+    scope_->run(open_link(std::move(address)));
 }
 
 // The opening itself, and what failed of it.
-Task<void> Document::opened(std::string address) {
+Task<void> Document::open_link(std::string address) {
     Command what;
 
     what.arguments = {address};
@@ -839,7 +839,7 @@ Task<void> Document::opened(std::string address) {
 // as they lie on top), its text the node with the focus on top and then the whole tree
 // (`described`), modal, so that the person scrolls it and leaves it with Escape. Without layers
 // there is nowhere to open it.
-void Document::inspected() {
+void Document::show_inspector() {
     Layers* layers = nullptr;
     std::vector<Node*> waiting{this};
 
@@ -879,7 +879,7 @@ std::optional<std::chrono::steady_clock::time_point> Document::alarm() const {
 
 // Sets the double-click time: the longest wait between two clicks that still make a double click,
 // 400 ms until set; a negative time counts as none.
-void Document::double_click(std::chrono::milliseconds most) { double_click_ = std::max(most, std::chrono::milliseconds{0}); }
+void Document::set_double_click(std::chrono::milliseconds most) { double_click_ = std::max(most, std::chrono::milliseconds{0}); }
 
 // Rings the timers that are due by the clock, the earliest first and those due together in the
 // order they were made. A timer set again while ringing waits for the next call.
@@ -911,7 +911,7 @@ void Document::ring() {
 // target through bubbling ones, then, when nobody took it, the default actions from the target
 // up. Taking the event stops it wherever it is. The way is fixed before the first handler runs and
 // its nodes are kept alive, so handlers may change the tree meanwhile.
-void Document::delivered(Event& one, Node& target) {
+void Document::deliver(Event& one, Node& target) {
     std::vector<Node*> way;
     std::vector<std::shared_ptr<Node>> kept;
 
@@ -998,7 +998,7 @@ void Document::confine(Node* within) {
 
     deferred_.reset();
 
-    if (waiting->focusable()) moved(waiting.get());
+    if (waiting->focusable()) move_focus(waiting.get());
 }
 
 // Where keys and pastes go: the node with the focus, unless it lies outside the confinement; then
@@ -1011,7 +1011,7 @@ Node& Document::keyed() {
 
 // Moves the focus to `to` (nothing for none): `Blurred` to the node that had it, `Focused` to the
 // new one, and the state `focus` with it.
-void Document::moved(Node* to) {
+void Document::move_focus(Node* to) {
     if (to == focus_) return;
 
     Node* was = focus_;
@@ -1070,10 +1070,10 @@ Node* Document::following(const Node* from, bool back, const Node* skipped) {
 // Lets go of `gone`, which leaves the tree: a focus inside moves on as Tab moves it, a capture
 // inside ends, a taker of what is carried inside takes it no longer, and the nodes inside are no
 // longer hovered.
-void Document::forgotten(Node& gone) {
+void Document::forget_node(Node& gone) {
     if (confined_ != nullptr && gone.holds(*confined_)) confined_ = nullptr;
 
-    if (focus_ != nullptr && gone.holds(*focus_)) moved(following(focus_, false, &gone));
+    if (focus_ != nullptr && gone.holds(*focus_)) move_focus(following(focus_, false, &gone));
 
     if (captured_ != nullptr && gone.holds(*captured_)) captured_ = nullptr;
 
@@ -1102,7 +1102,7 @@ void Document::forgotten(Node& gone) {
 // Makes `now` and the nodes above it, short of the document, the hovered ones, all but those that
 // take no hover (`Node::set_hoverable`): the state `hover` goes from the nodes that leave the set and
 // comes to those that join it.
-void Document::hovered(Node* now) {
+void Document::set_hovered(Node* now) {
     std::vector<Node*> made;
 
     for (Node* at = now; at != nullptr && at != this; at = at->parent_)
@@ -1121,7 +1121,7 @@ void Document::hovered(Node* now) {
 // the pointer (the confinement for one outside it, as `mouse` does), or a double click when a click
 // with that button in that cell came no longer than the double-click time before by the document's
 // clock, the press and the release taken at `now`. A release elsewhere is a drag, not a click.
-void Document::clicked(Press press, MouseButton button, Spot screen, Mods mods, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel) {
+void Document::take_click(Press press, MouseButton button, Spot screen, Mods mods, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel) {
     if (button == MouseButton::back || button == MouseButton::forward) return;
 
     if (press == Press::down) {
@@ -1155,7 +1155,7 @@ void Document::clicked(Press press, MouseButton button, Spot screen, Mods mods, 
 
     if (const std::optional<Area> where = aimed.absolute()) made.at = Spot{screen.x - where->at.x, screen.y - where->at.y};
 
-    delivered(made, aimed);
+    deliver(made, aimed);
 }
 
 }

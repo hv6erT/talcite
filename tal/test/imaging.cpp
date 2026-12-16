@@ -482,7 +482,7 @@ TRIAL("Image: frames step on the clock, pausing freezes, seeking sets the frame"
 
     SAME(shown.image.still(), std::size_t{2});
 
-    shown.image.still(9);
+    shown.image.show_still(9);
 
     SAME(shown.image.still(), std::size_t{3});
 
@@ -507,7 +507,7 @@ TRIAL("Image: frames without delays do not step, and laying out again does not d
     SAME(shown.image.frames(), std::size_t{3});
     SAME(shown.image.still(), std::size_t{0});
 
-    shown.image.still(2);
+    shown.image.show_still(2);
 
     SAME(shown.image.still(), std::size_t{2});
 

@@ -74,7 +74,7 @@ struct Stage {
     Document document{scene.time()};
 
     // Makes the scene and gives the document the sheet.
-    explicit Stage(Size screen) : scene({.screen = screen}) { document.sheet(sheet()); }
+    explicit Stage(Size screen) : scene({.screen = screen}) { document.set_sheet(sheet()); }
 
     // Shows the document.
     void shown() { scene.show(document); }
@@ -354,7 +354,7 @@ TRIAL("Button: its edges come from the sheet's glyphs, which may be empty") {
     auto open = std::make_shared<Action>("Open", U'o');
     auto keep = std::make_shared<Action>("Keep");
 
-    stage.document.sheet(StyleSheet::parsed(R"({"rules": [{"select": "button.primary", "style": {"ink": "#00ff00"}}],
+    stage.document.set_sheet(StyleSheet::parsed(R"({"rules": [{"select": "button.primary", "style": {"ink": "#00ff00"}}],
         "glyphs": {"button.left": "", "button.right": "", "button.primary.left": "", "button.primary.right": ""}})"));
 
     tal::Column& column = stage.document.children().add<tal::Column>();
@@ -371,7 +371,7 @@ TRIAL("Button: its edges come from the sheet's glyphs, which may be empty") {
     OUGHT(ink(stage.scene, {1, 1}) == (std::optional<Color>{Color{0, 255, 0}}));
     OUGHT(!ink(stage.scene, {1, 0}).has_value());
 
-    stage.document.sheet(StyleSheet::parsed(R"({"rules": [], "glyphs": {"button.left": "|", "button.primary.left": "*"}})"));
+    stage.document.set_sheet(StyleSheet::parsed(R"({"rules": [], "glyphs": {"button.left": "|", "button.primary.left": "*"}})"));
     stage.scene.wait(0ms);
 
     SAME(stage.scene.row(0), std::string{"| Open ]      "});
@@ -622,7 +622,7 @@ TRIAL("Gauge: the percentage and the bar, the fraction cut to its range") {
 TRIAL("Gauge: empty brackets take no cells") {
     Stage stage{Size{20, 1}};
 
-    stage.document.sheet(StyleSheet::parsed(R"({"rules": [], "glyphs": {"gauge.left": "", "gauge.right": ""}})"));
+    stage.document.set_sheet(StyleSheet::parsed(R"({"rules": [], "glyphs": {"gauge.left": "", "gauge.right": ""}})"));
 
     Gauge& gauge = stage.document.children().add<Gauge>();
 

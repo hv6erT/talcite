@@ -145,19 +145,19 @@ void Image::play(bool on) {
     play_ = on;
     frame_ = Timer{};
 
-    beating();
+    keep_beating();
 }
 
 // Shows frame `which` (the last when there are fewer), seeking: a playing animation goes on from
 // it, its whole delay ahead of it.
-void Image::still(std::size_t which) {
+void Image::show_still(std::size_t which) {
     const std::size_t many = fit_.stills().empty() ? frames_ : fit_.stills().size();
 
     shown_ = many == 0 ? 0 : std::min(which, many - 1);
     frame_ = Timer{};
 
     repaint();
-    beating();
+    keep_beating();
 }
 
 // The cells the picture takes in `room` keeping its proportions (`fitting`), at most those of its
@@ -173,12 +173,12 @@ Size Image::measure(Limits room) const {
 // The frames fitted to the room (`spread`), and the next frame of an animation appointed.
 void Image::arrange(Area inside) {
     spread(inside.size);
-    beating();
+    keep_beating();
 }
 
 // Frames are made again only when the room, the characters or the cell changed: a photo is not to
 // go through the filter at every frame of the screen. A change of the terminal
-// (`Document::display`) lays every node out again, and the comparison sees it with nobody telling
+// (`Document::set_display`) lays every node out again, and the comparison sees it with nobody telling
 // anyone.
 //
 // Bytes are decoded on the pool, one order at a time: a new one leaves the old's result unused,
@@ -205,7 +205,7 @@ void Image::spread(Size given) {
         fine_ = fine;
         ordered_ = false;
         ++orders_;
-        sharpened();
+        sharpen();
 
         return;
     }
@@ -217,7 +217,7 @@ void Image::spread(Size given) {
         if (ordered_ && ordering_ == want) return;
 
         ordering_ = want;
-        ordered_ = started(decoding(++orders_, bytes_, want, room, fine));
+        ordered_ = start_work(decode(++orders_, bytes_, want, room, fine));
 
         return;
     }
@@ -227,7 +227,7 @@ void Image::spread(Size given) {
     fine_ = fine;
     frames_ = fit_.stills().size();
 
-    sharpened();
+    sharpen();
 }
 
 // The frames in pixels and what stands for them in characters: with pixels `fit_` has the room's
@@ -235,7 +235,7 @@ void Image::spread(Size given) {
 // sixel is ready, are made from it here, once. Sixel is encoded on the pool, every frame at once;
 // until then the picture stands in characters. Kitty encodes nothing here: the terminal gets the
 // raw pixels, which the output sends once for every frame, so the pictures are ready at once.
-void Image::sharpened() {
+void Image::sharpen() {
     pictures_.clear();
     coarse_ = {};
     if (fine_ == Graphics::none || fit_.stills().empty()) return;
@@ -252,13 +252,13 @@ void Image::sharpened() {
         return;
     }
 
-    (void)started(encoding(++orders_, fit_, placed_));
+    (void)start_work(encode_sixel(++orders_, fit_, placed_));
 }
 
 // Keeps the next frame of a playing animation appointed on the document's clock, each frame shown
 // for its own delay; a still picture, a paused one, one whose frames add up to no time and one
 // outside a document appoint nothing.
-void Image::beating() {
+void Image::keep_beating() {
     const std::vector<media::Still>& stills = fit_.stills();
     const bool moving = play_ && stills.size() >= 2 && document() != nullptr &&
                         std::any_of(stills.begin(), stills.end(), [](const media::Still& one) { return one.after.count() > 0; });
@@ -279,7 +279,7 @@ void Image::beating() {
         shown_ = (shown_ + 1) % now.size();
 
         repaint();
-        one.again(now[shown_].after);
+        one.restart(now[shown_].after);
     });
 }
 
@@ -287,7 +287,7 @@ void Image::beating() {
 // order a later one replaced (`order`) is dropped, and so is one for an image that is gone. A
 // refusal empties the image as a header without a size would, and marks it failed: the image shows what it can, and
 // whoever wants the reason decodes the bytes themselves.
-Task<void> Image::decoding(std::uint64_t order, Bytes given, media::Size want, Size room, Graphics fine) {
+Task<void> Image::decode(std::uint64_t order, Bytes given, media::Size want, Size room, Graphics fine) {
     const std::weak_ptr<Node> alive = weak_from_this();
     media::Pixels made;
 
@@ -308,7 +308,7 @@ Task<void> Image::decoding(std::uint64_t order, Bytes given, media::Size want, S
         fit_ = {};
         placed_ = {};
         frames_ = 0;
-        sharpened();
+        sharpen();
         relayout();
 
         co_return;
@@ -320,14 +320,14 @@ Task<void> Image::decoding(std::uint64_t order, Bytes given, media::Size want, S
     frames_ = fit_.stills().size();
     shown_ = std::min(shown_, frames_ - 1);
 
-    sharpened();
+    sharpen();
     repaint();
-    beating();
+    keep_beating();
 }
 
 // The sixel of every frame of `given`, encoded on the pool, as pictures of `room` cells; dropped
 // when the frames changed meanwhile (`order`) or the image is gone.
-Task<void> Image::encoding(std::uint64_t order, media::Pixels given, Size room) {
+Task<void> Image::encode_sixel(std::uint64_t order, media::Pixels given, Size room) {
     const std::weak_ptr<Node> alive = weak_from_this();
     Executor& back = co_await detail::Here{};
     std::vector<std::shared_ptr<const std::string>> made;
@@ -349,7 +349,7 @@ Task<void> Image::encoding(std::uint64_t order, media::Pixels given, Size room) 
 
 // Runs `work` in the image's scope on the program's loop; false when there is no loop to come back
 // to, and then the image stays as it is.
-bool Image::started(Task<void> work) {
+bool Image::start_work(Task<void> work) {
     if (!scope_) {
         try {
             scope_.emplace();

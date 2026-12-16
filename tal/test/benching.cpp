@@ -197,7 +197,7 @@ struct Panels {
 
     // Builds the screen with `rows` rows in each panel.
     explicit Panels(int rows) {
-        document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "frame", "style": {"border": "thin"}}], "glyphs": {}})"));
+        document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "frame", "style": {"border": "thin"}}], "glyphs": {}})"));
 
         Screen& screen = document.children().add<Screen>();
 
@@ -295,7 +295,7 @@ struct Viewed {
 
     // Builds the screen, shows it and turns until it settles.
     Viewed() {
-        document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "frame", "style": {"border": "thin"}}], "glyphs": {}})"));
+        document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "frame", "style": {"border": "thin"}}], "glyphs": {}})"));
 
         Screen& screen = document.children().add<Screen>();
 
@@ -366,7 +366,7 @@ TRIAL("Bench: views of 20 000 rows") {
     Viewed viewed;
     tal::Table& left = *viewed.left;
     const std::size_t window = left.window();
-    const auto pressed = [&viewed](Code code) { return [&viewed, code] { viewed.document.key(tal::Key{code}); }; };
+    const auto pressed = [&viewed](Code code) { return [&viewed, code] { viewed.document.deliver_key(tal::Key{code}); }; };
 
     SAME(window, std::size_t{55});
 
@@ -409,12 +409,12 @@ TRIAL("Bench: views of 20 000 rows") {
     measured("view-still", 200, [&viewed] { (void)viewed.app->turn(); });
     measured("view-down", 200, [&viewed, &back] {
         back = !back;
-        viewed.document.key(tal::Key{back ? Code::up : Code::down});
+        viewed.document.deliver_key(tal::Key{back ? Code::up : Code::down});
         (void)viewed.app->turn();
     });
     measured("view-page", 100, [&viewed, &back] {
         back = !back;
-        viewed.document.key(tal::Key{back ? Code::pageup : Code::pagedown});
+        viewed.document.deliver_key(tal::Key{back ? Code::pageup : Code::pagedown});
         (void)viewed.app->turn();
     });
     measured("view-hidden", 200, [&viewed] {
@@ -579,7 +579,7 @@ struct Composed {
         editor = &document.children().add<tal::Editor>(std::make_shared<tal::Text>(doc));
         scene.show(document);
         editor->focus();
-        editor->line(lines / 2);
+        editor->go_to_line(lines / 2);
         scene.wait(std::chrono::milliseconds{0});
     }
 

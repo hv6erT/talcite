@@ -26,7 +26,7 @@ public:
 
     ~Drawing() override;
 
-    void rate(double frames);
+    void set_rate(double frames);
 
     void redraw();
 
@@ -65,11 +65,11 @@ private:
         media::Pixels coarse;
     };
 
-    void drawn();
+    void draw_frame();
 
-    void ticking();
+    void schedule_tick();
 
-    [[nodiscard]] Task<void> encoding(std::uint64_t order, media::Pixels frame);
+    [[nodiscard]] Task<void> encode_frame(std::uint64_t order, media::Pixels frame);
 
     [[nodiscard]] static Encoded encoded(const media::Pixels& frame, Graphics fine, Size cell, Size room, Size grain, const std::vector<Band>& before);
 

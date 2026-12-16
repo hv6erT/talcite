@@ -1017,14 +1017,14 @@ public:
     // The view taken to `address`, once the process has taken the way there (the page loads
     // after, and tells so as changes). Throws what `Engine::asked` throws: refused among it for an
     // address the view may not go to.
-    Task<void> went(std::string address) override {
+    Task<void> go_to(std::string address) override {
         (void)co_await engine_->asked(Sort::go, rendering::Writing().u32(number_).u8(static_cast<std::uint8_t>(rendering::Going::address)).text(address).done(),
                                       engine_->limits().answer, generation_);
     }
 
     // The view taken back, forward, loaded again or stopped, as `step` says. Throws what
     // `Engine::asked` throws.
-    Task<void> stepped(Step step) override {
+    Task<void> step(Step step) override {
         const auto going = static_cast<rendering::Going>(static_cast<std::uint8_t>(step) + 1);
 
         (void)co_await engine_->asked(Sort::go, rendering::Writing().u32(number_).u8(static_cast<std::uint8_t>(going)).done(), engine_->limits().answer,
@@ -1033,7 +1033,7 @@ public:
 
     // A click at (`x`, `y`) in pixels of the view. Throws `Trouble` other for a point outside the
     // view; what `Engine::asked` throws.
-    Task<void> clicked(double x, double y) override {
+    Task<void> click(double x, double y) override {
         const media::Size size = current();
 
         if (!(x >= 0 && y >= 0 && x < size.width && y < size.height)) throw Trouble{Kind::other, "A point outside the view."};
@@ -1043,7 +1043,7 @@ public:
 
     // The view scrolled by (`dx`, `dy`) pixels. Throws `Trouble` other for a distance that is not
     // finite; what `Engine::asked` throws.
-    Task<void> wheeled(double dx, double dy) override {
+    Task<void> wheel(double dx, double dy) override {
         if (!std::isfinite(dx) || !std::isfinite(dy)) throw Trouble{Kind::other, "A distance that is not finite."};
 
         (void)co_await engine_->asked(Sort::wheel, rendering::Writing().u32(number_).f64(dx).f64(dy).done(), engine_->limits().answer, generation_);
@@ -1052,14 +1052,14 @@ public:
     // The key `key` pressed in the view: a letter without Ctrl and Alt as typed text, a named key
     // or a letter with them as a key. Throws `Trouble` other for a key the protocol does not name
     // (F1 and the like) or none; what `Engine::asked` throws.
-    Task<void> keyed(Key key) override {
+    Task<void> press_key(Key key) override {
         const Mods mods = key.mods();
 
         if (key.letter() != 0 && !mods.ctrl && !mods.alt) {
             std::string text;
 
             text::encoded(text, key.letter());
-            co_await typed(std::move(text));
+            co_await type(std::move(text));
             co_return;
         }
 
@@ -1080,7 +1080,7 @@ public:
 
     // `text` typed into the view where its focus is. Throws `Trouble` other for text that is not
     // UTF-8; what `Engine::asked` throws.
-    Task<void> typed(std::string text) override {
+    Task<void> type(std::string text) override {
         if (!text::valid(text)) throw Trouble{Kind::other, "Text that is not UTF-8."};
 
         (void)co_await engine_->asked(Sort::type, rendering::Writing().u32(number_).text(text).done(), engine_->limits().answer, generation_);
@@ -1088,7 +1088,7 @@ public:
 
     // The view zoomed to `factor` (0.25 to 5). Throws `Trouble` other for a factor out of that
     // range; what `Engine::asked` throws.
-    Task<void> zoomed(double factor) override {
+    Task<void> zoom(double factor) override {
         if (!(factor >= 0.25 && factor <= 5)) throw Trouble{Kind::other, "A zoom out of range."};
 
         (void)co_await engine_->asked(Sort::zoom, rendering::Writing().u32(number_).f64(factor).done(), engine_->limits().answer, generation_);
@@ -1119,7 +1119,7 @@ public:
     // The view brought to `size`. Throws `Trouble`: other for a size of no pixels or over the
     // ceiling; what `Engine::asked` throws, broken among it when the process of the view has
     // ended.
-    Task<void> resized(media::Size size) override {
+    Task<void> resize(media::Size size) override {
         sized(size);
         (void)co_await engine_->asked(Sort::resize, rendering::Writing().u32(number_).u32(size.width).u32(size.height).done(), engine_->limits().answer,
                                       generation_);
@@ -1159,7 +1159,7 @@ public:
     // Throws `Trouble`: other for a size of no pixels or over the ceiling; unsupported when the
     // engine is not there, shows no pages, or cannot allow what `how` asks for; what
     // `Engine::asked` throws.
-    Task<std::shared_ptr<Browsed>> opened(std::string address, Browsing how, media::Size size) override {
+    Task<std::shared_ptr<Browsed>> open(std::string address, Browsing how, media::Size size) override {
         sized(size);
 
         const rendering::Hello hello = co_await engine_->greeted();
@@ -1279,7 +1279,7 @@ public:
     [[nodiscard]] std::string_view name() const override { return "none"; }
 
     // Throws `Trouble` unsupported when awaited, always.
-    Task<std::shared_ptr<Browsed>> opened(std::string address, Browsing how, media::Size size) override {
+    Task<std::shared_ptr<Browsed>> open(std::string address, Browsing how, media::Size size) override {
         (void)address;
         (void)how;
         (void)size;
@@ -1318,7 +1318,7 @@ public:
 
     // The view at `size`. Throws `Trouble` other for a size of no pixels or over the ceiling;
     // what the browser is to throw.
-    Task<void> resized(media::Size size) override {
+    Task<void> resize(media::Size size) override {
         sized(size);
         heard("resize " + std::to_string(size.width) + "x" + std::to_string(size.height));
         size_ = size;
@@ -1326,14 +1326,14 @@ public:
     }
 
     // Written down as "go" and the address, which the view then shows.
-    Task<void> went(std::string address) override {
+    Task<void> go_to(std::string address) override {
         heard("go " + address);
         address_ = std::move(address);
         co_return;
     }
 
     // Written down as the name of the step.
-    Task<void> stepped(Step step) override {
+    Task<void> step(Step step) override {
         constexpr std::string_view names[] = {"back", "forward", "reload", "stop"};
 
         heard(std::string{names[static_cast<std::size_t>(step)]});
@@ -1341,20 +1341,20 @@ public:
     }
 
     // Written down as "click" and the point.
-    Task<void> clicked(double x, double y) override {
+    Task<void> click(double x, double y) override {
         heard("click " + spelled(x) + " " + spelled(y));
         co_return;
     }
 
     // Written down as "wheel" and the distance.
-    Task<void> wheeled(double dx, double dy) override {
+    Task<void> wheel(double dx, double dy) override {
         heard("wheel " + spelled(dx) + " " + spelled(dy));
         co_return;
     }
 
     // Written down as "key", its modifiers ("ctrl+", "alt+", "shift+") and the letter or the
     // number of its code.
-    Task<void> keyed(Key key) override {
+    Task<void> press_key(Key key) override {
         const Mods mods = key.mods();
         std::string made = "key ";
 
@@ -1370,13 +1370,13 @@ public:
     }
 
     // Written down as "type" and the text.
-    Task<void> typed(std::string text) override {
+    Task<void> type(std::string text) override {
         heard("type " + text);
         co_return;
     }
 
     // Written down as "zoom" and the factor.
-    Task<void> zoomed(double factor) override {
+    Task<void> zoom(double factor) override {
         heard("zoom " + spelled(factor));
         co_return;
     }
@@ -1452,7 +1452,7 @@ Browsers::Browsers(std::vector<std::shared_ptr<Browser>> links, std::string name
 // unsupported: its engine is not there, or cannot allow what `how` asks for) passes it to the
 // next. Throws `Trouble`: unsupported when every link refuses, its sentence the reasons of them
 // all, one after another; what a link throws otherwise.
-Task<std::shared_ptr<Browsed>> Browsers::opened(std::string address, Browsing how, media::Size size) {
+Task<std::shared_ptr<Browsed>> Browsers::open(std::string address, Browsing how, media::Size size) {
     std::string reasons;
 
     for (const std::shared_ptr<Browser>& one : links_) {
@@ -1460,7 +1460,7 @@ Task<std::shared_ptr<Browsed>> Browsers::opened(std::string address, Browsing ho
         std::optional<Trouble> refused;
 
         try {
-            made = co_await one->opened(address, how, size);
+            made = co_await one->open(address, how, size);
         } catch (const Trouble& why) {
             if (why.kind() != Kind::unsupported) throw;
 
@@ -1581,7 +1581,7 @@ Task<std::shared_ptr<Document>> ScriptedRenderer::opened(std::shared_ptr<meta::R
 
 // A view of `address` at `size`, kept in `addresses` and `ways`. Throws `Trouble` other for a
 // size of no pixels or over the ceiling.
-Task<std::shared_ptr<Browsed>> ScriptedBrowser::opened(std::string address, Browsing how, media::Size size) {
+Task<std::shared_ptr<Browsed>> ScriptedBrowser::open(std::string address, Browsing how, media::Size size) {
     sized(size);
 
     if (failing) throw *failing;
@@ -1598,7 +1598,7 @@ Task<std::shared_ptr<Browsed>> ScriptedBrowser::opened(std::string address, Brow
 
 // The last view opened, still open, told a change: `title`, `address`, whether it is `loading` and
 // can go `back` and `forward`. Nothing when there is none.
-void ScriptedBrowser::changed(std::string title, std::string address, bool loading, bool back, bool forward) {
+void ScriptedBrowser::tell_changed(std::string title, std::string address, bool loading, bool back, bool forward) {
     if (const auto view = last()) {
         rendering::Changed told;
 
@@ -1612,12 +1612,12 @@ void ScriptedBrowser::changed(std::string title, std::string address, bool loadi
 }
 
 // The last view opened, still open, told that it refused something.
-void ScriptedBrowser::refused(Refusal refusal) {
+void ScriptedBrowser::tell_refused(Refusal refusal) {
     if (const auto view = last()) std::static_pointer_cast<Shown>(view)->watched->refused(std::move(refusal));
 }
 
 // The last view opened, still open, told that it is lost.
-void ScriptedBrowser::lost() {
+void ScriptedBrowser::tell_lost() {
     if (const auto view = last()) std::static_pointer_cast<Shown>(view)->watched->lost();
 }
 

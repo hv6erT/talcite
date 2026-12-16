@@ -827,7 +827,7 @@ TRIAL("Leaves: lights tint the parts of pages they mark") {
     OUGHT(pixel(*lit, 900, 450) == (std::vector<int>{0, 225, 112, 255}));
     OUGHT(pixel(*lit, 700, 600) == (std::vector<int>{0, 175, 150, 255}));
 
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "leaves::light", "style": {"paper": "#80ff80"}},
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "leaves::light", "style": {"paper": "#80ff80"}},
         {"select": "leaves:current::light", "style": {"paper": "#ff8080"}}], "glyphs": {}})"));
     shown.leaves.set_lights({tal::Light{0, Region{0.5, 0.25, 0.25, 0.125}}, tal::Light{0, Region{0, 0, 0.1, 0.05}, true}});
     shown.settled();

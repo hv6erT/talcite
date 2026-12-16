@@ -820,7 +820,7 @@ TRIAL("Drawing: gradients in the space of blending, padded beyond their ends, of
     Pattern tiles{checker};
 
     raster.clear();
-    pen.smoothing(false);
+    pen.set_smoothing(false);
     pen.fill(all, tiles);
 
     for (int y = 0; y < 20; ++y)
@@ -842,7 +842,7 @@ TRIAL("Drawing: gradients in the space of blending, padded beyond their ends, of
             Raster onto{tal::media::Size{4, 3}, blending};
             Pen drawing{onto};
 
-            drawing.smoothing(smooth);
+            drawing.set_smoothing(smooth);
             drawing.draw(picture, Rect{Point{0, 0}, 4, 3});
             OUGHT(alike(onto.pixels(), picture));
         }
@@ -852,7 +852,7 @@ TRIAL("Drawing: gradients in the space of blending, padded beyond their ends, of
     Raster onto{tal::media::Size{8, 8}, Blending::srgb};
     Pen drawing{onto};
 
-    drawing.smoothing(false);
+    drawing.set_smoothing(false);
     drawing.draw(picture, Rect{Point{1, 1}, 2, 2}, Rect{Point{5, 5}, -2, -2});
     SAME(pixel(onto.pixels(), 3, 3), pixel(picture, 1, 1));
     SAME(pixel(onto.pixels(), 4, 4), pixel(picture, 2, 2));
@@ -876,7 +876,7 @@ TRIAL("Drawing: blending in linear light or in sRGB, opacity, translucent images
 
         raster.clear(Color{0, 0, 0, 1});
         all.rectangle(Rect{Point{0, 0}, 2, 2});
-        pen.opacity(0.5F);
+        pen.set_opacity(0.5F);
         pen.fill(all, white);
 
         return pixel(raster.pixels(), 0, 0);
@@ -896,11 +896,11 @@ TRIAL("Drawing: blending in linear light or in sRGB, opacity, translucent images
     Path all;
 
     all.rectangle(Rect{Point{0, 0}, 4, 4});
-    pen.opacity(0.5F);
+    pen.set_opacity(0.5F);
     pen.fill(all, white);
     SAME(pixel(raster.pixels(), 0, 0)[3], 128);
 
-    pen.opacity(7);
+    pen.set_opacity(7);
     raster.clear();
     pen.fill(all, white);
     SAME(pixel(raster.pixels(), 0, 0)[3], 255);
@@ -916,11 +916,11 @@ TRIAL("Drawing: blending in linear light or in sRGB, opacity, translucent images
         }
     }
 
-    pen.opacity(1);
+    pen.set_opacity(1);
     pen.save();
     pen.transform(Matrix::moved(2, 0));
-    pen.opacity(0.25F);
-    pen.smoothing(false);
+    pen.set_opacity(0.25F);
+    pen.set_smoothing(false);
     SAME(pen.placed(), Matrix::moved(2, 0));
     pen.transform(Matrix::scaled(2, 2));
     SAME(pen.placed().applied(Point{1, 1}), (Point{4, 2}));
@@ -1611,7 +1611,7 @@ TRIAL("Drawing: every number that is not finite is malformed and changes nothing
     SAME(pen.placed(), Matrix{});
     SAME(trouble_of([&] { pen.fill(path, Color{std::nanf(""), 0, 0, 1}); }), std::optional<Kind>{Kind::malformed});
     SAME(trouble_of([&] { raster.clear(Color{0, 0, 0, std::numeric_limits<float>::infinity()}); }), std::optional<Kind>{Kind::malformed});
-    SAME(trouble_of([&] { pen.opacity(std::nanf("")); }), std::optional<Kind>{Kind::malformed});
+    SAME(trouble_of([&] { pen.set_opacity(std::nanf("")); }), std::optional<Kind>{Kind::malformed});
 
     bad.width = nan;
     SAME(trouble_of([&] { pen.stroke(path, white, bad); }), std::optional<Kind>{Kind::malformed});

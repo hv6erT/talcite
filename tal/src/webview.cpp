@@ -97,7 +97,7 @@ Webview::Webview(std::shared_ptr<docs::Browser> browser, std::string address, do
             return;
         }
 
-        if (view_) act(acted(view_, view_->zoomed(scales[*zoom])));
+        if (view_) act(act_then_shoot(view_, view_->zoom(scales[*zoom])));
     }));
 
     hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) {
@@ -115,11 +115,11 @@ Webview::Webview(std::shared_ptr<docs::Browser> browser, std::string address, do
 
             text::encoded(typed, key.letter());
 
-            if (view_) act(acted(view_, view_->typed(std::move(typed))));
-            else act(opened());
+            if (view_) act(act_then_shoot(view_, view_->type(std::move(typed))));
+            else act(open_page());
         } else {
-            if (view_) act(acted(view_, view_->keyed(key)));
-            else act(opened());
+            if (view_) act(act_then_shoot(view_, view_->press_key(key)));
+            else act(open_page());
         }
 
         what.take();
@@ -128,8 +128,8 @@ Webview::Webview(std::shared_ptr<docs::Browser> browser, std::string address, do
     hooks_.add(otherwise<PasteEvent>([this](PasteEvent& what) {
         if (mode_ != Mode::pictures) return;
 
-        if (view_) act(acted(view_, view_->typed(text::repaired(what.text))));
-        else act(opened());
+        if (view_) act(act_then_shoot(view_, view_->type(text::repaired(what.text))));
+        else act(open_page());
 
         what.take();
     }));
@@ -145,12 +145,12 @@ Webview::Webview(std::shared_ptr<docs::Browser> browser, std::string address, do
         if (what.press == Press::click && what.button == MouseButton::left) {
             focus();
 
-            if (view_) act(acted(view_, view_->clicked((at.x + 0.5) * cell.wide, (at.y + 0.5) * cell.high)));
-            else act(opened());
+            if (view_) act(act_then_shoot(view_, view_->click((at.x + 0.5) * cell.wide, (at.y + 0.5) * cell.high)));
+            else act(open_page());
         } else if (what.press == Press::wheel) {
             const double by = -static_cast<double>(wheeled) * what.steps * cell.high;
 
-            if (view_) act(acted(view_, what.axis == Axis::vertical ? view_->wheeled(0, by) : view_->wheeled(by, 0)));
+            if (view_) act(act_then_shoot(view_, what.axis == Axis::vertical ? view_->wheel(0, by) : view_->wheel(by, 0)));
         } else {
             return;
         }
@@ -171,18 +171,18 @@ bool Webview::busy() const { return scope_.has_value() && scope_->busy(); }
 // The view taken to `address`; the page opened anew there when it has no view.
 void Webview::go(std::string address) {
     if (view_) {
-        act(acted(view_, view_->went(std::move(address))));
+        act(act_then_shoot(view_, view_->go_to(std::move(address))));
 
         return;
     }
 
     address_ = std::move(address);
-    act(opened());
+    act(open_page());
 }
 
 // The view taken back, forward, loaded again or stopped.
 void Webview::step(docs::Step step) {
-    if (view_) act(acted(view_, view_->stepped(step)));
+    if (view_) act(act_then_shoot(view_, view_->step(step)));
 }
 
 // The whole room it is given.
@@ -197,7 +197,7 @@ void Webview::arrange(Area inside) {
 
     const Mode wanted = pictures(display()) ? Mode::pictures : Mode::text;
 
-    if (wanted != mode_ || (wanted == Mode::pictures && pixels() != size_)) scheduled();
+    if (wanted != mode_ || (wanted == Mode::pictures && pixels() != size_)) schedule_refresh();
 }
 
 // The pixels of the room: its cells times the pixels of a cell.
@@ -209,15 +209,15 @@ media::Size Webview::pixels() const {
 }
 
 // A refresh appointed at once on the document's clock, unless one is appointed already.
-void Webview::scheduled() {
+void Webview::schedule_refresh() {
     if (refresh_.waiting() || document() == nullptr) return;
 
-    refresh_ = document()->after(std::chrono::milliseconds{0}, [this](Timer&) { refreshed(); });
+    refresh_ = document()->after(std::chrono::milliseconds{0}, [this](Timer&) { refresh(); });
 }
 
 // What the node shows brought to the terminal and the room: the text version where there are no
 // pixels; else the page opened, or its view brought to the room's size.
-void Webview::refreshed() {
+void Webview::refresh() {
     const Mode wanted = pictures(display()) ? Mode::pictures : Mode::text;
 
     if (wanted != mode_) {
@@ -240,14 +240,14 @@ void Webview::refreshed() {
     if (wanted_size.width == 0 || wanted_size.height == 0) return;
 
     if (!view_) {
-        act(opened());
+        act(open_page());
     } else if (wanted_size != size_) {
-        act(resized(view_, wanted_size));
+        act(resize_view(view_, wanted_size));
     }
 }
 
 // `child` shown in place of what was, filling the room.
-void Webview::shown(std::shared_ptr<Node> child) {
+void Webview::show(std::shared_ptr<Node> child) {
     if (shown_ == child) return;
 
     if (shown_) (void)children().remove(*shown_);
@@ -277,25 +277,25 @@ void Webview::shoot() {
     }
 
     shooting_ = true;
-    act(shot(view_));
+    act(take_shot(view_));
 }
 
 // The next picture appointed while the page loads (every 250 ms) or its scripts run (every second).
-void Webview::ticking() {
+void Webview::schedule_tick() {
     if (tick_.waiting() || document() == nullptr || !view_) return;
 
     if (!loading_ && !how_.scripts) return;
 
     tick_ = document()->after(loading_ ? loading_every : scripts_every, [this](Timer&) {
         shoot();
-        ticking();
+        schedule_tick();
     });
 }
 
 // The page opened in a view of the room's size, its changes watched and its first picture asked.
 // When no engine opens it (`Trouble` unsupported), the text version of a local page under the
 // reason, or the reason alone; any other trouble in place of the page.
-Task<void> Webview::opened() {
+Task<void> Webview::open_page() {
     if (opening_ || mode_ != Mode::pictures) co_return;
 
     const media::Size size = pixels();
@@ -312,7 +312,7 @@ Task<void> Webview::opened() {
     std::optional<Trouble> refused;
 
     try {
-        made = co_await browser_->opened(address_, how_, size);
+        made = co_await browser_->open(address_, how_, size);
     } catch (const Trouble& why) {
         refused = why;
     }
@@ -329,7 +329,7 @@ Task<void> Webview::opened() {
     }
 
     if (refused) {
-        failed(refused->what());
+        show_failure(refused->what());
         co_return;
     }
 
@@ -340,16 +340,16 @@ Task<void> Webview::opened() {
 
     if (!image_) image_ = std::make_shared<Image>();
 
-    shown(image_);
+    show(image_);
 
     if (!watching_) watching_.emplace();
 
-    watching_->run(watched(made));
+    watching_->run(watch_view(made));
 
-    if (*zoom > 0) act(acted(made, made->zoomed(scales[*zoom])));
+    if (*zoom > 0) act(act_then_shoot(made, made->zoom(scales[*zoom])));
 
     shoot();
-    ticking();
+    schedule_tick();
 }
 
 // The text version of the page under `why`, when it is a local file; else `why` alone.
@@ -361,7 +361,7 @@ Task<void> Webview::read_text(std::string why) {
     const std::optional<Path> path = local_file(address_);
 
     if (!path) {
-        failed(why + " The page is not a local file: " + address_);
+        show_failure(why + " The page is not a local file: " + address_);
         co_return;
     }
 
@@ -386,7 +386,7 @@ Task<void> Webview::read_text(std::string why) {
     reading_ = false;
 
     if (unread) {
-        failed(why + " " + unread->what());
+        show_failure(why + " " + unread->what());
         co_return;
     }
 
@@ -400,7 +400,7 @@ Task<void> Webview::read_text(std::string why) {
     }
 
     if (unwritten) {
-        failed(why + " " + unwritten->what());
+        show_failure(why + " " + unwritten->what());
         co_return;
     }
 
@@ -412,13 +412,13 @@ Task<void> Webview::read_text(std::string why) {
         notify(told);
     }
 
-    shown(transcript(plain, std::move(why)));
+    show(transcript(plain, std::move(why)));
 }
 
 // The changes of `view` as it tells them: a new address or title told as `Visited`, each refusal
 // as `Refused`, a picture asked, the next pictures appointed while the page loads; a view lost
 // shown as a trouble, so that the next input opens the page anew. Ends when the view does.
-Task<void> Webview::watched(std::shared_ptr<docs::Browsed> view) {
+Task<void> Webview::watch_view(std::shared_ptr<docs::Browsed> view) {
     const std::weak_ptr<Node> alive = weak_from_this();
     Executor& here = co_await detail::Here{};
 
@@ -437,7 +437,7 @@ Task<void> Webview::watched(std::shared_ptr<docs::Browsed> view) {
         if (alive.expired() || view_ != view) co_return;
 
         if (ended) {
-            failed("The page is gone: its engine ended.");
+            show_failure("The page is gone: its engine ended.");
             co_return;
         }
 
@@ -461,7 +461,7 @@ Task<void> Webview::watched(std::shared_ptr<docs::Browsed> view) {
         skipped_ = change.skipped;
 
         if (change.lost) {
-            failed("The page was lost: the process that showed it ended.");
+            show_failure("The page was lost: the process that showed it ended.");
             co_return;
         }
 
@@ -469,13 +469,13 @@ Task<void> Webview::watched(std::shared_ptr<docs::Browsed> view) {
 
         loading_ = change.loading;
         shoot();
-        ticking();
+        schedule_tick();
     }
 }
 
 // A picture of `view` taken and shown; another after it when one was asked meanwhile. A trouble
 // in place of the page.
-Task<void> Webview::shot(std::shared_ptr<docs::Browsed> view) {
+Task<void> Webview::take_shot(std::shared_ptr<docs::Browsed> view) {
     const std::weak_ptr<Node> alive = weak_from_this();
     Executor& here = co_await detail::Here{};
     docs::Shot made;
@@ -496,7 +496,7 @@ Task<void> Webview::shot(std::shared_ptr<docs::Browsed> view) {
     if (view_ != view) co_return;
 
     if (refused) {
-        failed(refused->what());
+        show_failure(refused->what());
         co_return;
     }
 
@@ -509,8 +509,8 @@ Task<void> Webview::shot(std::shared_ptr<docs::Browsed> view) {
 }
 
 // `view` brought to `size`, then a picture of it asked.
-Task<void> Webview::resized(std::shared_ptr<docs::Browsed> view, media::Size size) {
-    co_await acted(view, view->resized(size));
+Task<void> Webview::resize_view(std::shared_ptr<docs::Browsed> view, media::Size size) {
+    co_await act_then_shoot(view, view->resize(size));
 
     if (view_ == view) {
         size_ = size;
@@ -519,7 +519,7 @@ Task<void> Webview::resized(std::shared_ptr<docs::Browsed> view, media::Size siz
 }
 
 // `work` done on `view`, then a picture asked; a trouble in place of the page.
-Task<void> Webview::acted(std::shared_ptr<docs::Browsed> view, Task<void> work) {
+Task<void> Webview::act_then_shoot(std::shared_ptr<docs::Browsed> view, Task<void> work) {
     const std::weak_ptr<Node> alive = weak_from_this();
     Executor& here = co_await detail::Here{};
     std::optional<Trouble> refused;
@@ -535,7 +535,7 @@ Task<void> Webview::acted(std::shared_ptr<docs::Browsed> view, Task<void> work) 
     if (alive.expired() || view_ != view) co_return;
 
     if (refused && refused->kind() != Kind::refused && refused->kind() != Kind::other) {
-        failed(refused->what());
+        show_failure(refused->what());
         co_return;
     }
 
@@ -543,7 +543,7 @@ Task<void> Webview::acted(std::shared_ptr<docs::Browsed> view, Task<void> work) 
 }
 
 // `why` shown in place of the page; the view let go, so that the next input opens the page anew.
-void Webview::failed(std::string why) {
+void Webview::show_failure(std::string why) {
     view_.reset();
     broken_ = true;
     loading_ = false;
@@ -553,7 +553,7 @@ void Webview::failed(std::string why) {
 
     said->wrap = true;
     said->add_class("trouble");
-    shown(said);
+    show(said);
 }
 
 }

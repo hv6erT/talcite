@@ -203,7 +203,7 @@ TRIAL("Dragging: carried over the nodes, taken, and dropped where taken") {
     OUGHT(here.right->states().has(State::drag));
 
     document.mouse(Press::wheel, MouseButton::none, Spot{27, 2}, {}, 1);
-    document.key(Key{tal::Code::escape, tal::Mods{.shift = true}});
+    document.deliver_key(Key{tal::Code::escape, tal::Mods{.shift = true}});
 
     OUGHT(document.carried() != nullptr);
     SAME(here.right->mice, 1);
@@ -244,7 +244,7 @@ TRIAL("Dragging: given up, refused, or the taker gone") {
 
     here.tree->lift(std::make_shared<Apple>("b"));
     document.mouse(Press::move, MouseButton::left, Spot{12, 0});
-    document.key(Key{tal::Code::escape});
+    document.deliver_key(Key{tal::Code::escape});
 
     OUGHT(document.carried() == nullptr);
     OUGHT(!here.left->states().has(State::drag));
@@ -309,7 +309,7 @@ TRIAL("Dragging: the load hears how it landed") {
 
     here.tree->lift(std::make_shared<Heeded>(heard));
     document.mouse(Press::move, MouseButton::left, Spot{12, 0});
-    document.key(Key{tal::Code::escape});
+    document.deliver_key(Key{tal::Code::escape});
 
     here.tree->lift(std::make_shared<Heeded>(heard));
     document.mouse(Press::move, MouseButton::left, Spot{12, 0});
@@ -399,12 +399,12 @@ TRIAL("Dragging: the wheel and a shift under the load") {
     SAME(here.left->overs, 2);
     OUGHT(here.left->states().has(State::drag));
 
-    document.shifted();
+    document.follow_shift();
 
     SAME(here.left->overs, 3);
 
     document.mouse(Press::up, MouseButton::left, Spot{12, 2});
-    document.shifted();
+    document.follow_shift();
 
     SAME(here.left->overs, 3);
     SAME(here.left->got, (std::vector<std::string>{"f"}));
@@ -505,7 +505,7 @@ TRIAL("Dragging: a list under the load moves at its edges") {
     SAME(list.top(), std::size_t{2});
 
     document.mouse(Press::move, MouseButton::left, Spot{1, 4});
-    document.key(Key{tal::Code::escape});
+    document.deliver_key(Key{tal::Code::escape});
     scene.wait(100ms);
     scene.wait(100ms);
 

@@ -125,7 +125,7 @@ void scene(Pen& pen) {
     disc.arc(Point{92, 32}, 20, 0, 2 * std::numbers::pi);
     disc.close();
     pen.fill(disc, round);
-    pen.opacity(0.5F);
+    pen.set_opacity(0.5F);
 
     Path pie;
 
@@ -133,7 +133,7 @@ void scene(Pen& pen) {
     pie.ellipse(Point{60, 70}, 25, 12, 0.3, 0.2, 2.5);
     pie.close();
     pen.fill(pie, Color{0.9F, 0.5F, 0.1F, 0.8F});
-    pen.opacity(1);
+    pen.set_opacity(1);
 
     Pattern tiled{numbered(Size{4, 3})};
     Pattern once{numbered(Size{4, 3}), false, false};
@@ -148,9 +148,9 @@ void scene(Pen& pen) {
     right.rectangle(Rect{Point{95, 55}, 20, 20});
     pen.fill(left, tiled);
     pen.fill(right, once);
-    pen.smoothing(false);
+    pen.set_smoothing(false);
     pen.draw(numbered(Size{5, 4}), Rect{Point{1, 1}, 3, 2}, Rect{Point{40, 5}, 18, 12});
-    pen.smoothing(true);
+    pen.set_smoothing(true);
     pen.draw(numbered(Size{5, 4}), Rect{Point{60, 5}, 15, 12});
 
     Path curve;
@@ -246,21 +246,21 @@ TRIAL("Recording: played on a raster, every kind of step comes out as drawn dire
     SAME(recording.size(), size);
 
     const Pixels direct = drawn(size, Matrix{}, scene);
-    const Pixels played = drawn(size, Matrix{}, [&recording](Pen& pen) { recording.played(pen); });
+    const Pixels played = drawn(size, Matrix{}, [&recording](Pen& pen) { recording.play(pen); });
 
     OUGHT(played.stills().front().rgba == direct.stills().front().rgba);
 
     const Size twice{240, 180};
 
-    OUGHT(drawn(twice, Matrix::scaled(2, 2), [&recording](Pen& pen) { recording.played(pen); }).stills().front().rgba == drawn(twice, Matrix::scaled(2, 2), scene).stills().front().rgba);
+    OUGHT(drawn(twice, Matrix::scaled(2, 2), [&recording](Pen& pen) { recording.play(pen); }).stills().front().rgba == drawn(twice, Matrix::scaled(2, 2), scene).stills().front().rgba);
 
     Raster raster{size};
     Pen pen{raster};
     const Matrix moved = Matrix::moved(3, 4);
 
     pen.place(moved);
-    pen.opacity(0.25F);
-    recording.played(pen);
+    pen.set_opacity(0.25F);
+    recording.play(pen);
     SAME(pen.placed(), moved);
     SAME(trouble_of([&pen] { pen.restore(); }), std::optional<Kind>{Kind::other});
 
@@ -276,7 +276,7 @@ TRIAL("Recording: played on a raster, every kind of step comes out as drawn dire
         recorder.fill(box, Color{1, 0, 0, 1});
     }
 
-    SAME(trouble_of([&far, &pen] { far.played(pen); }), std::optional<Kind>{Kind::malformed});
+    SAME(trouble_of([&far, &pen] { far.play(pen); }), std::optional<Kind>{Kind::malformed});
     SAME(pen.placed(), moved);
     SAME(trouble_of([&pen] { pen.restore(); }), std::optional<Kind>{Kind::other});
     SAME(trouble_of([] { (void)Recording{Size{0, 5}}; }), std::optional<Kind>{Kind::other});
@@ -286,7 +286,7 @@ TRIAL("Recording: played on a raster, every kind of step comes out as drawn dire
 
     SAME(recording.steps(), std::size_t{0});
     SAME(taken.steps(), std::size_t{20});
-    OUGHT(drawn(size, Matrix{}, [&recording](Pen& one) { recording.played(one); }).stills().front().rgba == Raster{size}.pixels().stills().front().rgba);
+    OUGHT(drawn(size, Matrix{}, [&recording](Pen& one) { recording.play(one); }).stills().front().rgba == Raster{size}.pixels().stills().front().rgba);
 }
 
 // The SVG of a recording: a document of its size in pixels whose elements carry the steps. Fills
@@ -470,7 +470,7 @@ TRIAL("Recording: a drawing records a frame of its painter at the time it last d
     SAME(asked, (Size{30, 20}));
     SAME(heard, std::optional<std::chrono::nanoseconds>{std::chrono::nanoseconds{0}});
     SAME(recording.steps(), std::size_t{1});
-    OUGHT(drawn(Size{30, 20}, Matrix{}, [&recording](Pen& pen) { recording.played(pen); }).stills().front().rgba ==
+    OUGHT(drawn(Size{30, 20}, Matrix{}, [&recording](Pen& pen) { recording.play(pen); }).stills().front().rgba ==
           drawn(Size{30, 20}, Matrix{}, [](Pen& pen) {
               Path box;
 
@@ -492,7 +492,7 @@ TRIAL("Recording: a drawing records a frame of its painter at the time it last d
         sizes.push_back(size);
     });
 
-    shown.rate(10);
+    shown.set_rate(10);
     scene.show(document);
 
     for (int round = 0; round < 4; ++round) {

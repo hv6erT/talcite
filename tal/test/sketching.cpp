@@ -168,7 +168,7 @@ TRIAL("Drawing: frames at a rate by the document's clock and the time since the 
     SAME(times.size(), std::size_t{1});
     SAME(times.front(), std::chrono::nanoseconds{0});
 
-    sketched.drawing.rate(10);
+    sketched.drawing.set_rate(10);
 
     for (int one = 0; one < 3; ++one) {
         sketched.scene.wait(100ms);
@@ -178,7 +178,7 @@ TRIAL("Drawing: frames at a rate by the document's clock and the time since the 
     SAME(times.size(), std::size_t{4});
     SAME(times.back(), std::chrono::nanoseconds{300ms});
 
-    sketched.drawing.rate(0);
+    sketched.drawing.set_rate(0);
     sketched.scene.wait(500ms);
     sketched.settled();
     SAME(times.size(), std::size_t{4});
@@ -188,7 +188,7 @@ TRIAL("Drawing: frames at a rate by the document's clock and the time since the 
     OUGHT(sketched.drawing.busy());
     sketched.settled();
     SAME(times.size(), std::size_t{6});
-    THREW(sketched.drawing.rate(-1));
+    THREW(sketched.drawing.set_rate(-1));
 }
 
 TRIAL("Drawing: sixel pictures in bands down to whole sixels, the last row alone, characters without pixels, the way forced; a painter's trouble in its place, gone with the next frame") {
@@ -284,9 +284,9 @@ TRIAL("Drawing: a new size shows its mosaic at once, the pictures after it; band
 
     OUGHT(sketched.picture(Spot{0, 0}) != nullptr);
 
-    sketched.document.display(shown(Graphics::sixel, Size{24, 30}));
+    sketched.document.set_display(shown(Graphics::sixel, Size{24, 30}));
 
-    const tal::Surface& first = sketched.document.frame();
+    const tal::Surface& first = sketched.document.make_frame();
 
     OUGHT(!(first.at(Spot{23, 0}) == tal::Cell{}));
     SAME(first.at(Spot{23, 0}).picture, std::uint32_t{0});

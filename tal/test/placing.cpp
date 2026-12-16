@@ -67,7 +67,7 @@ struct Laid {
     // Makes the layout and its document.
     template <typename... Given>
     explicit Laid(Size screen, Given&&... given) {
-        document.display({.screen = screen, .colors = Colors::rgb, .unicode = true});
+        document.set_display({.screen = screen, .colors = Colors::rgb, .unicode = true});
         layout = &document.children().template add<T>(std::forward<Given>(given)...);
     }
 
@@ -81,7 +81,7 @@ struct Laid {
     }
 
     // Makes a frame.
-    void framed() { (void)document.frame(); }
+    void framed() { (void)document.make_frame(); }
 };
 
 // Children with weight 0 get what they want in order, those with a weight their least and then the
@@ -173,21 +173,21 @@ TRIAL("Row: children that yield give up their place first when the room is short
     OUGHT(size.area() == (Area{{9, 0}, {5, 1}}));
     OUGHT(date.area() == (Area{{15, 0}, {6, 1}}));
 
-    laid.document.display({.screen = {15, 1}, .colors = Colors::rgb, .unicode = true});
+    laid.document.set_display({.screen = {15, 1}, .colors = Colors::rgb, .unicode = true});
     laid.framed();
 
     OUGHT(name.area() == (Area{{0, 0}, {9, 1}}));
     OUGHT(size.area() == (Area{{10, 0}, {5, 1}}));
     OUGHT(date.area().size == (Size{0, 0}));
 
-    laid.document.display({.screen = {9, 1}, .colors = Colors::rgb, .unicode = true});
+    laid.document.set_display({.screen = {9, 1}, .colors = Colors::rgb, .unicode = true});
     laid.framed();
 
     OUGHT(name.area() == (Area{{0, 0}, {9, 1}}));
     OUGHT(size.area().size == (Size{0, 0}));
     OUGHT(date.area().size == (Size{0, 0}));
 
-    laid.document.display({.screen = {5, 1}, .colors = Colors::rgb, .unicode = true});
+    laid.document.set_display({.screen = {5, 1}, .colors = Colors::rgb, .unicode = true});
     laid.framed();
 
     OUGHT(name.area() == (Area{{0, 0}, {5, 1}}));

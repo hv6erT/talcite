@@ -159,16 +159,16 @@ Drawing::~Drawing() = default;
 
 // Frames every 1/`frames` seconds; 0 draws only on `redraw` and on a new size. Throws Trouble
 // malformed for a rate that is negative or not finite.
-void Drawing::rate(double frames) {
+void Drawing::set_rate(double frames) {
     if (!std::isfinite(frames) || frames < 0) throw Trouble{Kind::malformed, "A rate of frames that is negative or not a finite number."};
 
     rate_ = frames;
     timer_ = Timer{};
-    ticking();
+    schedule_tick();
 }
 
 // A new frame as soon as can be: now, or once the frame being coded is done.
-void Drawing::redraw() { drawn(); }
+void Drawing::redraw() { draw_frame(); }
 
 // The way of showing the pixels forced (`Graphics::none` for characters), or left to the terminal
 // when none.
@@ -215,7 +215,7 @@ void Drawing::arrange(Area inside) {
     const Size step = fine != Graphics::none ? shown.cell : mosaicking::grain(shown.blocks, shown.unicode);
     const media::Size size{static_cast<std::uint32_t>(std::max(0, inside.size.wide * step.wide)), static_cast<std::uint32_t>(std::max(0, inside.size.high * step.high))};
 
-    ticking();
+    schedule_tick();
 
     if (room_ == inside.size && fine_ == fine && blocks_ == shown.blocks && unicode_ == shown.unicode && cell_ == shown.cell && size_ == size) return;
 
@@ -234,7 +234,7 @@ void Drawing::arrange(Area inside) {
 
     if (scope_) scope_->cancel();
 
-    drawn();
+    draw_frame();
 }
 
 // The trouble of the painter in place of the drawing; or the frame in characters; or, where the
@@ -278,7 +278,7 @@ drawing::Recording Drawing::recorded(std::optional<media::Size> size) const {
 }
 
 // A frame made now, unless one is being coded: then it is owed and made when that one is done.
-void Drawing::drawn() {
+void Drawing::draw_frame() {
     if (document() == nullptr || size_.width == 0 || size_.height == 0) return;
 
     if (encoding_) {
@@ -335,12 +335,12 @@ void Drawing::drawn() {
     }
 
     encoding_ = true;
-    scope_->run(encoding(orders_, std::move(frame)));
+    scope_->run(encode_frame(orders_, std::move(frame)));
 }
 
 // The next frame appointed at the rate on the document's clock; nothing at a rate of zero, outside
 // a document or when one is appointed already.
-void Drawing::ticking() {
+void Drawing::schedule_tick() {
     if (rate_ <= 0 || document() == nullptr) {
         timer_ = Timer{};
 
@@ -352,14 +352,14 @@ void Drawing::ticking() {
     const std::chrono::milliseconds every{std::max<long long>(1, std::llround(1000.0 / rate_))};
 
     timer_ = document()->after(every, [this, every](Timer& one) {
-        drawn();
-        one.again(every);
+        draw_frame();
+        one.restart(every);
     });
 }
 
 // The bands of `frame` coded on the pool and taken in; dropped when the drawing changed size
 // meanwhile (`order`) or is gone. A frame owed meanwhile is made then.
-Task<void> Drawing::encoding(std::uint64_t order, media::Pixels frame) {
+Task<void> Drawing::encode_frame(std::uint64_t order, media::Pixels frame) {
     const std::weak_ptr<Node> alive = weak_from_this();
     Executor& back = co_await detail::Here{};
     const Graphics fine = fine_;
@@ -383,7 +383,7 @@ Task<void> Drawing::encoding(std::uint64_t order, media::Pixels frame) {
 
     if (pending_) {
         pending_ = false;
-        drawn();
+        draw_frame();
     }
 }
 

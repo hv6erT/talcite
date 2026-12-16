@@ -45,7 +45,7 @@ public:
 
     [[nodiscard]] bool play() const { return play_; }
 
-    void still(std::size_t which);
+    void show_still(std::size_t which);
 
     [[nodiscard]] std::size_t still() const { return shown_; }
 
@@ -61,15 +61,15 @@ private:
 
     void spread(Size given);
 
-    void sharpened();
+    void sharpen();
 
-    void beating();
+    void keep_beating();
 
-    [[nodiscard]] Task<void> decoding(std::uint64_t order, Bytes given, media::Size want, Size room, Graphics fine);
+    [[nodiscard]] Task<void> decode(std::uint64_t order, Bytes given, media::Size want, Size room, Graphics fine);
 
-    [[nodiscard]] Task<void> encoding(std::uint64_t order, media::Pixels given, Size room);
+    [[nodiscard]] Task<void> encode_sixel(std::uint64_t order, media::Pixels given, Size room);
 
-    [[nodiscard]] bool started(Task<void> work);
+    [[nodiscard]] bool start_work(Task<void> work);
 
     Bytes bytes_;
     media::Pixels whole_;

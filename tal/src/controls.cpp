@@ -811,7 +811,7 @@ void Gauge::keep_beating() {
     beat_ = document()->after(beat, [this](Timer& one) {
         ++at_;
         repaint();
-        one.again(beat);
+        one.restart(beat);
     });
 }
 

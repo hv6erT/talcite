@@ -58,7 +58,7 @@ public:
     Timer(const Timer&) = delete;
     Timer& operator=(const Timer&) = delete;
 
-    void again(std::chrono::milliseconds wait);
+    void restart(std::chrono::milliseconds wait);
 
     [[nodiscard]] bool waiting() const;
 
@@ -78,21 +78,21 @@ public:
 
     ~Document() override;
 
-    void sheet(StyleSheet given);
+    void set_sheet(StyleSheet given);
 
     [[nodiscard]] const StyleSheet& sheet() const { return sheet_; }
 
-    void display(Display shown);
+    void set_display(Display shown);
 
     [[nodiscard]] bool due() const;
 
-    const Surface& frame();
+    const Surface& make_frame();
 
     [[nodiscard]] const Tally& tally() const { return tally_; }
 
     [[nodiscard]] std::uint64_t framed() const { return frames_; }
 
-    void double_click(std::chrono::milliseconds most);
+    void set_double_click(std::chrono::milliseconds most);
 
     [[nodiscard]] Node* focused() const { return focus_; }
 
@@ -106,13 +106,13 @@ public:
 
     [[nodiscard]] std::chrono::steady_clock::time_point now() const;
 
-    void key(Key one);
+    void deliver_key(Key one);
 
     void mouse(Press press, MouseButton button, Spot screen, Mods mods = {}, int steps = 0, Axis axis = Axis::vertical, std::optional<Spot> pixel = std::nullopt);
 
     void paste(std::string text);
 
-    void window(bool focused);
+    void tell_window_focus(bool focused);
 
     void follow(std::string address);
 
@@ -122,7 +122,7 @@ public:
 
     [[nodiscard]] std::shared_ptr<Carried> carried() const;
 
-    void shifted();
+    void follow_shift();
 
 private:
     friend class App;
@@ -131,7 +131,7 @@ private:
 
     enum class Stage { idle, styling, laying, settling, painting };
 
-    void delivered(Event& one, Node& target);
+    void deliver(Event& one, Node& target);
 
     [[nodiscard]] Node& under(Spot screen);
 
@@ -139,51 +139,51 @@ private:
 
     [[nodiscard]] Node& keyed();
 
-    void drawn(Node& one, Area box, Area seen, Area clip, Area part);
+    void paint_node(Node& one, Area box, Area seen, Area clip, Area part);
 
-    void moved(Node* to);
+    void move_focus(Node* to);
 
     [[nodiscard]] Node* following(const Node* from, bool back, const Node* skipped);
 
-    void forgotten(Node& gone);
+    void forget_node(Node& gone);
 
-    void hovered(Node* now);
+    void set_hovered(Node* now);
 
-    void clicked(Press press, MouseButton button, Spot screen, Mods mods, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel);
+    void take_click(Press press, MouseButton button, Spot screen, Mods mods, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel);
 
-    void moused(Press press, MouseButton button, Spot screen, Mods mods, int steps, Axis axis, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel);
+    void take_mouse(Press press, MouseButton button, Spot screen, Mods mods, int steps, Axis axis, std::chrono::steady_clock::time_point now, std::optional<Spot> pixel);
 
-    void damaged(Area part);
+    void damage(Area part);
 
-    void styled(Node& one);
+    void style_node(Node& one);
 
-    void painted(Node& one, Spot origin, Area clip, Area part);
+    void paint_tree(Node& one, Spot origin, Area clip, Area part);
 
-    [[nodiscard]] Task<void> opened(std::string address);
+    [[nodiscard]] Task<void> open_link(std::string address);
 
-    [[nodiscard]] bool waited(Work again);
+    [[nodiscard]] bool queue_after_drop(Work again);
 
-    void pasted(std::string text);
+    void deliver_paste(std::string text);
 
-    [[nodiscard]] Task<void> dropping(std::vector<Path> paths, std::string text, std::weak_ptr<int> ticket);
+    [[nodiscard]] Task<void> check_drop(std::vector<Path> paths, std::string text, std::weak_ptr<int> ticket);
 
-    void landed(bool there, std::vector<Path> paths, std::string text);
+    void deliver_drop(bool there, std::vector<Path> paths, std::string text);
 
-    void released();
+    void release_waiting();
 
-    void began(std::shared_ptr<Carried> carried);
+    void begin_carrying(std::shared_ptr<Carried> carried);
 
-    void over(Spot screen);
+    void carry_over(Spot screen);
 
-    void ended(bool dropping);
+    void end_carrying(bool dropping);
 
     [[nodiscard]] std::optional<Area> badge() const;
 
-    void badged();
+    void repaint_badge();
 
-    void homed(Executor* home);
+    void set_home(Executor* home);
 
-    void inspected();
+    void show_inspector();
 
     Port<Clock> time_;
     Port<Processes> processes_;

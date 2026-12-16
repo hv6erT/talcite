@@ -59,31 +59,31 @@ private:
 
     [[nodiscard]] media::Size pixels() const;
 
-    void scheduled();
+    void schedule_refresh();
 
-    void refreshed();
+    void refresh();
 
-    void shown(std::shared_ptr<Node> child);
+    void show(std::shared_ptr<Node> child);
 
     void act(Task<void> work);
 
     void shoot();
 
-    void ticking();
+    void schedule_tick();
 
-    [[nodiscard]] Task<void> opened();
+    [[nodiscard]] Task<void> open_page();
 
     [[nodiscard]] Task<void> read_text(std::string why);
 
-    [[nodiscard]] Task<void> watched(std::shared_ptr<docs::Browsed> view);
+    [[nodiscard]] Task<void> watch_view(std::shared_ptr<docs::Browsed> view);
 
-    [[nodiscard]] Task<void> shot(std::shared_ptr<docs::Browsed> view);
+    [[nodiscard]] Task<void> take_shot(std::shared_ptr<docs::Browsed> view);
 
-    [[nodiscard]] Task<void> resized(std::shared_ptr<docs::Browsed> view, media::Size size);
+    [[nodiscard]] Task<void> resize_view(std::shared_ptr<docs::Browsed> view, media::Size size);
 
-    [[nodiscard]] Task<void> acted(std::shared_ptr<docs::Browsed> view, Task<void> work);
+    [[nodiscard]] Task<void> act_then_shoot(std::shared_ptr<docs::Browsed> view, Task<void> work);
 
-    void failed(std::string why);
+    void show_failure(std::string why);
 
     std::shared_ptr<docs::Browser> browser_;
     std::string address_;

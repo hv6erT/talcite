@@ -461,7 +461,7 @@ TRIAL("Form: in the middle with its frame, its title and its shadow") {
 // window that is not, and has it back once the one above closes.
 TRIAL("Form: a caption bar across its top edge, lit while it is on top") {
     Program program{Size{30, 12}};
-    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "dialog", "style": {"border": "thin", "caption": "bar"}},
+    program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "dialog", "style": {"border": "thin", "caption": "bar"}},
         {"select": "dialog::title", "style": {"ink": "#000000", "paper": "#808080"}}, {"select": "dialog:current::title", "style": {"paper": "#00ff00"}}], "glyphs": {}})"));
 
     auto lower = std::make_shared<Form>("Lower");
@@ -580,7 +580,7 @@ TRIAL("Document: a veil keeps the letters beneath it, in its look") {
     plain->seat(Area{{7, 1}, {1, 1}});
     solid->add_class("solid");
     solid->seat(Area{{8, 1}, {1, 1}});
-    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "window.veil", "style": {"veil": true, "border": "none", "padding": 0, "under": true}},
+    program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "window.veil", "style": {"veil": true, "border": "none", "padding": 0, "under": true}},
         {"select": "window.plain", "style": {"veil": true, "border": "none", "padding": 0}}, {"select": "window.solid", "style": {"border": "none", "padding": 0}}], "glyphs": {}})"));
     (void)program.layers->open(veil);
     (void)program.layers->open(plain);
@@ -812,7 +812,7 @@ TRIAL("Layers: seats count from the inside of the layers") {
     Scene scene{{.screen = {30, 10}}};
     Document document{scene.time()};
 
-    document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "layers", "style": {"padding": 1}}], "glyphs": {}})"));
+    document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "layers", "style": {"padding": 1}}], "glyphs": {}})"));
 
     Layers& layers = document.children().add<Layers>();
     auto seated = std::make_shared<Window>("S");
@@ -971,7 +971,7 @@ TRIAL("Document: confining ends a capture outside, and a confinement leaving fre
 TRIAL("Window: a shadow comes and goes with its class and moves with the window") {
     Program program{Size{30, 8}};
 
-    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "window.dark", "style": {"shadow": true}}], "glyphs": {}})"));
+    program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "window.dark", "style": {"shadow": true}}], "glyphs": {}})"));
 
     auto made = std::make_shared<Window>("W");
 

@@ -647,31 +647,31 @@ TRIAL("App: the cursor's shape goes once, comes again after stepping aside, and 
 TRIAL("App: the document's caret stands on the screen, inside the content of its node") {
     Rig rig;
 
-    rig.document.display({.screen = {10, 3}, .colors = Colors::rgb, .unicode = true});
+    rig.document.set_display({.screen = {10, 3}, .colors = Colors::rgb, .unicode = true});
 
     Corner& corner = rig.document.children().add<Corner>();
     Pointed& pointed = corner.children().add<Pointed>();
 
-    (void)rig.document.frame();
+    (void)rig.document.make_frame();
 
     OUGHT(!rig.document.caret().has_value());
 
     pointed.focus();
 
-    (void)rig.document.frame();
+    (void)rig.document.make_frame();
 
     OUGHT(!rig.document.caret().has_value());
 
     pointed.pointed(Spot{1, 0});
     pointed.shaped(Caret::Form::block, false);
 
-    (void)rig.document.frame();
+    (void)rig.document.make_frame();
 
     OUGHT(rig.document.caret() == (Caret{{4, 1}, Caret::Form::block, false}));
 
     pointed.pointed(Spot{0, 1});
 
-    (void)rig.document.frame();
+    (void)rig.document.make_frame();
 
     OUGHT(!rig.document.caret().has_value());
 }
@@ -1269,7 +1269,7 @@ TRIAL("App: the measured rendering reaches the document's surface") {
     (void)app.turn();
 
     OUGHT(app.abilities().rendering == (tal::text::Rendering{false, false}));
-    SAME(rig.document.frame().at({4, 0}).cluster, std::string{"|"});
+    SAME(rig.document.make_frame().at({4, 0}).cluster, std::string{"|"});
 }
 
 // A document that shows the other one on `x`, the way twa switches screens; the rest of a chunk
@@ -1354,7 +1354,7 @@ TRIAL("App: a frame nobody drew does not lose its rows") {
 
     low.text = "ddd";
 
-    (void)rig.document.frame();
+    (void)rig.document.make_frame();
 
     top.text = "eee";
 
@@ -1407,19 +1407,19 @@ TRIAL("App: the document's double-click time bounds the wait between clicks") {
     Rig rig;
     std::vector<Press> heard;
 
-    rig.document.display({.screen = {4, 1}, .colors = Colors::rgb, .unicode = true});
+    rig.document.set_display({.screen = {4, 1}, .colors = Colors::rgb, .unicode = true});
     rig.hooks.add(rig.document.on<MouseEvent>([&heard](MouseEvent& what) {
         if (what.press == Press::click || what.press == Press::double_click) heard.push_back(what.press);
     }));
 
-    (void)rig.document.frame();
+    (void)rig.document.make_frame();
 
     const auto clicked = [&rig] {
         rig.document.mouse(Press::down, tal::MouseButton::left, Spot{0, 0});
         rig.document.mouse(Press::up, tal::MouseButton::left, Spot{0, 0});
     };
 
-    rig.document.double_click(100ms);
+    rig.document.set_double_click(100ms);
 
     clicked();
     rig.clock->advance(100ms);
@@ -1429,7 +1429,7 @@ TRIAL("App: the document's double-click time bounds the wait between clicks") {
     rig.clock->advance(101ms);
     clicked();
 
-    rig.document.double_click(-5ms);
+    rig.document.set_double_click(-5ms);
 
     rig.clock->advance(1s);
     clicked();
@@ -1463,11 +1463,11 @@ TRIAL("App: nodes measure with the document's rendering") {
     OUGHT(*measured.seen == (tal::text::Rendering{false, false}));
     SAME(measured.measured(tal::Limits{{0, 0}, {80, 25}}).wide, 4);
 
-    rig.document.display({.screen = {80, 25}, .colors = Colors::palette, .unicode = true, .rendering = tal::text::Rendering{}});
+    rig.document.set_display({.screen = {80, 25}, .colors = Colors::palette, .unicode = true, .rendering = tal::text::Rendering{}});
 
     OUGHT(rig.document.due());
 
-    (void)rig.document.frame();
+    (void)rig.document.make_frame();
 
     OUGHT(*measured.seen == tal::text::Rendering{});
     SAME(measured.measured(tal::Limits{{0, 0}, {80, 25}}).wide, 2);

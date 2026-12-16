@@ -140,13 +140,13 @@ TRIAL("Dropping: what comes meanwhile waits for the drop") {
     Desk desk;
 
     desk.document.paste("/d/c.txt");
-    desk.document.key(tal::Key{U'a'});
+    desk.document.deliver_key(tal::Key{U'a'});
     desk.document.mouse(tal::Press::move, tal::MouseButton::none, {0, 0});
-    desk.document.window(false);
+    desk.document.tell_window_focus(false);
     desk.document.paste("\"/d/a b.txt\"");
-    desk.document.key(tal::Key{U'b'});
+    desk.document.deliver_key(tal::Key{U'b'});
     desk.document.paste("plain");
-    desk.document.window(true);
+    desk.document.tell_window_focus(true);
 
     OUGHT(desk.heard.empty());
 
@@ -156,7 +156,7 @@ TRIAL("Dropping: what comes meanwhile waits for the drop") {
                                                    "key b", "paste [plain]", "focused"}));
 
     desk.heard.clear();
-    desk.document.key(tal::Key{U'c'});
+    desk.document.deliver_key(tal::Key{U'c'});
 
     OUGHT(desk.heard == (std::vector<std::string>{"key c"}));
 }
@@ -167,7 +167,7 @@ TRIAL("Dropping: files that hang make a paste in time") {
 
     desk.files->stuck = true;
     desk.document.paste("/d/c.txt");
-    desk.document.key(tal::Key{U'a'});
+    desk.document.deliver_key(tal::Key{U'a'});
     desk.settled();
 
     OUGHT(desk.heard.empty());
@@ -207,15 +207,15 @@ TRIAL("Dropping: a field takes a drop as text, the window's focus is the documen
     tal::Hooks own;
 
     own.add(field.on<tal::WindowFocused>([&beside](tal::WindowFocused&) { beside.push_back("field heard the window"); }));
-    desk.document.display(tal::Display{.screen = {20, 3}});
-    (void)desk.document.frame();
+    desk.document.set_display(tal::Display{.screen = {20, 3}});
+    (void)desk.document.make_frame();
     field.focus();
 
     OUGHT(field.focused());
 
     desk.document.paste("/d/c.txt");
     desk.settled();
-    desk.document.window(true);
+    desk.document.tell_window_focus(true);
 
     SAME(*field.text, std::string{"/d/c.txt"});
     OUGHT(desk.heard == (std::vector<std::string>{"focused"}));
@@ -258,10 +258,10 @@ TRIAL("Dropping: a handler's own input, and a handler that throws") {
         if (throwing) throw tal::Trouble{tal::Kind::other, "thrown"};
 
         one.take();
-        desk.document.key(tal::Key{U'z'});
+        desk.document.deliver_key(tal::Key{U'z'});
     }));
     desk.document.paste("/d/c.txt");
-    desk.document.key(tal::Key{U'a'});
+    desk.document.deliver_key(tal::Key{U'a'});
     desk.settled();
 
     OUGHT(desk.heard == (std::vector<std::string>{"drop /d/c.txt [/d/c.txt]", "key z", "key a"}));
@@ -269,13 +269,13 @@ TRIAL("Dropping: a handler's own input, and a handler that throws") {
     desk.heard.clear();
     throwing = true;
     desk.document.paste("/d/c.txt");
-    desk.document.key(tal::Key{U'b'});
+    desk.document.deliver_key(tal::Key{U'b'});
 
     THREW(desk.settled());
 
     desk.heard.clear();
     throwing = false;
-    desk.document.key(tal::Key{U'c'});
+    desk.document.deliver_key(tal::Key{U'c'});
 
     OUGHT(desk.heard == (std::vector<std::string>{"key b", "key c"}));
 }
@@ -290,7 +290,7 @@ TRIAL("Dropping: a document gone during the check") {
     own.add(alone->on<tal::DropEvent>([&heard](tal::DropEvent&) { ++heard; }));
     own.add(alone->on<tal::PasteEvent>([&heard](tal::PasteEvent&) { ++heard; }));
     alone->paste("/d/c.txt");
-    alone->key(tal::Key{U'a'});
+    alone->deliver_key(tal::Key{U'a'});
     alone.reset();
     desk.settled();
     desk.clock->advance(2s);
@@ -357,7 +357,7 @@ TRIAL("Dropping: on the application's loop") {
 
     shown.reset();
     desk.files->stuck = false;
-    desk.document.key(tal::Key{U'b'});
+    desk.document.deliver_key(tal::Key{U'b'});
 
     OUGHT(desk.heard == (std::vector<std::string>{"paste [/d/c.txt]", "key a", "key b"}));
 }

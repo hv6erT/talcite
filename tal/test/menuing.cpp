@@ -585,7 +585,7 @@ TRIAL("Menu: the frame and the lines in the looks of their parts, and lines with
     const std::optional<tal::Color> red{tal::Color{255, 0, 0}};
     const std::optional<tal::Color> green{tal::Color{0, 255, 0}};
 
-    program.document.sheet(
+    program.document.set_sheet(
         tal::StyleSheet::parsed(R"({"rules": [{"select": "menu::frame", "style": {"ink": "#ff0000"}}, {"select": "menu::line", "style": {"ink": "#00ff00"}}], "glyphs": {}})"));
     program.opened(0);
 
@@ -598,7 +598,7 @@ TRIAL("Menu: the frame and the lines in the looks of their parts, and lines with
     OUGHT(program.scene.at({4, 2}).look.ink != red && program.scene.at({4, 2}).look.ink != green);
 
     program.scene.press(Key{Code::escape});
-    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu.box", "style": {"border": "none"}}], "glyphs": {}})"));
+    program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu.box", "style": {"border": "none"}}], "glyphs": {}})"));
     program.opened(0);
 
     OUGHT(begins(program.scene.row(1), "  Open     F3  "));
@@ -617,7 +617,7 @@ TRIAL("Menu: standing by itself, it draws no frame it has not, and opens no subm
 
     menu.add(one);
     (void)menu.sub("More").add(one);
-    document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu.box", "style": {"border": "none"}}], "glyphs": {}})"));
+    document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu.box", "style": {"border": "none"}}], "glyphs": {}})"));
     (void)document.children().add(menu.shared_from_this());
     scene.show(document);
 
@@ -684,7 +684,7 @@ TRIAL("Menu: actions on and off show a dot before the text, the others making ro
 TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an icon") {
     Program program;
 
-    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"icon.open": {"ascii": "o", "unicode": "↵"}, "icon.quit": {"ascii": "x", "unicode": "✕"}}})"));
+    program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"icon.open": {"ascii": "o", "unicode": "↵"}, "icon.quit": {"ascii": "x", "unicode": "✕"}}})"));
     program.open->set_icon("icon.open");
     program.quit->set_icon("icon.quit");
     program.quit->set_destructive(true);
@@ -739,7 +739,7 @@ TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an ic
 TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and skipped") {
     Program program;
 
-    program.document.sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"i.cut": "x", "i.paste": "v", "i.undo": "u"}})"));
+    program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [], "glyphs": {"i.cut": "x", "i.paste": "v", "i.undo": "u"}})"));
     program.cut->set_icon("i.cut");
     program.paste->set_icon("i.paste");
     program.undo->set_icon("i.undo");
@@ -967,7 +967,7 @@ TRIAL("Window: an anchor, moved back to fit, after a seat; Layers: the screen co
     OUGHT(window.area() == (Area{{7, 2}, {6, 3}}));
     OUGHT(layers.local(Spot{5, 7}) == (Spot{5, 5}));
 
-    document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "layers", "style": {"border": "thin", "padding": [1, 0, 0, 2]}}], "glyphs": {}})"));
+    document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "layers", "style": {"border": "thin", "padding": [1, 0, 0, 2]}}], "glyphs": {}})"));
     scene.wait(0ms);
 
     OUGHT(layers.local(Spot{5, 7}) == (Spot{2, 3}));
@@ -1237,7 +1237,7 @@ TRIAL("Tabs: crowded names show the current one between arrows") {
     Document boxed{framed.time()};
     Tabs& inside = boxed.children().add<Tabs>();
 
-    boxed.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
+    boxed.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
     (void)inside.add("One");
     (void)inside.add("Two");
     (void)inside.add("Three");
@@ -1350,7 +1350,7 @@ TRIAL("Tabs: framed, the names in the top edge after the heading") {
     Document document{scene.time()};
     Tabs& tabs = document.children().add<Tabs>();
 
-    document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
+    document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
     tabs.framed = true;
     tabs.heading = "1";
     (void)tabs.add("Filmy").children().add<Label>("x");
@@ -1391,7 +1391,7 @@ TRIAL("Tabs: framed, the names in the top edge after the heading") {
     Document small{narrow.time()};
     Tabs& crowd = small.children().add<Tabs>();
 
-    small.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
+    small.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
     crowd.framed = true;
     crowd.heading = "1";
     (void)crowd.add("Filmy");
@@ -1407,7 +1407,7 @@ TRIAL("Tabs: framed, the names in the top edge after the heading") {
     Document tight{short_by_one.time()};
     Tabs& cut = tight.children().add<Tabs>();
 
-    for (Document* one : {&roomy, &tight}) one->sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
+    for (Document* one : {&roomy, &tight}) one->set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tabs", "style": {"border": "thin"}}], "glyphs": {}})"));
 
     for (Tabs* one : {&full, &cut}) {
         one->framed = true;

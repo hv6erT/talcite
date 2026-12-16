@@ -716,7 +716,7 @@ public:
 
     std::string_view name() const override { return "failing"; }
 
-    Task<std::shared_ptr<tal::docs::Browsed>> opened(std::string, Browsing, Size) override { throw tal::Trouble{kind_, "It fails."}; }
+    Task<std::shared_ptr<tal::docs::Browsed>> open(std::string, Browsing, Size) override { throw tal::Trouble{kind_, "It fails."}; }
 
 private:
     Kind kind_;
@@ -1033,27 +1033,27 @@ TRIAL("Rendering: answers out of order reach their askers") {
 TRIAL("Browsing: a page with scripts and network as asked, shot and resized") {
     Bench bench;
     const auto browser = bench.browser({"scripts", "network"});
-    const auto plain = tal::wait(bench.loop, browser->opened("file:///a.html", Browsing{}, Size{3, 2}));
+    const auto plain = tal::wait(bench.loop, browser->open("file:///a.html", Browsing{}, Size{3, 2}));
     const tal::docs::Shot shot = tal::wait(bench.loop, plain->shot());
 
     SAME(shot.title, std::string{"scripts=0 network=0"});
     SAME(shot.address, std::string{"file:///a.html"});
     OUGHT(shot.pixels.size() == (Size{3, 2}));
 
-    const auto live = tal::wait(bench.loop, browser->opened("https://example.org/", Browsing{true, true}, Size{3, 2}));
+    const auto live = tal::wait(bench.loop, browser->open("https://example.org/", Browsing{true, true}, Size{3, 2}));
 
     SAME(tal::wait(bench.loop, live->shot()).title, std::string{"scripts=1 network=1"});
-    tal::wait(bench.loop, live->resized(Size{5, 4}));
+    tal::wait(bench.loop, live->resize(Size{5, 4}));
     OUGHT(tal::wait(bench.loop, live->shot()).pixels.size() == (Size{5, 4}));
-    SAME(kind_of([&] { tal::wait(bench.loop, live->resized(Size{0, 4})); }), std::optional<Kind>{Kind::other});
+    SAME(kind_of([&] { tal::wait(bench.loop, live->resize(Size{0, 4})); }), std::optional<Kind>{Kind::other});
 
     const auto careful = bench.browser();
 
-    SAME(refusal([&] { (void)tal::wait(bench.loop, careful->opened("a", Browsing{true, false}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, careful->open("a", Browsing{true, false}, Size{1, 1})); }),
          std::string{"unsupported: The renderer toy runs no scripts."});
-    SAME(refusal([&] { (void)tal::wait(bench.loop, careful->opened("a", Browsing{false, true}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, careful->open("a", Browsing{false, true}, Size{1, 1})); }),
          std::string{"unsupported: The renderer toy has no network."});
-    SAME(tal::wait(bench.loop, tal::wait(bench.loop, careful->opened("a", Browsing{}, Size{1, 1}))->shot()).title, std::string{"scripts=0 network=0"});
+    SAME(tal::wait(bench.loop, tal::wait(bench.loop, careful->open("a", Browsing{}, Size{1, 1}))->shot()).title, std::string{"scripts=0 network=0"});
 }
 
 // Version 2: a view goes where it is told, back and forward, takes clicks, the wheel, keys
@@ -1062,7 +1062,7 @@ TRIAL("Browsing: a page with scripts and network as asked, shot and resized") {
 TRIAL("Browsing: a view taken around, clicked, scrolled, typed into and zoomed; its changes told to all who wait") {
     Bench bench;
     const auto browser = bench.browser();
-    const auto view = tal::wait(bench.loop, browser->opened("file:///a.html", Browsing{}, Size{40, 30}));
+    const auto view = tal::wait(bench.loop, browser->open("file:///a.html", Browsing{}, Size{40, 30}));
     tal::docs::Change seen = tal::wait(bench.loop, view->changed(0));
 
     SAME(seen.address, std::string{"file:///a.html"});
@@ -1075,26 +1075,26 @@ TRIAL("Browsing: a view taken around, clicked, scrolled, typed into and zoomed; 
         return seen.title;
     };
 
-    SAME(heard([&] { return view->went("file:///b.html"); }), std::string{"go 0 file:///b.html"});
+    SAME(heard([&] { return view->go_to("file:///b.html"); }), std::string{"go 0 file:///b.html"});
     SAME(seen.address, std::string{"file:///b.html"});
-    SAME(heard([&] { return view->stepped(tal::docs::Step::back); }), std::string{"go 1"});
-    SAME(heard([&] { return view->stepped(tal::docs::Step::stop); }), std::string{"go 4"});
-    SAME(heard([&] { return view->clicked(1.5, 29.5); }), std::string{"click 1.500000 29.500000"});
-    SAME(heard([&] { return view->wheeled(0, -48); }), std::string{"wheel 0.000000 -48.000000"});
-    SAME(heard([&] { return view->keyed(tal::Key{U'\u017C'}); }), std::string{"type \xC5\xBC"});
-    SAME(heard([&] { return view->keyed(tal::Key{tal::Code::enter, tal::Mods{.shift = true}}); }), std::string{"key 1 0 1"});
-    SAME(heard([&] { return view->keyed(tal::Key{U'a', tal::Mods{.ctrl = true}}); }), std::string{"key 0 97 2"});
-    SAME(heard([&] { return view->keyed(tal::Key{U'a', tal::Mods{.alt = true}}); }), std::string{"key 0 97 4"});
-    SAME(refusal([&] { tal::wait(bench.loop, view->clicked(1, 30)); }), std::string{"other: A point outside the view."});
-    SAME(heard([&] { return view->typed("za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87"); }), std::string{"type za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87"});
-    SAME(heard([&] { return view->zoomed(1.5); }), std::string{"zoom 1.500000"});
-    SAME(refusal([&] { tal::wait(bench.loop, view->went("https://example.org/")); }), std::string{"refused: The view may not go there."});
-    SAME(refusal([&] { tal::wait(bench.loop, view->clicked(40, 1)); }), std::string{"other: A point outside the view."});
-    SAME(refusal([&] { tal::wait(bench.loop, view->keyed(tal::Key{tal::Code::f5})); }), std::string{"other: A key a page does not take."});
-    SAME(refusal([&] { tal::wait(bench.loop, view->typed(std::string{"\xFF"})); }), std::string{"other: Text that is not UTF-8."});
-    SAME(refusal([&] { tal::wait(bench.loop, view->zoomed(6)); }), std::string{"other: A zoom out of range."});
+    SAME(heard([&] { return view->step(tal::docs::Step::back); }), std::string{"go 1"});
+    SAME(heard([&] { return view->step(tal::docs::Step::stop); }), std::string{"go 4"});
+    SAME(heard([&] { return view->click(1.5, 29.5); }), std::string{"click 1.500000 29.500000"});
+    SAME(heard([&] { return view->wheel(0, -48); }), std::string{"wheel 0.000000 -48.000000"});
+    SAME(heard([&] { return view->press_key(tal::Key{U'\u017C'}); }), std::string{"type \xC5\xBC"});
+    SAME(heard([&] { return view->press_key(tal::Key{tal::Code::enter, tal::Mods{.shift = true}}); }), std::string{"key 1 0 1"});
+    SAME(heard([&] { return view->press_key(tal::Key{U'a', tal::Mods{.ctrl = true}}); }), std::string{"key 0 97 2"});
+    SAME(heard([&] { return view->press_key(tal::Key{U'a', tal::Mods{.alt = true}}); }), std::string{"key 0 97 4"});
+    SAME(refusal([&] { tal::wait(bench.loop, view->click(1, 30)); }), std::string{"other: A point outside the view."});
+    SAME(heard([&] { return view->type("za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87"); }), std::string{"type za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87"});
+    SAME(heard([&] { return view->zoom(1.5); }), std::string{"zoom 1.500000"});
+    SAME(refusal([&] { tal::wait(bench.loop, view->go_to("https://example.org/")); }), std::string{"refused: The view may not go there."});
+    SAME(refusal([&] { tal::wait(bench.loop, view->click(40, 1)); }), std::string{"other: A point outside the view."});
+    SAME(refusal([&] { tal::wait(bench.loop, view->press_key(tal::Key{tal::Code::f5})); }), std::string{"other: A key a page does not take."});
+    SAME(refusal([&] { tal::wait(bench.loop, view->type(std::string{"\xFF"})); }), std::string{"other: Text that is not UTF-8."});
+    SAME(refusal([&] { tal::wait(bench.loop, view->zoom(6)); }), std::string{"other: A zoom out of range."});
 
-    const auto later = [&]() -> tal::Task<void> { co_await view->typed("x"); };
+    const auto later = [&]() -> tal::Task<void> { co_await view->type("x"); };
     const auto [one, two, done] = tal::wait(bench.loop, tal::all(view->changed(seen.sequence), view->changed(seen.sequence), [&]() -> tal::Task<int> {
                                                 co_await later();
                                                 co_return 0;
@@ -1111,7 +1111,7 @@ TRIAL("Browsing: a view taken around, clicked, scrolled, typed into and zoomed; 
 // the waiting for its changes.
 TRIAL("Browsing: refusals kept and counted, events of strangers and of excess kill the process, a view lost or closed") {
     Bench bench;
-    const auto flooded = tal::wait(bench.loop, bench.browser({"flood"})->opened("file:///a", Browsing{}, Size{4, 4}));
+    const auto flooded = tal::wait(bench.loop, bench.browser({"flood"})->open("file:///a", Browsing{}, Size{4, 4}));
     tal::docs::Change seen = tal::wait(bench.loop, flooded->changed(0));
 
     while (seen.sequence < 21) seen = tal::wait(bench.loop, flooded->changed(seen.sequence));
@@ -1126,7 +1126,7 @@ TRIAL("Browsing: refusals kept and counted, events of strangers and of excess ki
     SAME(tal::wait(bench.loop, flooded->changed(seen.sequence - 1)).refusals.size(), std::size_t{1});
 
     for (const std::string word : {"stranger", "long", "flag", "reason", "numbered"}) {
-        const auto view = tal::wait(bench.loop, bench.browser({word})->opened("file:///a", Browsing{}, Size{4, 4}));
+        const auto view = tal::wait(bench.loop, bench.browser({word})->open("file:///a", Browsing{}, Size{4, 4}));
 
         SAME(kind_of([&] {
                  for (std::uint64_t after = 0;; after = tal::wait(bench.loop, view->changed(after)).sequence) {}
@@ -1134,13 +1134,13 @@ TRIAL("Browsing: refusals kept and counted, events of strangers and of excess ki
              std::optional<Kind>{Kind::broken});
     }
 
-    const auto lost = tal::wait(bench.loop, bench.browser({"lose"})->opened("file:///a", Browsing{}, Size{4, 4}));
+    const auto lost = tal::wait(bench.loop, bench.browser({"lose"})->open("file:///a", Browsing{}, Size{4, 4}));
     const std::uint64_t first = tal::wait(bench.loop, lost->changed(0)).sequence;
 
-    tal::wait(bench.loop, lost->clicked(1, 1));
+    tal::wait(bench.loop, lost->click(1, 1));
     OUGHT(tal::wait(bench.loop, lost->changed(first)).lost);
 
-    std::shared_ptr<tal::docs::Browsed> closing = tal::wait(bench.loop, bench.browser()->opened("file:///a", Browsing{}, Size{4, 4}));
+    std::shared_ptr<tal::docs::Browsed> closing = tal::wait(bench.loop, bench.browser()->open("file:///a", Browsing{}, Size{4, 4}));
     tal::docs::Browsed* held = closing.get();
     const std::uint64_t now = tal::wait(bench.loop, held->changed(0)).sequence;
 
@@ -1162,18 +1162,18 @@ TRIAL("Browsing: refusals kept and counted, events of strangers and of excess ki
 TRIAL("Browsing: an engine not there says why, and a chain says the reasons of all") {
     Bench bench;
 
-    SAME(refusal([&] { (void)tal::wait(bench.loop, bench.browser({"unavailable=WebView2 Runtime is not installed."})->opened("a", Browsing{}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, bench.browser({"unavailable=WebView2 Runtime is not installed."})->open("a", Browsing{}, Size{1, 1})); }),
          std::string{"unsupported: WebView2 Runtime is not installed."});
-    SAME(refusal([&] { (void)tal::wait(bench.loop, bench.browser({"old"})->opened("a", Browsing{}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, bench.browser({"old"})->open("a", Browsing{}, Size{1, 1})); }),
          std::string{"unsupported: The renderer toy did not greet: it speaks version 1."});
 
     const auto chain = std::make_shared<tal::docs::Browsers>(
         std::vector<std::shared_ptr<tal::docs::Browser>>{bench.browser({"unavailable=WebKitGTK 6 is not installed."}), bench.browser()});
 
-    SAME(refusal([&] { (void)tal::wait(bench.loop, chain->opened("a", Browsing{true, false}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, chain->open("a", Browsing{true, false}, Size{1, 1})); }),
          std::string{"unsupported: WebKitGTK 6 is not installed. The renderer toy runs no scripts."});
 #if !defined(TAL_WEBKITGTK) && !defined(TAL_WEBVIEW2)
-    SAME(refusal([&] { (void)tal::wait(bench.loop, tal::docs::Browser::builtin()->opened("a", Browsing{}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, tal::docs::Browser::builtin()->open("a", Browsing{}, Size{1, 1})); }),
          std::string{"unsupported: This program was built without a web engine."});
 #endif
 }
@@ -1191,19 +1191,19 @@ TRIAL("Chains: browsers past those that cannot, renderers by the head") {
 
     SAME(chain->name(), std::string_view{"browsers"});
 
-    const auto page = tal::wait(bench.loop, chain->opened("a", Browsing{true, false}, Size{1, 1}));
+    const auto page = tal::wait(bench.loop, chain->open("a", Browsing{true, false}, Size{1, 1}));
 
     SAME(tal::wait(bench.loop, page->shot()).title, std::string{"scripts=1 network=0"});
-    SAME(refusal([&] { (void)tal::wait(bench.loop, chain->opened("a", Browsing{true, true}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, chain->open("a", Browsing{true, true}, Size{1, 1})); }),
          std::string{"unsupported: The renderer toy is not there. The renderer toy runs no scripts. The renderer toy has no network."});
-    SAME(refusal([&] { (void)tal::wait(bench.loop, tal::docs::Browsers{{}}.opened("a", Browsing{}, Size{1, 1})); }),
+    SAME(refusal([&] { (void)tal::wait(bench.loop, tal::docs::Browsers{{}}.open("a", Browsing{}, Size{1, 1})); }),
          std::string{"unsupported: No browser can open the page."});
     SAME(refusal([] { (void)tal::docs::Browsers{std::vector<std::shared_ptr<tal::docs::Browser>>{nullptr}}; }), std::string{"other: A link of no browser."});
 
     const auto broken = std::make_shared<tal::docs::Browsers>(
         std::vector<std::shared_ptr<tal::docs::Browser>>{std::make_shared<Failing>(Kind::unsupported), std::make_shared<Failing>(Kind::broken), bench.browser()});
 
-    SAME(refusal([&] { (void)tal::wait(bench.loop, broken->opened("a", Browsing{}, Size{1, 1})); }), std::string{"broken: It fails."});
+    SAME(refusal([&] { (void)tal::wait(bench.loop, broken->open("a", Browsing{}, Size{1, 1})); }), std::string{"broken: It fails."});
 
     const auto scripted = std::make_shared<tal::docs::ScriptedRenderer>(std::vector<Page>{{10, 20}});
     const auto pdf = bench.renderer();
@@ -1267,7 +1267,7 @@ TRIAL("Rendering: an engine let go kills its process") {
     UNTIL(bench.loop, toys.load() == 0);
 
     auto browser = bench.browser();
-    auto page = tal::wait(bench.loop, browser->opened("a", Browsing{}, Size{1, 1}));
+    auto page = tal::wait(bench.loop, browser->open("a", Browsing{}, Size{1, 1}));
 
     UNTIL(bench.loop, toys.load() == 1);
     browser.reset();
@@ -1341,7 +1341,7 @@ TRIAL("Scripted renderer and browser") {
     SAME(tal::wait(loop, renderer.opened(std::make_shared<tal::meta::Held>(Bytes{}), "secret"))->pages().size(), std::size_t{2});
     SAME(renderer.opening, std::size_t{5});
 
-    const auto shown = tal::wait(loop, browser.opened("file:///b", Browsing{true, false}, Size{2, 1}));
+    const auto shown = tal::wait(loop, browser.open("file:///b", Browsing{true, false}, Size{2, 1}));
 
     SAME(tal::wait(loop, shown->shot()).title, std::string{"file:///b"});
     OUGHT(browser.addresses == (std::vector<std::string>{"file:///b"}));

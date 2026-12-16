@@ -460,7 +460,7 @@ void List::lean(Spot screen) {
     crawl_ = in->after(std::chrono::milliseconds{100}, [this](Timer& self) { creep(self); });
 }
 
-// The time of a step came: the load is asked where it is now (`Document::shifted`), and when it
+// The time of a step came: the load is asked where it is now (`Document::follow_shift`), and when it
 // leans on an edge still, the view moves a row that way, the load is over the rows it shows now
 // and the next step comes in 100 ms.
 void List::creep(Timer& self) {
@@ -470,12 +470,12 @@ void List::creep(Timer& self) {
 
     crawling_ = true;
     leaning_ = 0;
-    in->shifted();
+    in->follow_shift();
 
     if (leaning_ != 0) {
         set_top(leaning_ < 0 ? top_ - 1 : top_ + 1);
-        in->shifted();
-        self.again(std::chrono::milliseconds{100});
+        in->follow_shift();
+        self.restart(std::chrono::milliseconds{100});
     }
 
     crawling_ = false;

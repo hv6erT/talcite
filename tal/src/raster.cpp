@@ -442,7 +442,7 @@ Pen::Pen(Raster& onto) : onto_(&onto), state_(std::make_unique<State>()), work_(
 
 // A pen recording into `onto` what it is asked to draw, each step with the matrix, the opacity and
 // the smoothing it is drawn with, its clips and the saving and restoring around them, for
-// `Recording::played` and `svg`; otherwise as a pen on a raster of the recording's size, with the
+// `Recording::play` and `svg`; otherwise as a pen on a raster of the recording's size, with the
 // same checks (what a raster would refuse only at its pixels, as a matrix carrying a path beyond
 // the numbers, is refused when the recording is played or written).
 Pen::Pen(Recording& onto) : recording_(&onto), state_(std::make_unique<State>()), work_(std::make_unique<Work>()) {}
@@ -475,7 +475,7 @@ void Pen::transform(const Matrix& more) {
 }
 
 // `step` kept in the recording, drawn with the matrix, the opacity and the smoothing of now.
-void Pen::recorded(Recording::Step step) {
+void Pen::record_step(Recording::Step step) {
     step.matrix = state_->matrix;
     step.opacity = state_->opacity;
     step.smooth = state_->smooth;
@@ -492,13 +492,13 @@ void Pen::place(const Matrix& whole) {
 const Matrix& Pen::placed() const { return state_->matrix; }
 
 // The opacity of everything drawn next, clamped to 0 to 1.
-void Pen::opacity(float alpha) {
+void Pen::set_opacity(float alpha) {
     finite({alpha});
     state_->opacity = std::clamp(alpha, 0.0F, 1.0F);
 }
 
 // Whether images and patterns are smoothed (bilinear) or sharp (the nearest texel).
-void Pen::smoothing(bool on) { state_->smooth = on; }
+void Pen::set_smoothing(bool on) { state_->smooth = on; }
 
 namespace {
 
@@ -641,7 +641,7 @@ void Pen::fill(const Path& path, const Paint& paint, Rule rule) {
     if (const Color* color = std::get_if<Color>(&paint)) finite(*color);
 
     if (recording_ != nullptr) {
-        recorded(Recording::Step{.kind = Recording::Step::Kind::fill, .path = path, .rule = rule, .paint = paint});
+        record_step(Recording::Step{.kind = Recording::Step::Kind::fill, .path = path, .rule = rule, .paint = paint});
 
         return;
     }
@@ -650,7 +650,7 @@ void Pen::fill(const Path& path, const Paint& paint, Rule rule) {
     const Lines lines{flattening::flattened(path, state_->matrix, tolerance, viewed(open))};
 
     finite(lines.all);
-    painted(lines, rule, paint);
+    paint_lines(lines, rule, paint);
 }
 
 // `path` stroked with `paint` in `style`. Throws Trouble malformed for a style of numbers that are
@@ -665,7 +665,7 @@ void Pen::stroke(const Path& path, const Paint& paint, const Stroke& style) {
     if (style.width == 0 || !(stretch > 0)) return;
 
     if (recording_ != nullptr) {
-        recorded(Recording::Step{.kind = Recording::Step::Kind::stroke, .path = path, .paint = paint, .style = style});
+        record_step(Recording::Step{.kind = Recording::Step::Kind::stroke, .path = path, .paint = paint, .style = style});
 
         return;
     }
@@ -679,13 +679,13 @@ void Pen::stroke(const Path& path, const Paint& paint, const Stroke& style) {
         for (Point& one : line.points) one = state_->matrix.applied(one);
 
     finite(outline.all);
-    painted(outline, Rule::nonzero, paint);
+    paint_lines(outline, Rule::nonzero, paint);
 }
 
 // The clip narrowed to `path` by `rule`: from now on (until a restore) only its coverage is drawn.
 void Pen::clip(const Path& path, Rule rule) {
     if (recording_ != nullptr) {
-        recorded(Recording::Step{.kind = Recording::Step::Kind::clip, .path = path, .rule = rule});
+        record_step(Recording::Step{.kind = Recording::Step::Kind::clip, .path = path, .rule = rule});
 
         return;
     }
@@ -744,7 +744,7 @@ void Pen::draw(const media::Pixels& image, Rect from, Rect into, std::size_t sti
     if (still >= image.stills().size()) throw Trouble{Kind::other, "A still the image does not have."};
 
     if (recording_ != nullptr) {
-        recorded(Recording::Step{.kind = Recording::Step::Kind::draw, .image = std::make_shared<const media::Pixels>(image), .from = from, .into = into, .still = still});
+        record_step(Recording::Step{.kind = Recording::Step::Kind::draw, .image = std::make_shared<const media::Pixels>(image), .from = from, .into = into, .still = still});
 
         return;
     }
@@ -843,7 +843,7 @@ bool Pen::on(const Path& path, Point one, const Stroke& style) const {
 }
 
 // `lines` (in the raster's pixels) covered by `rule` and painted with `paint`.
-void Pen::painted(const Lines& lines, Rule rule, const Paint& paint) {
+void Pen::paint_lines(const Lines& lines, Rule rule, const Paint& paint) {
     const Box open = opened(*onto_, state_->clip.get());
     const Box reach = rasterizing::bounded(lines.all, open);
 

@@ -219,7 +219,7 @@ TRIAL("Scene: the document gets the scene's colors, Unicode and rendering") {
     Scene scene{{.screen = {8, 2}, .colors = Colors::palette, .unicode = false, .rendering = tal::text::Rendering{false, false}}};
     Document document{scene.time()};
 
-    document.sheet(tal::StyleSheet::parsed(
+    document.set_sheet(tal::StyleSheet::parsed(
         R"({"rules": [{"select": "knob", "style": {"256": {"ink": "color196"}, "rgb": {"ink": "#00ff00"}}}], "glyphs": {}})"));
 
     Node& stack = document.children().add<Corner>();
@@ -316,9 +316,9 @@ TRIAL("Scene: a click on a node goes to its middle, and a node off the screen th
     Worded& elsewhere = other.children().add<Worded>();
     Worded loose;
 
-    other.display({.screen = {10, 4}, .colors = Colors::rgb, .unicode = true});
+    other.set_display({.screen = {10, 4}, .colors = Colors::rgb, .unicode = true});
 
-    (void)other.frame();
+    (void)other.make_frame();
 
     scene.show(document);
 
@@ -466,7 +466,7 @@ TRIAL("Scene: showing another document makes its first frame") {
 
     SAME(scene.row(0), std::string{"two "});
 
-    (void)two.frame();
+    (void)two.make_frame();
 
     scene.show(two);
 

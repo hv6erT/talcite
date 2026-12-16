@@ -229,7 +229,7 @@ TRIAL("List: the rows it shows, the current one lit only with the focus") {
 
     OUGHT(!idle.scene.at({0, 0}).look.reverse);
 
-    idle.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list:current", "style": {"bold": true}}], "glyphs": {}})"));
+    idle.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list:current", "style": {"bold": true}}], "glyphs": {}})"));
     idle.list->current = 2;
     idle.scene.wait(0ms);
 
@@ -416,7 +416,7 @@ TRIAL("List: marks of rows, in order, taken away at once") {
     Shown shown{10};
     List& list = *shown.list;
 
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list:mark", "style": {"bold": true}}], "glyphs": {}})"));
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list:mark", "style": {"bold": true}}], "glyphs": {}})"));
     shown.scene.wait(0ms);
     list.mark(3, true);
     list.mark(1, true);
@@ -552,7 +552,7 @@ TRIAL("List: an entry's part, marks and elision") {
     folder.text = "dir";
     folder.part = "folder";
     shown.rows->special[2] = folder;
-    shown.document.sheet(tal::StyleSheet::parsed(
+    shown.document.set_sheet(tal::StyleSheet::parsed(
         R"({"rules": [{"select": "list::folder", "style": {"bold": true, "under": true}}, {"select": "list:focus::folder", "style": {"italic": true}},
                       {"select": "list::sign", "style": {"under": true}}], "glyphs": {}})"));
     shown.rows->change(1, "x");
@@ -810,7 +810,7 @@ TRIAL("Tree: indents and marks, opened and closed by keys and clicks") {
 
     SAME(model->lines.size(), std::size_t{3});
 
-    document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tree", "style": {"border": "thin", "padding": [0, 0, 0, 1]}}], "glyphs": {}})"));
+    document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "tree", "style": {"border": "thin", "padding": [0, 0, 0, 1]}}], "glyphs": {}})"));
     scene.wait(1s);
     scene.click({4, 2});
 
@@ -1138,7 +1138,7 @@ TRIAL("List: what it leaves to the nodes above") {
 TRIAL("List: inside a frame and padding") {
     Shown shown{20, {12, 6}};
 
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list", "style": {"border": "thin", "padding": [0, 0, 0, 1]}}], "glyphs": {}})"));
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "list", "style": {"border": "thin", "padding": [0, 0, 0, 1]}}], "glyphs": {}})"));
     shown.scene.wait(0ms);
 
     SAME(shown.list->window(), std::size_t{4});
@@ -1270,7 +1270,7 @@ TRIAL("Model and Node: a hook gone hears nothing, a part painted stays in the bo
     (void)column.children().add<Patch>();
     scene.show(document);
     first.dab(Area{{0, 0}, {10, 3}});
-    (void)document.frame();
+    (void)document.make_frame();
 
     SAME(document.tally().painted, std::uint64_t{3});
 }

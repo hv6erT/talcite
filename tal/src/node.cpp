@@ -78,7 +78,7 @@ std::shared_ptr<Node> Children::remove(Node& one) {
     owner_.check_change();
     one.repaint();
 
-    if (owner_.document_ != nullptr) owner_.document_->forgotten(one);
+    if (owner_.document_ != nullptr) owner_.document_->forget_node(one);
 
     std::shared_ptr<Node> made = std::move(*at);
 
@@ -96,7 +96,7 @@ void Children::clear() {
     for (const std::shared_ptr<Node>& one : held_) one->repaint();
 
     if (owner_.document_ != nullptr)
-        for (const std::shared_ptr<Node>& one : held_) owner_.document_->forgotten(*one);
+        for (const std::shared_ptr<Node>& one : held_) owner_.document_->forget_node(*one);
 
     std::vector<std::shared_ptr<Node>> gone = std::move(held_);
 
@@ -237,7 +237,7 @@ void Node::enable(bool on) {
     if (!on && document_ != nullptr) {
         if (document_->captured_ != nullptr && holds(*document_->captured_)) document_->captured_ = nullptr;
 
-        if (document_->focus_ != nullptr && holds(*document_->focus_)) document_->moved(document_->following(document_->focus_, false, this));
+        if (document_->focus_ != nullptr && holds(*document_->focus_)) document_->move_focus(document_->following(document_->focus_, false, this));
     }
 
     for (const Node* above = parent_; above != nullptr; above = above->parent_)
@@ -313,7 +313,7 @@ void Node::focus() {
         return;
     }
 
-    document_->moved(this);
+    document_->move_focus(this);
 }
 
 // Whether the node has the focus of its document.
@@ -336,7 +336,7 @@ void Node::set_focusable(bool on) {
 
     focusable_ = on;
 
-    if (!on && focused()) document_->moved(document_->following(this, false, this));
+    if (!on && focused()) document_->move_focus(document_->following(this, false, this));
 }
 
 // Makes the mouse go to this node, wherever the pointer is, until the button is released: a drag
@@ -351,7 +351,7 @@ void Node::capture() {
 void Node::start_carrying(std::shared_ptr<Carried> carried) {
     if (carried == nullptr) throw std::invalid_argument{"tal::Node::dragged: nothing carried"};
 
-    if (document_ != nullptr) document_->began(std::move(carried));
+    if (document_ != nullptr) document_->begin_carrying(std::move(carried));
 }
 
 // The spot `screen` of the screen counted from the node's corner; none while the node or one above
@@ -414,7 +414,7 @@ text::Rendering Node::rendering() const {
     return document_->display_.rendering;
 }
 
-// What the document is shown on (`Document::display`); outside a document what a terminal that
+// What the document is shown on (`Document::set_display`); outside a document what a terminal that
 // answers nothing gives: full color, Unicode, block characters and a cell of unknown size.
 const Display& Node::display() const {
     static const Display silent;
@@ -476,10 +476,10 @@ void Node::repaint() {
 
     if (!where) return;
 
-    document_->damaged(*where);
+    document_->damage(*where);
 
     if (style_.shadow)
-        for (const Area one : damage::shadowed(*where)) document_->damaged(one);
+        for (const Area one : damage::shadowed(*where)) document_->damage(one);
 }
 
 // Paints the node again where `part` (counted from the corner of its box) meets it at the next
@@ -495,7 +495,7 @@ void Node::repaint(Area part) {
 
     if (!where) return;
 
-    document_->damaged(Area{{where->at.x + part.at.x, where->at.y + part.at.y}, part.size}.common(*where));
+    document_->damage(Area{{where->at.x + part.at.x, where->at.y + part.at.y}, part.size}.common(*where));
 }
 
 // The first node named `id`, in the whole document (or the tree, outside one), or none.

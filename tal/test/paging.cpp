@@ -315,15 +315,15 @@ TRIAL("Pager: the view moved by keys, the wheel and the program") {
 
     SAME(pager.first(), std::size_t{0});
 
-    pager.first(100);
+    pager.set_first(100);
 
     SAME(pager.first(), std::size_t{7});
 
-    pager.first(8);
+    pager.set_first(8);
 
     SAME(pager.first(), std::size_t{7});
 
-    pager.first(2);
+    pager.set_first(2);
     shown.scene.wait(0ms);
 
     SAME(shown.rows(), std::string{"l2  |l3  |l4  "});
@@ -370,7 +370,7 @@ TRIAL("Pager: a jump to a byte, and the view in lines or bytes") {
     Paged shown{many(100), {4, 3}};
     Pager& pager = *shown.pager;
 
-    pager.at(25);
+    pager.jump_to(25);
 
     SAME(pager.first(), std::size_t{8});
     SAME(pager.at(), std::uint64_t{24});
@@ -382,7 +382,7 @@ TRIAL("Pager: a jump to a byte, and the view in lines or bytes") {
 
     SAME(pager.first(), std::size_t{50});
 
-    pager.at(100000);
+    pager.jump_to(100000);
 
     SAME(pager.first(), std::size_t{97});
 
@@ -390,7 +390,7 @@ TRIAL("Pager: a jump to a byte, and the view in lines or bytes") {
     Pager& long_one = *wide.pager;
 
     long_one.wrap = true;
-    long_one.at(2005);
+    long_one.jump_to(2005);
     wide.scene.wait(0ms);
 
     SAME(long_one.at(), std::uint64_t{2000});
@@ -448,9 +448,9 @@ TRIAL("Pager: marks, the current one, links followed") {
     Paged shown{"one two\nthree", {10, 2}};
     Pager& pager = *shown.pager;
 
-    shown.document.sheet(tal::StyleSheet::parsed(
+    shown.document.set_sheet(tal::StyleSheet::parsed(
         R"({"rules": [{"select": "pager::found", "style": {"bold": true}}, {"select": "pager:current::found", "style": {"under": true}}], "glyphs": {}})"));
-    pager.marks({Stretch{Place{1, 0}, Place{1, 5}, "link", "https://x"}, Stretch{Place{0, 4}, Place{0, 7}, "found", {}}});
+    pager.set_marks({Stretch{Place{1, 0}, Place{1, 5}, "link", "https://x"}, Stretch{Place{0, 4}, Place{0, 7}, "found", {}}});
     shown.scene.wait(0ms);
 
     SAME(pager.marks().front().part, std::string{"found"});
@@ -481,7 +481,7 @@ TRIAL("Pager: marks, the current one, links followed") {
     OUGHT(shown.followed == (std::vector<std::string>{"https://x", "https://x"}));
     OUGHT(throws<std::out_of_range>([&pager] { pager.reach(2); }));
 
-    pager.marks({});
+    pager.set_marks({});
 
     SAME(*pager.current, std::optional<std::size_t>{});
 
@@ -498,7 +498,7 @@ TRIAL("Pager: reaching marks out of view") {
 
     pager.wrap = false;
 
-    pager.marks({Stretch{Place{5, 0}, Place{5, 1}, "found", {}}, Stretch{Place{20, 0}, Place{20, 2}, "found", {}},
+    pager.set_marks({Stretch{Place{5, 0}, Place{5, 1}, "found", {}}, Stretch{Place{20, 0}, Place{20, 2}, "found", {}},
                  Stretch{Place{30, 20}, Place{30, 21}, "found", {}}});
     pager.reach(1);
 
@@ -553,7 +553,7 @@ TRIAL("Pager: a file read in windows") {
     SAME(pager.lines(), std::optional<std::size_t>{30000});
     SAME(pager.first(), std::size_t{29998});
 
-    pager.at(doc.size() / 2);
+    pager.jump_to(doc.size() / 2);
     shown.settled();
 
     OUGHT(shown.rows().starts_with("l1"));
@@ -615,7 +615,7 @@ TRIAL("Pager: a text that changes, and a view before layout") {
     Document document{scene.time()};
     Pager& pager = document.children().add<Pager>(text);
 
-    pager.first(3);
+    pager.set_first(3);
 
     SAME(pager.first(), std::size_t{3});
 
@@ -645,9 +645,9 @@ TRIAL("Pager: marks over wide characters and tabs") {
     Paged shown{"\xe6\x97\xa5x\ty", {12, 1}};
     Pager& pager = *shown.pager;
 
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "pager::found", "style": {"bold": true}}], "glyphs": {}})"));
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "pager::found", "style": {"bold": true}}], "glyphs": {}})"));
     pager.wrap = false;
-    pager.marks({Stretch{Place{0, 0}, Place{0, 3}, "found", {}}, Stretch{Place{0, 4}, Place{0, 5}, "found", {}}});
+    pager.set_marks({Stretch{Place{0, 0}, Place{0, 3}, "found", {}}, Stretch{Place{0, 4}, Place{0, 5}, "found", {}}});
     shown.scene.wait(0ms);
 
     OUGHT(shown.scene.at({0, 0}).look.bold);
@@ -793,7 +793,7 @@ TRIAL("Pager: rows of a long wrapped line kept and forgotten") {
 
     SAME(pager.at(), std::uint64_t{693});
 
-    pager.first(0);
+    pager.set_first(0);
 
     SAME(pager.at(), std::uint64_t{0});
 
@@ -850,12 +850,12 @@ TRIAL("Pager: a file whose reads wait") {
 
     file->release();
     shown.settled();
-    pager.first(200000);
+    pager.set_first(200000);
     shown.settled();
 
     SAME(shown.rows(), std::string{"l200000 |l200001 "});
 
-    pager.at(doc.find("l250000\n"));
+    pager.jump_to(doc.find("l250000\n"));
     shown.settled();
 
     SAME(pager.first(), std::size_t{250000});
@@ -865,7 +865,7 @@ TRIAL("Pager: a file whose reads wait") {
 
     SAME(pager.first(), std::size_t{250002});
 
-    pager.first(100);
+    pager.set_first(100);
     shown.settled();
 
     SAME(pager.first(), std::size_t{100});
@@ -876,7 +876,7 @@ TRIAL("Pager: a file whose reads wait") {
     SAME(pager.first(), std::size_t{299998});
 
     shown.scene.press(Key{Code::home});
-    pager.at(doc.find("l150000\n"));
+    pager.jump_to(doc.find("l150000\n"));
     shown.settled();
 
     SAME(pager.first(), std::size_t{150000});
@@ -894,7 +894,7 @@ TRIAL("Pager: a file whose reads wait") {
 
     SAME(other->asked.size(), asked);
 
-    pager.at(doc.find("l299998\n"));
+    pager.jump_to(doc.find("l299998\n"));
     shown.settled();
 
     SAME(pager.lines(), std::optional<std::size_t>{300000});
@@ -906,7 +906,7 @@ TRIAL("Pager: a file whose reads wait") {
 
     SAME(pager.first(), std::size_t{299998});
 
-    pager.at(doc.find("l1000\n"));
+    pager.jump_to(doc.find("l1000\n"));
     shown.settled();
     shown.scene.press(Key{Code::end});
     shown.settled();
@@ -921,7 +921,7 @@ TRIAL("Pager: a file whose reads wait") {
     Paged part{cut, {8, 2}, doc.substr(0, at + 2)};
 
     part.settled();
-    part.pager->first(20);
+    part.pager->set_first(20);
 
     SAME(part.pager->first(), std::size_t{20});
 }
@@ -957,10 +957,10 @@ TRIAL("Pager: marks clicked, and the wheel at the edges") {
     pager.share(tal::Share{1, 0});
     pager.wrap = false;
     hooks.add(pager.on<Followed>([&followed](Followed& what) { followed.push_back(what.address); }));
-    document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "pager:focus::found", "style": {"italic": true}}], "glyphs": {}})"));
+    document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "pager:focus::found", "style": {"italic": true}}], "glyphs": {}})"));
     scene.show(document);
     pager.focus();
-    pager.marks({Stretch{Place{0, 5}, Place{1, 2}, "found", "https://y"}, Stretch{Place{0, 0}, Place{0, 3}, "found", {}},
+    pager.set_marks({Stretch{Place{0, 5}, Place{1, 2}, "found", "https://y"}, Stretch{Place{0, 0}, Place{0, 3}, "found", {}},
                  Stretch{Place{0, 1}, Place{0, 2}, "found", {}}});
     scene.wait(0ms);
 
@@ -990,7 +990,7 @@ TRIAL("Pager: marks clicked, and the wheel at the edges") {
 
     SAME(catcher.wheeled, 2);
 
-    pager.first(0);
+    pager.set_first(0);
     pager.add_class("drop");
     scene.wait(0ms);
     scene.click({0, 0});
@@ -1007,7 +1007,7 @@ TRIAL("Pager: reaching marks in long lines") {
     Paged cut{"abcdefghij", {6, 1}};
 
     cut.pager->wrap = false;
-    cut.pager->marks({Stretch{Place{0, 6}, Place{0, 7}, "found", {}}});
+    cut.pager->set_marks({Stretch{Place{0, 6}, Place{0, 7}, "found", {}}});
     cut.pager->reach(0);
 
     SAME(*cut.pager->shift, std::size_t{1});
@@ -1015,7 +1015,7 @@ TRIAL("Pager: reaching marks in long lines") {
     Paged wide{std::string(400, 'x') + "\nend", {10, 3}};
     Pager& pager = *wide.pager;
 
-    pager.marks({Stretch{Place{0, 395}, Place{0, 396}, "found", {}}, Stretch{Place{0, 105}, Place{0, 106}, "found", {}}});
+    pager.set_marks({Stretch{Place{0, 395}, Place{0, 396}, "found", {}}, Stretch{Place{0, 105}, Place{0, 106}, "found", {}}});
     pager.reach(1);
 
     SAME(pager.at(), std::uint64_t{370});
@@ -1027,8 +1027,8 @@ TRIAL("Pager: reaching marks in long lines") {
     Paged ends{many(30), {6, 5}};
 
     ends.pager->wrap = false;
-    ends.pager->first(10);
-    ends.pager->marks({Stretch{Place{12, 3}, Place{12, 4}, "found", {}}});
+    ends.pager->set_first(10);
+    ends.pager->set_marks({Stretch{Place{12, 3}, Place{12, 4}, "found", {}}});
     ends.pager->reach(0);
 
     SAME(ends.pager->first(), std::size_t{10});
@@ -1038,7 +1038,7 @@ TRIAL("Pager: reaching marks in long lines") {
     Document document{scene.time()};
     Pager& later = document.children().add<Pager>(text);
 
-    later.marks({Stretch{Place{40, 0}, Place{40, 1}, "found", {}}});
+    later.set_marks({Stretch{Place{40, 0}, Place{40, 1}, "found", {}}});
     later.reach(0);
     scene.show(document);
     scene.wait(0ms);

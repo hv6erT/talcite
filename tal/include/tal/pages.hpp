@@ -69,11 +69,11 @@ public:
 
     [[nodiscard]] std::size_t first() const;
 
-    void first(std::size_t line);
+    void set_first(std::size_t line);
 
     void end();
 
-    void marks(std::vector<Stretch> all);
+    void set_marks(std::vector<Stretch> all);
 
     [[nodiscard]] const std::vector<Stretch>& marks() const;
 
@@ -100,13 +100,13 @@ protected:
 
     virtual void order(std::uint64_t from, std::size_t most);
 
-    void arrived(std::uint64_t from, Bytes got);
+    void take_window(std::uint64_t from, Bytes got);
 
-    void edited(std::size_t line);
+    void forget_lines_from(std::size_t line);
 
     void show(Place where);
 
-    void lit(std::vector<Range> all);
+    void light_stretches(std::vector<Range> all);
 
     [[nodiscard]] std::optional<Place> under(Spot at);
 
@@ -116,7 +116,7 @@ protected:
 
     [[nodiscard]] std::optional<Place> beyond(Place from, int rows, std::size_t column);
 
-    virtual void keyed(KeyEvent& what);
+    virtual void take_key(KeyEvent& what);
 
     [[nodiscard]] Size measure(Limits room) const override;
 
@@ -129,19 +129,19 @@ private:
 
     void spread();
 
-    void refreshed();
+    void refresh();
 
-    bool moved(int rows);
+    bool move_view(int rows);
 
-    bool slid(int rows);
+    bool slide(int rows);
 
-    bool revealed(Place where);
+    bool reveal(Place where);
 
-    void served();
+    void serve();
 
-    void scrolled();
+    void tell_scrolled();
 
-    void followed(std::size_t mark);
+    void follow_mark(std::size_t mark);
 
     std::unique_ptr<Kept> kept_;
     Hooks hooks_;
@@ -157,15 +157,15 @@ public:
 
     [[nodiscard]] std::uint64_t at() const;
 
-    void at(std::uint64_t byte);
+    void jump_to(std::uint64_t byte);
 
 protected:
     void order(std::uint64_t from, std::size_t most) override;
 
 private:
-    [[nodiscard]] Task<void> opened(Bytes head);
+    [[nodiscard]] Task<void> learn_size(Bytes head);
 
-    [[nodiscard]] Task<void> fetched(std::uint64_t from, std::size_t most);
+    [[nodiscard]] Task<void> fetch_window(std::uint64_t from, std::size_t most);
 
     void reread();
 
@@ -189,7 +189,7 @@ public:
 
     [[nodiscard]] int column() const;
 
-    void line(std::size_t which);
+    void go_to_line(std::size_t which);
 
     void insert(std::string_view what);
 
@@ -224,7 +224,7 @@ public:
     std::size_t replace_all(const Comb& how, std::string_view with);
 
 protected:
-    void keyed(KeyEvent& what) override;
+    void take_key(KeyEvent& what) override;
 
     [[nodiscard]] std::optional<Caret> caret() const override;
 
@@ -232,29 +232,29 @@ private:
     struct Held;
     struct Change;
 
-    void heard(const Edited& what);
+    void follow_edit(const Edited& what);
 
-    bool made(std::unique_ptr<Change> one, bool landing);
+    bool make_change(std::unique_ptr<Change> one, bool landing);
 
-    void typed(std::string_view what);
+    void type(std::string_view what);
 
-    void erased(bool forth);
+    void erase(bool forth);
 
-    void went(Place to, bool stretching);
+    void go_to(Place to, bool stretching);
 
-    void stood(Place to, std::optional<Place> from);
+    void set_cursor(Place to, std::optional<Place> from);
 
-    void lighted();
+    void light_selection();
 
-    void settled();
+    void settle();
 
     [[nodiscard]] Place aimed(Spot at);
 
-    void dragged(Spot at);
+    void drag_to(Spot at);
 
-    void worded(Place at);
+    void select_word(Place at);
 
-    void blocked();
+    void end_block();
 
     [[nodiscard]] Place fitted(Place at) const;
 

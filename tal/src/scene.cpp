@@ -14,7 +14,7 @@ constexpr int restless = 16;
 
 }
 
-// A scene of a terminal as `given` describes it (`Document::display`); its clock stands still
+// A scene of a terminal as `given` describes it (`Document::set_display`); its clock stands still
 // until the scene moves it.
 Scene::Scene(Display given) : clock_(std::make_shared<ManualClock>()), display_(given) {}
 
@@ -30,7 +30,7 @@ void Scene::show(Document& one) {
     shown_ = &one;
     last_ = nullptr;
 
-    one.display(display_);
+    one.set_display(display_);
 
     settled();
 }
@@ -39,7 +39,7 @@ void Scene::show(Document& one) {
 void Scene::resize(Size screen) {
     display_.screen = screen;
 
-    shown().display(display_);
+    shown().set_display(display_);
 
     settled();
 }
@@ -49,14 +49,14 @@ void Scene::resize(Size screen) {
 void Scene::display(Display given) {
     display_ = given;
 
-    shown().display(display_);
+    shown().set_display(display_);
 
     settled();
 }
 
 // The key `key`, struck once.
 void Scene::press(Key key) {
-    shown().key(key);
+    shown().deliver_key(key);
 
     settled();
 }
@@ -72,7 +72,7 @@ void Scene::type(std::string_view text) {
 
         if (!one) throw std::invalid_argument{"tal::testing::Scene::type: the text is not UTF-8"};
 
-        onto.key(Key{*one});
+        onto.deliver_key(Key{*one});
 
         settled();
     }
@@ -223,12 +223,12 @@ void Scene::settled() {
 
     onto.ring();
 
-    if (last_ == nullptr) last_ = &onto.frame();
+    if (last_ == nullptr) last_ = &onto.make_frame();
 
     for (int made = 0; onto.due(); ++made) {
         if (made == restless) throw std::logic_error{"tal::testing::Scene: the document never settles"};
 
-        last_ = &onto.frame();
+        last_ = &onto.make_frame();
     }
 }
 

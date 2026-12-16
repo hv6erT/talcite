@@ -653,7 +653,7 @@ TRIAL("Editor: read-only") {
     OUGHT(!editor.copy_block());
     OUGHT(!editor.move_block());
     OUGHT(!editor.erase_block());
-    editor.line(0);
+    editor.go_to_line(0);
 
     OUGHT(editor.find(Comb{"two", Sift{}}));
     OUGHT(!editor.replace(Comb{"two", Sift{}}, "2"));
@@ -1020,7 +1020,7 @@ TRIAL("Editor: finding and replacing") {
     OUGHT(!editor.find(cat, true));
     OUGHT(!editor.find(Comb{"", Sift{}}));
 
-    editor.line(0);
+    editor.go_to_line(0);
 
     OUGHT(!editor.replace(cat, "dog"));
     OUGHT(editor.selected() == (Range{Place{0, 0}, Place{0, 3}}));
@@ -1086,7 +1086,7 @@ TRIAL("Editor: two editors of one text") {
     Written tall{"0\n1\n2\n3\n4\n5", {4, 2}, undo};
     Editor other{tall.text, std::make_shared<Undo>(), tal::Port<tal::Clipboard>{board}};
 
-    tall.editor->line(5);
+    tall.editor->go_to_line(5);
     tall.scene.wait(0ms);
 
     SAME(tall.editor->first(), std::size_t{4});
@@ -1097,7 +1097,7 @@ TRIAL("Editor: two editors of one text") {
     SAME(tall.editor->first(), std::size_t{4});
     OUGHT(*tall.editor->cursor == (Place{6, 0}));
 
-    tall.editor->line(0);
+    tall.editor->go_to_line(0);
     tall.press(Key{Code::down, shift});
     OUGHT(tall.editor->selected() == (Range{Place{0, 0}, Place{1, 0}}));
     tall.press(Key{Code::backspace});
@@ -1146,12 +1146,12 @@ TRIAL("Editor: the program's cursor, jumps and insertions") {
 
     OUGHT(*editor.anchor == std::optional<Place>{Place{0, 1}});
 
-    editor.line(0);
+    editor.go_to_line(0);
 
     OUGHT(*editor.cursor == (Place{0, 0}));
     OUGHT(!editor.selected().has_value());
 
-    editor.line(9);
+    editor.go_to_line(9);
 
     OUGHT(*editor.cursor == (Place{1, 0}));
     OUGHT(shown.caret() == (std::optional<Spot>{Spot{0, 0}}));
@@ -1185,7 +1185,7 @@ TRIAL("Editor: dragging out of it") {
     row.share(tal::Share{1, 0});
     editor.share(tal::Share{1, 0});
     scene.show(document);
-    editor.first(3);
+    editor.set_first(3);
     scene.wait(0ms);
 
     document.mouse(Press::down, MouseButton::left, {3, 2});
@@ -1211,7 +1211,7 @@ TRIAL("Editor: framed") {
     Written shown{"0\n1\n2\n3\n4\n5\n6\n7\n8\n9", {6, 5}};
     Editor& editor = *shown.editor;
 
-    shown.document.sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "editor", "style": {"border": "thin"}}], "glyphs": {}})"));
+    shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "editor", "style": {"border": "thin"}}], "glyphs": {}})"));
     shown.scene.wait(0ms);
     shown.press(Key{Code::pagedown});
 
@@ -1237,7 +1237,7 @@ TRIAL("Editor: changes from elsewhere") {
     Editor& editor = *shown.editor;
     Editor other{shown.text, std::make_shared<Undo>(), tal::Port<tal::Clipboard>{shown.board}};
 
-    editor.line(5);
+    editor.go_to_line(5);
     shown.scene.wait(0ms);
 
     SAME(editor.first(), std::size_t{4});
@@ -1251,7 +1251,7 @@ TRIAL("Editor: changes from elsewhere") {
     SAME(editor.first(), std::size_t{1});
     OUGHT(*editor.cursor == (Place{2, 1}));
 
-    editor.line(0);
+    editor.go_to_line(0);
     shown.scene.wait(0ms);
     other.cursor = Place{0, 0};
     other.insert("\n");

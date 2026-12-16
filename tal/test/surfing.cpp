@@ -152,7 +152,7 @@ TRIAL("Webview: the page opened at the room's pixels; clicks, the wheel, keys an
 TRIAL("Webview: pictures every 250 ms while the page loads and none after; zoom held to its steps; keys of the program left to it") {
     Surfed surfed{"file:///a.html"};
 
-    surfed.browser->changed("Loading", "file:///a.html", true);
+    surfed.browser->tell_changed("Loading", "file:///a.html", true);
     surfed.settled();
 
     const std::size_t loading = surfed.browser->shots;
@@ -163,7 +163,7 @@ TRIAL("Webview: pictures every 250 ms while the page loads and none after; zoom 
     surfed.settled();
     SAME(surfed.browser->shots, loading + 2);
 
-    surfed.browser->changed("Loaded", "file:///a.html", false);
+    surfed.browser->tell_changed("Loaded", "file:///a.html", false);
     surfed.settled();
 
     const std::size_t loaded = surfed.browser->shots;
@@ -203,19 +203,19 @@ TRIAL("Webview: pictures every 250 ms while the page loads and none after; zoom 
 TRIAL("Webview: what the view tells comes as Visited and Refused; a lost view shows its trouble and the next click opens it anew") {
     Surfed surfed{"file:///a.html"};
 
-    surfed.browser->changed("Strona", "file:///b.html", true, true);
-    surfed.browser->refused(Refusal{Refusal::Reason::outside, "https://example.org/"});
+    surfed.browser->tell_changed("Strona", "file:///b.html", true, true);
+    surfed.browser->tell_refused(Refusal{Refusal::Reason::outside, "https://example.org/"});
     surfed.settled();
     SAME(Surfed::joined(surfed.visited), std::string{"Strona@file:///b.html"});
     SAME(Surfed::joined(surfed.refused), std::string{"https://example.org/"});
     SAME(surfed.view.title(), std::string{"Strona"});
     SAME(surfed.view.address(), std::string{"file:///b.html"});
 
-    surfed.browser->changed("Nowy", "file:///b.html", false, true);
+    surfed.browser->tell_changed("Nowy", "file:///b.html", false, true);
     surfed.settled();
     SAME(Surfed::joined(surfed.visited), std::string{"Strona@file:///b.html | Nowy@file:///b.html"});
 
-    surfed.browser->lost();
+    surfed.browser->tell_lost();
     surfed.settled();
     OUGHT(surfed.scene.row(0).find("The page was lost") != std::string::npos);
 

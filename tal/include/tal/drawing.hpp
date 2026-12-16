@@ -167,9 +167,9 @@ public:
     [[nodiscard]] const std::vector<Piece>& pieces() const { return pieces_; }
 
 private:
-    void started(Point at);
+    void start_at(Point at);
 
-    void added(const Piece& one);
+    void append_piece(const Piece& one);
 
     std::vector<Piece> pieces_;
     std::optional<Point> start_;
@@ -224,7 +224,7 @@ public:
 
     [[nodiscard]] std::size_t steps() const;
 
-    void played(Pen& onto) const;
+    void play(Pen& onto) const;
 
 private:
     friend class Pen;
@@ -261,9 +261,9 @@ public:
 
     [[nodiscard]] const Matrix& placed() const;
 
-    void opacity(float alpha);
+    void set_opacity(float alpha);
 
-    void smoothing(bool on);
+    void set_smoothing(bool on);
 
     void fill(const Path& path, const Paint& paint, Rule rule = Rule::nonzero);
 
@@ -284,9 +284,9 @@ private:
     struct Work;
     struct Lines;
 
-    void painted(const Lines& lines, Rule rule, const Paint& paint);
+    void paint_lines(const Lines& lines, Rule rule, const Paint& paint);
 
-    void recorded(Recording::Step step);
+    void record_step(Recording::Step step);
 
     Raster* onto_ = nullptr;
     Recording* recording_ = nullptr;
