@@ -148,7 +148,7 @@ Field::Field(std::string said) : text(*this, Effect::paint, std::move(said)) {
 
                 std::string one;
 
-                text::encoded(one, key.letter());
+                text::append_utf8(one, key.letter());
                 type(one);
 
                 break;

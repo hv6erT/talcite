@@ -509,7 +509,7 @@ void Emulator::Held::step(char32_t one, Fed& fed) {
                 gathered_long = true;
                 gathered.clear();
             } else {
-                text::encoded(gathered, one);
+                text::append_utf8(gathered, one);
             }
         }
 
@@ -692,7 +692,7 @@ void Emulator::Held::print(char32_t one) {
 
     Cell made{concealed ? std::string{" "} : std::string{}, look, 0, link};
 
-    if (!concealed) text::encoded(made.cluster, one);
+    if (!concealed) text::append_utf8(made.cluster, one);
 
     row.cells[static_cast<std::size_t>(x)] = made;
 
@@ -726,7 +726,7 @@ void Emulator::Held::joined(char32_t one) {
 
     std::string made = cell.cluster;
 
-    text::encoded(made, one);
+    text::append_utf8(made, one);
 
     if (made.size() > most_cluster || text::after(made, 0) != made.size() || text::width(made) != text::width(cell.cluster)) return;
 

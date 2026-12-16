@@ -59,7 +59,7 @@ Bytes framed_as(Sort sort, std::uint32_t id, Bytes payload, bool secret = false)
 
     Bytes bytes = rendering::framed(made);
 
-    if (secret) crypto::wiped(made.payload);
+    if (secret) crypto::wipe(made.payload);
 
     return bytes;
 }
@@ -239,7 +239,7 @@ struct Wiping {
 
     // Wipes what is held when it is secret.
     ~Wiping() {
-        if (secret) crypto::wiped(held);
+        if (secret) crypto::wipe(held);
     }
 };
 
@@ -960,7 +960,7 @@ public:
         try {
             Bytes payload = rendering::Writing().u32(number).u64(size).text(password).done();
 
-            crypto::wiped(password);
+            crypto::wipe(password);
 
             const Frame got = co_await engine_->asked(Sort::open, std::move(payload), engine_->limits().answer, generation, true);
 
@@ -1058,7 +1058,7 @@ public:
         if (key.letter() != 0 && !mods.ctrl && !mods.alt) {
             std::string text;
 
-            text::encoded(text, key.letter());
+            text::append_utf8(text, key.letter());
             co_await type(std::move(text));
             co_return;
         }
@@ -1263,7 +1263,7 @@ public:
     // Throws `Trouble` unsupported when awaited, always; the password is wiped.
     Task<std::shared_ptr<Document>> opened(std::shared_ptr<meta::Reader> from, std::string password) override {
         (void)from;
-        crypto::wiped(password);
+        crypto::wipe(password);
 
         throw Trouble{Kind::unsupported, "This program was built without a PDF engine."};
 
@@ -1362,7 +1362,7 @@ public:
         if (mods.alt) made += "alt+";
         if (mods.shift) made += "shift+";
 
-        if (key.letter() != 0) text::encoded(made, key.letter());
+        if (key.letter() != 0) text::append_utf8(made, key.letter());
         else made += std::to_string(static_cast<int>(key.code()));
 
         heard(std::move(made));

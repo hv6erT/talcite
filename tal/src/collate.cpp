@@ -1598,7 +1598,7 @@ std::string unmarked(std::string_view utf8) {
 
         if (low != *one) base = capital(base);
 
-        encoded(made, base);
+        append_utf8(made, base);
     }
 
     return made;

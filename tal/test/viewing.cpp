@@ -133,31 +133,31 @@ public:
     void insert(std::size_t at, std::size_t many) {
         for (std::size_t one = 0; one < many; ++one) data.insert(data.begin() + static_cast<std::ptrdiff_t>(at + one), {"n" + std::to_string(one)});
 
-        told(Changes{Changes::Kind::inserted, at, many});
+        tell(Changes{Changes::Kind::inserted, at, many});
     }
 
     // Removes `many` rows from `at` and tells it.
     void remove(std::size_t at, std::size_t many) {
         data.erase(data.begin() + static_cast<std::ptrdiff_t>(at), data.begin() + static_cast<std::ptrdiff_t>(at + many));
 
-        told(Changes{Changes::Kind::removed, at, many});
+        tell(Changes{Changes::Kind::removed, at, many});
     }
 
     // Changes the text of the row `at` and tells it.
     void change(std::size_t at, std::string text) {
         data[at] = {std::move(text)};
 
-        told(Changes{Changes::Kind::changed, at, 1});
+        tell(Changes{Changes::Kind::changed, at, 1});
     }
 
     // Tells that `many` rows from `at` changed, without changing them.
-    void touched(std::size_t at, std::size_t many) { told(Changes{Changes::Kind::changed, at, many}); }
+    void touched(std::size_t at, std::size_t many) { tell(Changes{Changes::Kind::changed, at, many}); }
 
     // Keeps the first `many` rows and tells a reset.
     void reset(std::size_t many) {
         data.resize(many);
 
-        told(Changes{Changes::Kind::reset});
+        tell(Changes{Changes::Kind::reset});
     }
 
 private:
@@ -715,8 +715,8 @@ TRIAL("Tree: indents and marks, opened and closed by keys and clicks") {
 
                 lines[row].branch = Branch::open;
                 lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(row + 1), children.begin(), children.end());
-                told(Changes{Changes::Kind::changed, row, 1});
-                told(Changes{Changes::Kind::inserted, row + 1, 2});
+                tell(Changes{Changes::Kind::changed, row, 1});
+                tell(Changes{Changes::Kind::inserted, row + 1, 2});
 
                 return;
             }
@@ -727,8 +727,8 @@ TRIAL("Tree: indents and marks, opened and closed by keys and clicks") {
 
             lines[row].branch = Branch::closed;
             lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(row + 1), lines.begin() + static_cast<std::ptrdiff_t>(end));
-            told(Changes{Changes::Kind::changed, row, 1});
-            told(Changes{Changes::Kind::removed, row + 1, end - row - 1});
+            tell(Changes{Changes::Kind::changed, row, 1});
+            tell(Changes{Changes::Kind::removed, row + 1, end - row - 1});
         }
     };
 

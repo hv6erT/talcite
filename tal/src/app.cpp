@@ -878,7 +878,7 @@ public:
 
 protected:
     // Ends the console's hearing, so that the application runs what was posted.
-    void stirred() override { console_->interrupt(); }
+    void stir() override { console_->interrupt(); }
 
 private:
     Port<Console> console_;
@@ -1033,7 +1033,7 @@ App::App(Setup wish, Port<Console> console, Port<Clock> time) : held_(std::make_
 
     Console& out = *held.console;
 
-    out.raw(true);
+    out.set_raw(true);
 
     // The probe has to happen on a prepared terminal, but before entering the alternate screen;
     // otherwise the probe characters would flicker on the application's clean screen.
@@ -1089,7 +1089,7 @@ App::~App() {
         undressed(*held.console, held.dressing());
     }
 
-    held.console->raw(false);
+    held.console->set_raw(false);
 
     detail::ended_again();
 }
@@ -1158,7 +1158,7 @@ void App::forget() { held_->onto = nullptr; }
 // Sets the window title (OSC 0), when titles are enabled. A title often comes from a file name or
 // another program, so its control characters (C0, DEL and C1 as UTF-8) are left out: an escape or a
 // BEL would end the title early and command the terminal with what follows.
-void App::title(std::string_view said) {
+void App::set_title(std::string_view said) {
     if (!held_->able.titles) return;
 
     std::string made = "\x1b]0;";
@@ -1485,7 +1485,7 @@ App::Pause::Pause(App& one) : app_(one) {
         undressed(*held.console, held.dressing());
     }
 
-    held.console->raw(false);
+    held.console->set_raw(false);
 }
 
 // Takes the terminal back: raw mode and the dressing again, and a full repaint at the next turn,
@@ -1498,7 +1498,7 @@ App::Pause::~Pause() {
 
     Console& console = *held.console;
 
-    console.raw(true);
+    console.set_raw(true);
 
     if (held.entered) dressed(console, held.dressing());
 

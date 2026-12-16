@@ -52,7 +52,7 @@ public:
     }
 
 protected:
-    void told(Changes what);
+    void tell(Changes what);
 
 private:
     [[nodiscard]] Hook hooked(std::shared_ptr<detail::Slot> slot);

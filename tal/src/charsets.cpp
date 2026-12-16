@@ -42,7 +42,7 @@ std::string from_utf8(std::span<const std::byte> given) {
 
     made.reserve(text.size());
 
-    while (at < text.size()) text::encoded(made, text::decoded(text, at).value_or(char32_t{0xFFFD}));
+    while (at < text.size()) text::append_utf8(made, text::decoded(text, at).value_or(char32_t{0xFFFD}));
 
     return made;
 }
@@ -68,17 +68,17 @@ std::string from_utf16(std::span<const std::byte> given, bool big) {
             const std::uint32_t low = unit(at + 2);
 
             if (low >= 0xDC00 && low <= 0xDFFF) {
-                text::encoded(made, static_cast<char32_t>(0x10000 + ((one - 0xD800) << 10U) + (low - 0xDC00)));
+                text::append_utf8(made, static_cast<char32_t>(0x10000 + ((one - 0xD800) << 10U) + (low - 0xDC00)));
                 at += 2;
 
                 continue;
             }
         }
 
-        text::encoded(made, one >= 0xD800 && one <= 0xDFFF ? char32_t{0xFFFD} : static_cast<char32_t>(one));
+        text::append_utf8(made, one >= 0xD800 && one <= 0xDFFF ? char32_t{0xFFFD} : static_cast<char32_t>(one));
     }
 
-    if (given.size() % 2 != 0) text::encoded(made, 0xFFFD);
+    if (given.size() % 2 != 0) text::append_utf8(made, 0xFFFD);
 
     return made;
 }
@@ -104,7 +104,7 @@ std::string from_single(std::span<const std::byte> given, Encoding encoding) {
 
     made.reserve(given.size());
 
-    for (const std::byte one : given) text::encoded(made, single(one, encoding));
+    for (const std::byte one : given) text::append_utf8(made, single(one, encoding));
 
     return made;
 }

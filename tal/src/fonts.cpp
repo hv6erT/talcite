@@ -268,7 +268,7 @@ std::string named(const Reading& read, const Table& table) {
             for (std::size_t unit = 0; unit + 1 < length; unit += 2) {
                 const std::uint32_t code = read.u16(at + unit);
 
-                text::encoded(made, code >= 0xD800 && code < 0xE000 ? char32_t{0xFFFD} : static_cast<char32_t>(code));
+                text::append_utf8(made, code >= 0xD800 && code < 0xE000 ? char32_t{0xFFFD} : static_cast<char32_t>(code));
             }
 
             return made;

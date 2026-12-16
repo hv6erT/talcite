@@ -2666,7 +2666,7 @@ Path told(const path& native) {
             }
         }
 
-        text::encoded(made, one);
+        text::append_utf8(made, one);
     }
 
     return Path::restored(made);

@@ -34,7 +34,7 @@ public:
     Waking(const Waking&) = delete;
     Waking& operator=(const Waking&) = delete;
 
-    virtual void woken() = 0;
+    virtual void wake() = 0;
 };
 
 class Chain : public std::enable_shared_from_this<Chain> {
@@ -48,27 +48,27 @@ public:
 
     [[nodiscard]] Loop* moved(Executor& to);
 
-    static void returned(Loop& home);
+    static void tell_returned(Loop& home);
 
     [[nodiscard]] bool cancelled() const { return cancelled_.load(); }
 
     [[nodiscard]] const std::atomic<bool>* cancelling() const { return &cancelled_; }
 
-    void rooted(std::coroutine_handle<> root, Work gone);
+    void root(std::coroutine_handle<> root, Work gone);
 
     void start();
 
     void cancel();
 
-    void suspended();
+    void note_suspended();
 
     void resume(std::coroutine_handle<> leaf);
 
-    void finished();
+    void finish();
 
     [[nodiscard]] bool over() const;
 
-    void destroyed();
+    void destroy();
 
     void heed(Waking* one);
 
@@ -241,7 +241,7 @@ Rooted rooted(std::shared_ptr<Chain> chain, Task<T> work, Done done) {
     }
 
     done(std::move(outcome));
-    chain->finished();
+    chain->finish();
 }
 
 template <typename T, typename Done>
@@ -249,7 +249,7 @@ template <typename T, typename Done>
     auto chain = std::make_shared<Chain>(where);
     const Rooted root = rooted(chain, std::move(work), std::move(done));
 
-    chain->rooted(root.handle, std::move(gone));
+    chain->root(root.handle, std::move(gone));
 
     return chain;
 }
@@ -340,11 +340,11 @@ struct Moving {
 
         Loop* const back = chain->moved(*to);
 
-        chain->suspended();
+        chain->note_suspended();
         mine->armed = true;
         to->post([held = mine] { held->fire(); });
 
-        if (back != nullptr) Chain::returned(*back);
+        if (back != nullptr) Chain::tell_returned(*back);
     }
 
     void await_resume() const noexcept {}
@@ -359,7 +359,7 @@ struct Checking {
 
         if (!chain->cancelled()) return false;
 
-        chain->suspended();
+        chain->note_suspended();
 
         return true;
     }
@@ -380,7 +380,7 @@ struct Sleeping {
     ~Sleeping() {
         leaf->bury();
 
-        if (alarm != nullptr) unalarmed(*alarm);
+        if (alarm != nullptr) withdraw_alarm(*alarm);
     }
 
     [[nodiscard]] bool await_ready() const noexcept { return wait.count() <= 0; }
@@ -394,7 +394,7 @@ struct Sleeping {
         mine->chain = chain;
         mine->handle = handle;
         alarm = alarmed(chain->where(), wait, [held = mine] { held->fire(); });
-        chain->suspended();
+        chain->note_suspended();
         mine->armed = true;
     }
 
@@ -531,7 +531,7 @@ private:
             mine->chain = detail::chain_of(handle);
             mine->handle = handle;
             held->waiter = mine;
-            mine->chain->suspended();
+            mine->chain->note_suspended();
             mine->armed = true;
 
             return true;
@@ -579,7 +579,7 @@ public:
         const std::shared_ptr<State> state = state_;
         const std::uint64_t id = state->reserved();
 
-        auto chain = detail::launched(*where_, std::move(work), [](detail::Outcome<T>&& outcome) { failed(outcome.failed); },
+        auto chain = detail::launched(*where_, std::move(work), [](detail::Outcome<T>&& outcome) { report_failure(outcome.failed); },
                                       [state, id] { state->forget(id); });
 
         state->keep(id, chain);
@@ -603,7 +603,7 @@ private:
         void forget(std::uint64_t id);
     };
 
-    static void failed(const std::exception_ptr& why);
+    static void report_failure(const std::exception_ptr& why);
 
     std::shared_ptr<State> state_;
     Executor* where_;

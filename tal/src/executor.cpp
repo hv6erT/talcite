@@ -38,12 +38,12 @@ Loop::Loop(Port<Clock> time) : time_(std::move(time)), life_(std::make_shared<Li
     (void)program_loop.compare_exchange_strong(none, this);
 }
 
-// First waits for the chains away from the loop (`drained`). Then stops being the program's loop,
+// First waits for the chains away from the loop (`drain`). Then stops being the program's loop,
 // and tells the timers that outlive it that it is gone. Work still queued and timers still waiting
 // are dropped then: dropping them may destroy frames of cancelled tasks, whose timers then withdraw
 // nothing. A frame waiting on this loop never resumes.
 Loop::~Loop() {
-    drained();
+    drain();
 
     {
         Loop* self = this;
@@ -83,7 +83,7 @@ void Loop::post(Work what) {
     }
 
     stirred_.notify_all();
-    stirred();
+    stir();
 }
 
 // One turn: the work queued so far and the timers due by the loop's clock, run outside the lock,
@@ -185,7 +185,7 @@ void Loop::stop(int code) {
     }
 
     stirred_.notify_all();
-    stirred();
+    stir();
 }
 
 // Runs `what` on the loop once its clock reaches `when`; the number withdraws it (`unwake`).
@@ -201,7 +201,7 @@ std::uint64_t Loop::wake(std::chrono::steady_clock::time_point when, Work what) 
     }
 
     stirred_.notify_all();
-    stirred();
+    stir();
 
     return which;
 }
@@ -237,10 +237,10 @@ std::optional<std::chrono::steady_clock::time_point> Loop::next() const {
 // Told after work is posted, a timer set or a stop asked for, from whatever thread did it, once the
 // loop's own waiting has been woken. A loop that waits elsewhere (an application waiting on its
 // console) overrides it to end that wait; the loop itself needs nothing more.
-void Loop::stirred() {}
+void Loop::stir() {}
 
 // A chain left the loop for another executor; the loop waits for it before it goes.
-void Loop::left() {
+void Loop::note_chain_left() {
     const std::lock_guard<std::mutex> kept{guard_};
 
     ++away_;
@@ -248,7 +248,7 @@ void Loop::left() {
 
 // A chain away from the loop came back, ended or was destroyed. The loop is woken under its lock,
 // so that a loop going away waits until this call has let go of it.
-void Loop::returned() {
+void Loop::note_chain_returned() {
     const std::lock_guard<std::mutex> kept{guard_};
 
     --away_;
@@ -259,7 +259,7 @@ void Loop::returned() {
 // here, or ends there, or (cancelled) is destroyed there, so that none of it reaches a loop that is
 // gone. The loop works meanwhile as ever: what came back runs here until it ends or waits, what was
 // doomed is destroyed here, timers fire as their clock says.
-void Loop::drained() {
+void Loop::drain() {
     for (;;) {
         {
             std::unique_lock<std::mutex> kept{guard_};
@@ -288,7 +288,7 @@ bool Loop::idle() const {
 
 // A pool of the given number of threads, started at once.
 Pool::Pool(unsigned threads) {
-    for (unsigned at = 0; at < std::max(threads, 1U); ++at) threads_.emplace_back([this] { worked(); });
+    for (unsigned at = 0; at < std::max(threads, 1U); ++at) threads_.emplace_back([this] { work(); });
 }
 
 // Stops taking work, lets every thread finish the work it holds and joins them. Work still queued
@@ -330,7 +330,7 @@ void Pool::post(Work what) {
 }
 
 // A thread of the pool: takes work while there is any, until the pool stops.
-void Pool::worked() {
+void Pool::work() {
     for (;;) {
         Work next;
 
@@ -421,7 +421,7 @@ std::shared_ptr<Alarm> alarmed(Executor& where, std::chrono::milliseconds wait, 
 
 // Withdraws the timer `which` from its loop, unless the loop is gone; its work is dropped outside
 // both locks, since dropping it may destroy frames whose own timers withdraw themselves.
-void unalarmed(Alarm& which) {
+void withdraw_alarm(Alarm& which) {
     Work dropped;
     const std::lock_guard<std::mutex> kept{which.life->guard};
 

@@ -737,7 +737,7 @@ int main(int count, char** given) {
         if (held && (event.press == tal::Press::down || event.press == tal::Press::move)) {
             const int which = *held;
 
-            pendulum.changed([which, at](Pendulum& s) {
+            pendulum.queue_change([which, at](Pendulum& s) {
                 if (which == 1) {
                     s.first = angle(Point{0, 0}, at);
                 } else {
@@ -786,7 +786,7 @@ int main(int count, char** given) {
                 tal::drawing::Pen pen{twice};
 
                 pen.place(Matrix::scaled(2, 2));
-                shot.played(pen);
+                shot.play(pen);
                 told = "saving";
                 saving.run(pictured(tal::drawing::svg(shot), tal::media::encoded(twice.pixels()), "tal-pendulum-" + stamped(), working, told, drawing));
             } catch (const tal::Trouble& why) {
@@ -797,8 +797,8 @@ int main(int count, char** given) {
         drawing.redraw();
     });
 
-    drawing.rate(60);
-    app.title("Double pendulum");
+    drawing.set_rate(60);
+    app.set_title("Double pendulum");
     app.show(document);
 
     const Freeze read = freezing(settings.get(pendulum_settings::plots::freeze));

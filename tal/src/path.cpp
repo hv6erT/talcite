@@ -97,7 +97,7 @@ std::string Path::text() const {
         if (text::decoded(stored_, at)) {
             made.append(stored_, from, at - from);
         } else {
-            text::encoded(made, 0xFFFD);
+            text::append_utf8(made, 0xFFFD);
         }
     }
 

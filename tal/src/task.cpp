@@ -21,21 +21,21 @@ namespace detail {
 
 // Gives the chain its root coroutine, suspended at its start, and the work to run once the chain
 // ends or is destroyed.
-void Chain::rooted(std::coroutine_handle<> root, Work gone) {
+void Chain::root(std::coroutine_handle<> root, Work gone) {
     root_ = root;
     gone_ = std::move(gone);
 }
 
 // Moves the chain to `to`. A chain that leaves a loop for another executor is away from that loop,
 // its home, which then waits for it before it goes; a chain coming back home returns the loop,
-// which the caller tells the loop (`returned`) once the work that wakes the chain there is queued,
+// which the caller tells the loop (`note_chain_returned`) once the work that wakes the chain there is queued,
 // so that the loop cannot go between.
 Loop* Chain::moved(Executor& to) {
     Executor* const from = where_.exchange(&to);
 
     if (home_ == nullptr && from != &to)
         if (auto* const loop = dynamic_cast<Loop*>(from); loop != nullptr) {
-            loop->left();
+            loop->note_chain_left();
             home_ = loop;
         }
 
@@ -45,7 +45,7 @@ Loop* Chain::moved(Executor& to) {
 }
 
 // Tells the loop `home` that a chain away from it came back, or ended or was destroyed away.
-void Chain::returned(Loop& home) { home.returned(); }
+void Chain::tell_returned(Loop& home) { home.note_chain_returned(); }
 
 // Starts the root on the chain's executor; a chain cancelled before it ran is destroyed instead.
 void Chain::start() { resume(root_); }
@@ -58,7 +58,7 @@ void Chain::cancel() {
     {
         const std::lock_guard<std::mutex> kept{heeding_};
 
-        if (heeded_ != nullptr) heeded_->woken();
+        if (heeded_ != nullptr) heeded_->wake();
     }
 
     int was = waiting;
@@ -68,7 +68,7 @@ void Chain::cancel() {
 
 // The chain has suspended at a leaf. Called with the leaf's lock held, before anyone can wake it.
 // A cancellation that came while it ran dooms it now.
-void Chain::suspended() {
+void Chain::note_suspended() {
     state_.store(waiting);
 
     if (!cancelled_.load()) return;
@@ -88,12 +88,12 @@ void Chain::resume(std::coroutine_handle<> leaf) {
 }
 
 // The root ended on its own; whatever it held is let go, and a loop it was away from is told.
-void Chain::finished() {
+void Chain::finish() {
     state_.store(ended);
 
     if (gone_) std::exchange(gone_, {})();
 
-    if (Loop* const back = std::exchange(home_, nullptr)) back->returned();
+    if (Loop* const back = std::exchange(home_, nullptr)) back->note_chain_returned();
 }
 
 // Whether the chain is over: ended, or doomed and so never to run again.
@@ -122,12 +122,12 @@ struct Dooming {
 
     // Destroys the chain if the work never ran.
     ~Dooming() {
-        if (chain) chain->destroyed();
+        if (chain) chain->destroy();
     }
 
     // Destroys the chain now.
     void operator()() {
-        if (const auto held = std::exchange(chain, {})) held->destroyed();
+        if (const auto held = std::exchange(chain, {})) held->destroy();
     }
 };
 
@@ -138,12 +138,12 @@ struct Dooming {
 void Chain::doom() { where().post(Dooming{shared_from_this()}); }
 
 // Destroys the root and lets go of what the chain held, then tells a loop it was away from; once.
-void Chain::destroyed() {
+void Chain::destroy() {
     if (root_) std::exchange(root_, {}).destroy();
 
     if (gone_) std::exchange(gone_, {})();
 
-    if (Loop* const back = std::exchange(home_, nullptr)) back->returned();
+    if (Loop* const back = std::exchange(home_, nullptr)) back->note_chain_returned();
 }
 
 // Gives what wakes the chain out of a blocking call of the system when it is cancelled, or none
@@ -153,7 +153,7 @@ void Chain::heed(Waking* one) {
 
     heeded_ = one;
 
-    if (heeded_ != nullptr && cancelled_.load()) heeded_->woken();
+    if (heeded_ != nullptr && cancelled_.load()) heeded_->wake();
 }
 
 // Wakes the chain waiting here, once: a leaf whose awaiter is gone, or that already fired, does
@@ -228,17 +228,17 @@ void Scope::State::forget(std::uint64_t id) {
 }
 
 // A failure that left a piece of work unhandled goes to the log and stops a debug build
-// (`detail::unhandled`); cancellation is no failure.
-void Scope::failed(const std::exception_ptr& why) {
+// (`detail::report_unhandled`); cancellation is no failure.
+void Scope::report_failure(const std::exception_ptr& why) {
     if (!why) return;
 
     try {
         std::rethrow_exception(why);
     } catch (const Cancelled&) {
     } catch (const std::exception& one) {
-        detail::unhandled(std::string{"Unhandled failure in a task: "} + one.what());
+        detail::report_unhandled(std::string{"Unhandled failure in a task: "} + one.what());
     } catch (...) {
-        detail::unhandled("Unhandled failure in a task.");
+        detail::report_unhandled("Unhandled failure in a task.");
     }
 }
 

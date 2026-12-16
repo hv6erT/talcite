@@ -129,7 +129,7 @@ std::optional<std::vector<Change>> Watching::taken(const Pending<void>& waiter, 
 
 // A reader that went away without its changes (cancelled while it waited) no longer waits, so the
 // next reader is not refused and the next changes are not given to nobody.
-void Watching::forgotten(std::uint64_t reader) {
+void Watching::forget_reader(std::uint64_t reader) {
     const std::lock_guard<std::mutex> kept{guard_};
 
     if (waiting_ != reader) return;
@@ -175,7 +175,7 @@ Task<std::vector<Change>> Watch::next() const {
             Forgetting& operator=(const Forgetting&) = delete;
 
             // Takes the reader off the watch, if it still waits there.
-            ~Forgetting() { held->forgotten(reader); }
+            ~Forgetting() { held->forget_reader(reader); }
         };
 
         const Forgetting forgetting{held, held->begun()};
@@ -317,7 +317,7 @@ Task<Path> Files::connect(Share one, bool again) {
 Task<Path> Files::connect(Share one, std::string user, std::string password, bool remember) {
     (void)user;
     (void)remember;
-    crypto::wiped(password);
+    crypto::wipe(password);
 
     return [](Share given) -> Task<Path> {
         throw Trouble{Kind::unsupported, "There is no network here.", written(given)};

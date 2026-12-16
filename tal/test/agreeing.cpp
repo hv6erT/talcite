@@ -51,12 +51,12 @@ void talked(net::Handshake& calling, net::Handshake& answering) {
         moved = false;
 
         while (std::optional<Bytes> one = calling.said()) {
-            answering.heard(*one);
+            answering.hear(*one);
             moved = true;
         }
 
         while (std::optional<Bytes> one = answering.said()) {
-            calling.heard(*one);
+            calling.hear(*one);
             moved = true;
         }
     }

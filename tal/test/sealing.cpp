@@ -134,7 +134,7 @@ Raw rawed(tal::Loop& loop) {
 
                                                        const std::size_t much = std::to_integer<std::size_t>(kept[3]);
 
-                                                       how->heard(Bytes(kept.begin() + 4, kept.begin() + 4 + static_cast<std::ptrdiff_t>(much)));
+                                                       how->hear(Bytes(kept.begin() + 4, kept.begin() + 4 + static_cast<std::ptrdiff_t>(much)));
                                                        kept.erase(kept.begin(), kept.begin() + 4 + static_cast<std::ptrdiff_t>(much));
 
                                                        while (std::optional<Bytes> said = how->said()) {
@@ -167,16 +167,16 @@ TRIAL("Keyed: both sides end with crossed keys; another key or context is denied
 
     SAME(thrown([&] { (void)calling->keys(); }), named(tal::Kind::other));
     OUGHT(!answering->said().has_value());
-    SAME(thrown([&] { answering->heard(Bytes(31)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { answering->hear(Bytes(31)); }), named(tal::Kind::denied));
 
     auto early = tal::net::keyed(Side::calling, key, "t", toyed());
 
-    SAME(thrown([&] { early->heard(Bytes(64)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { early->hear(Bytes(64)); }), named(tal::Kind::denied));
 
     auto first = tal::net::keyed(Side::calling, key, "t", toyed());
     auto second = tal::net::keyed(Side::answering, key, "t", toyed());
 
-    second->heard(*first->said());
+    second->hear(*first->said());
 
     Bytes answer = *second->said();
     Bytes longer = answer;
@@ -184,25 +184,25 @@ TRIAL("Keyed: both sides end with crossed keys; another key or context is denied
     longer.push_back(std::byte{0});
     answer.back() ^= std::byte{1};
 
-    SAME(thrown([&] { first->heard(answer); }), named(tal::Kind::denied));
+    SAME(thrown([&] { first->hear(answer); }), named(tal::Kind::denied));
 
-    SAME(thrown([&] { first->heard(longer); }), named(tal::Kind::denied));
+    SAME(thrown([&] { first->hear(longer); }), named(tal::Kind::denied));
 
     auto sixth = tal::net::keyed(Side::answering, key, "t", toyed());
 
-    SAME(thrown([&] { sixth->heard(Bytes(32)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { sixth->hear(Bytes(32)); }), named(tal::Kind::denied));
 
     auto third = tal::net::keyed(Side::calling, key, "t", toyed());
     auto fourth = tal::net::keyed(Side::answering, key, "t", toyed());
 
-    fourth->heard(*third->said());
-    third->heard(*fourth->said());
+    fourth->hear(*third->said());
+    third->hear(*fourth->said());
 
     Bytes confirmation = *third->said();
 
     confirmation.front() ^= std::byte{1};
 
-    SAME(thrown([&] { fourth->heard(confirmation); }), named(tal::Kind::denied));
+    SAME(thrown([&] { fourth->hear(confirmation); }), named(tal::Kind::denied));
     OUGHT(!fourth->ready());
     OUGHT(third->ready());
 }
@@ -302,45 +302,45 @@ TRIAL("CPace: one password agrees, another is denied, and so is a message out of
 
     auto short_one = tal::net::cpace(Side::answering, tal::bytes("1234"), "t", toyed());
 
-    SAME(thrown([&] { short_one->heard(Bytes(31)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { short_one->hear(Bytes(31)); }), named(tal::Kind::denied));
 
     auto early = tal::net::cpace(Side::calling, tal::bytes("1234"), "t", toyed());
 
-    SAME(thrown([&] { early->heard(Bytes(96)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { early->hear(Bytes(96)); }), named(tal::Kind::denied));
 
     auto zero = tal::net::cpace(Side::answering, tal::bytes("1234"), "t", toyed());
 
-    SAME(thrown([&] { zero->heard(Bytes(32)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { zero->hear(Bytes(32)); }), named(tal::Kind::denied));
 
     auto brief = tal::net::cpace(Side::calling, tal::bytes("1234"), "t", toyed());
 
     (void)brief->said();
 
-    SAME(thrown([&] { brief->heard(Bytes(40)); }), named(tal::Kind::denied));
-    SAME(thrown([&] { brief->heard(Bytes(10)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { brief->hear(Bytes(40)); }), named(tal::Kind::denied));
+    SAME(thrown([&] { brief->hear(Bytes(10)); }), named(tal::Kind::denied));
 
     auto caller = tal::net::cpace(Side::calling, tal::bytes("1234"), "t", toyed());
     auto answerer = tal::net::cpace(Side::answering, tal::bytes("1234"), "t", toyed());
 
-    answerer->heard(*caller->said());
+    answerer->hear(*caller->said());
 
     Bytes answer = *answerer->said();
 
     answer.back() ^= std::byte{1};
 
-    SAME(thrown([&] { caller->heard(answer); }), named(tal::Kind::denied));
+    SAME(thrown([&] { caller->hear(answer); }), named(tal::Kind::denied));
 
     auto last = tal::net::cpace(Side::calling, tal::bytes("1234"), "t", toyed());
     auto lasting = tal::net::cpace(Side::answering, tal::bytes("1234"), "t", toyed());
 
-    lasting->heard(*last->said());
-    last->heard(*lasting->said());
+    lasting->hear(*last->said());
+    last->hear(*lasting->said());
 
     Bytes confirmation = *last->said();
 
     confirmation.front() ^= std::byte{1};
 
-    SAME(thrown([&] { lasting->heard(confirmation); }), named(tal::Kind::denied));
+    SAME(thrown([&] { lasting->hear(confirmation); }), named(tal::Kind::denied));
     SAME(thrown([] { (void)tal::net::cpacing::made(Side::calling, tal::bytes("1234"), "t", toyed(), Bytes(31)); }), named(tal::Kind::other));
 }
 
@@ -483,7 +483,7 @@ TRIAL("Sealed: a handshake that never ends is malformed after sixteen turns") {
     public:
         std::optional<Bytes> said() override { return std::nullopt; }
 
-        void heard(const Bytes& one) override { (void)one; }
+        void hear(const Bytes& one) override { (void)one; }
 
         [[nodiscard]] bool ready() const override { return false; }
 

@@ -146,7 +146,7 @@ Frame heard() {
                                          std::to_integer<std::uint32_t>(rest[3]) << 16 | std::to_integer<std::uint32_t>(rest[4]) << 24);
     made.payload.assign(rest.begin() + 5, rest.end());
 
-    if (made.sort == Sort::open) tal::crypto::wiped(rest);
+    if (made.sort == Sort::open) tal::crypto::wipe(rest);
 
     return made;
 }
@@ -182,7 +182,7 @@ struct Forgotten {
     std::string& password;
 
     // Wipes the password.
-    ~Forgotten() { tal::crypto::wiped(password); }
+    ~Forgotten() { tal::crypto::wipe(password); }
 };
 
 // Answers the question `id` with `trouble`.
@@ -290,7 +290,7 @@ void open(Frame& frame) {
     const Forgotten forgotten{password};
 
     from.ended();
-    tal::crypto::wiped(frame.payload);
+    tal::crypto::wipe(frame.payload);
 
     if (documents.contains(opened->number)) return failed(frame.id, Trouble{Kind::other, "A document of that number is open."});
 
@@ -305,7 +305,7 @@ void open(Frame& frame) {
 
     if (opened->document == nullptr) return failed(frame.id, unopened(*opened, password));
 
-    tal::crypto::wiped(password);
+    tal::crypto::wipe(password);
 
     const int count = pdfium.FPDF_GetPageCount(opened->document);
 

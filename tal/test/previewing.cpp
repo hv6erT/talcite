@@ -160,15 +160,15 @@ public:
     [[nodiscard]] bool takes(std::span<const std::byte> head) const override { return tal::media::Decoding::builtin()->takes(head); }
 
     // Remembers the size and decodes.
-    void decoded(std::span<const std::byte> image, const tal::media::Taking& each) override {
+    void decode(std::span<const std::byte> image, const tal::media::Taking& each) override {
         given.push_back(image.size());
-        tal::media::Decoding::builtin()->decoded(image, each);
+        tal::media::Decoding::builtin()->decode(image, each);
     }
 
     // Remembers the size and decodes, reduced toward `most`.
-    void decoded(std::span<const std::byte> image, const tal::media::Taking& each, Size most) override {
+    void decode(std::span<const std::byte> image, const tal::media::Taking& each, Size most) override {
         given.push_back(image.size());
-        tal::media::Decoding::builtin()->decoded(image, each, most);
+        tal::media::Decoding::builtin()->decode(image, each, most);
     }
 };
 

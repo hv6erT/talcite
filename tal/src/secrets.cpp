@@ -109,7 +109,7 @@ public:
             const BOOL went = CredWriteW(&credential, 0);
             const DWORD code = went == FALSE ? GetLastError() : 0;
 
-            crypto::wiped(secret);
+            crypto::wipe(secret);
 
             if (went == FALSE) throw Trouble{Kind::other, spoken(code), name, static_cast<int>(code)};
         });
@@ -140,7 +140,7 @@ Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
     Bytes given = bytes(input);
     Said made;
 
-    crypto::wiped(input);
+    crypto::wipe(input);
     what.program = secreting::tool();
     what.arguments = std::move(arguments);
 
@@ -150,7 +150,7 @@ Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
         made.started = true;
         made.code = out.exit.ended == Exit::Ended::normal ? out.exit.code : -1;
         made.output = text::of(out.output);
-        crypto::wiped(out.output);
+        crypto::wipe(out.output);
     } catch (const Trouble&) {
         made.started = false;
     }
@@ -274,7 +274,7 @@ Task<std::optional<std::string>> FileSecrets::read(std::string name) {
 
     if (const auto found = all.find(name); found != all.end()) made = found->second;
 
-    for (auto& [key, secret] : all) crypto::wiped(secret);
+    for (auto& [key, secret] : all) crypto::wipe(secret);
 
     co_return made;
 }
@@ -289,7 +289,7 @@ Task<void> FileSecrets::write(std::string name, std::string secret) {
             co_await system_->write(name, std::move(given));
         } catch (const Trouble& why) {
             if (why.kind() != Kind::unsupported) {
-                crypto::wiped(secret);
+                crypto::wipe(secret);
 
                 throw;
             }
@@ -298,7 +298,7 @@ Task<void> FileSecrets::write(std::string name, std::string secret) {
         }
 
         if (!missing) {
-            crypto::wiped(secret);
+            crypto::wipe(secret);
 
             co_return;
         }
@@ -309,8 +309,8 @@ Task<void> FileSecrets::write(std::string name, std::string secret) {
     std::map<std::string, std::string> all = co_await held();
 
     all[name] = std::move(secret);
-    crypto::wiped(secret);
-    co_await kept(std::move(all));
+    crypto::wipe(secret);
+    co_await write_secrets(std::move(all));
 }
 
 // Forgets `name`: in the system's store, else in the file.
@@ -334,44 +334,38 @@ Task<void> FileSecrets::remove(std::string name) {
     std::map<std::string, std::string> all = co_await held();
 
     if (const auto found = all.find(name); found != all.end()) {
-        crypto::wiped(found->second);
+        crypto::wipe(found->second);
         all.erase(found);
     }
 
-    co_await kept(std::move(all));
+    co_await write_secrets(std::move(all));
 }
 
 // The secrets of the file: none for a file there is not; a file that is not an object of strings
 // throws `Trouble` (malformed), so that writing does not lose the secrets in it. What was read is
 // wiped.
 Task<std::map<std::string, std::string>> FileSecrets::held() {
-    Bytes bytes;
-
-    try {
-        bytes = co_await files_->read(file_);
-    } catch (const Trouble& why) {
-        if (why.kind() != Kind::missing) throw;
-    }
+    std::optional<Bytes> bytes = co_await files_->read(file_);
 
     std::map<std::string, std::string> made;
 
-    if (bytes.empty()) co_return made;
+    if (!bytes || bytes->empty()) co_return made;
 
-    std::string text = text::of(bytes);
+    std::string text = text::of(*bytes);
 
-    crypto::wiped(bytes);
+    crypto::wipe(*bytes);
 
     json::Value record;
 
     try {
         record = json::parsed(text);
     } catch (const Trouble&) {
-        crypto::wiped(text);
+        crypto::wipe(text);
 
         throw Trouble{Kind::malformed, "The file of secrets is not one.", file_.text()};
     }
 
-    crypto::wiped(text);
+    crypto::wipe(text);
 
     if (record.kind() != json::Kind::object) throw Trouble{Kind::malformed, "The file of secrets is not one.", file_.text()};
 
@@ -383,18 +377,18 @@ Task<std::map<std::string, std::string>> FileSecrets::held() {
 
 // Writes `secrets` as the file, whole, beside it first and then renamed onto it, readable by its
 // owner alone (`owned`); every copy is wiped.
-Task<void> FileSecrets::kept(std::map<std::string, std::string> secrets) {
+Task<void> FileSecrets::write_secrets(std::map<std::string, std::string> secrets) {
     json::Value record = json::Value::object();
 
     for (auto& [name, secret] : secrets) {
         record.put(name, secret);
-        crypto::wiped(secret);
+        crypto::wipe(secret);
     }
 
     std::string text = json::written(record, true);
     Bytes bytes = tal::bytes(text);
 
-    crypto::wiped(text);
+    crypto::wipe(text);
 
     std::exception_ptr failed;
 
@@ -406,7 +400,7 @@ Task<void> FileSecrets::kept(std::map<std::string, std::string> secrets) {
         failed = std::current_exception();
     }
 
-    crypto::wiped(bytes);
+    crypto::wipe(bytes);
 
     if (failed) std::rethrow_exception(failed);
 }

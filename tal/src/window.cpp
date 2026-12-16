@@ -544,7 +544,7 @@ public:
     // The actions answering, each with its marks, in order.
     void reset(std::vector<std::pair<std::shared_ptr<Action>, std::vector<Mark>>> made) {
         shown_ = std::move(made);
-        told(Changes{Changes::Kind::reset});
+        tell(Changes{Changes::Kind::reset});
     }
 
     // The action of the row `row`.

@@ -146,19 +146,19 @@ public:
         const std::size_t many = some.size();
 
         all.insert(all.begin() + static_cast<std::ptrdiff_t>(at), some.begin(), some.end());
-        told(Changes{Changes::Kind::inserted, at, many});
+        tell(Changes{Changes::Kind::inserted, at, many});
     }
 
     // Removes `many` hunks from `at` and tells it.
     void remove(std::size_t at, std::size_t many) {
         all.erase(all.begin() + static_cast<std::ptrdiff_t>(at), all.begin() + static_cast<std::ptrdiff_t>(at + many));
-        told(Changes{Changes::Kind::removed, at, many});
+        tell(Changes{Changes::Kind::removed, at, many});
     }
 
     // Replaces all with `some` and tells a reset.
     void reset(std::vector<Hunk> some) {
         all = std::move(some);
-        told(Changes{Changes::Kind::reset});
+        tell(Changes{Changes::Kind::reset});
     }
 };
 

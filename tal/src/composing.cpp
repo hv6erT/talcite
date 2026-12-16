@@ -1149,7 +1149,7 @@ std::string composed(std::string_view utf8) {
 
     std::string made;
 
-    for (const char32_t one : points) encoded(made, one);
+    for (const char32_t one : points) append_utf8(made, one);
 
     return made;
 }

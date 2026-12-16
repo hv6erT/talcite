@@ -38,7 +38,7 @@ Bell::~Bell() {
 }
 
 // Rings the bell: the event stays signaled until `clear`.
-void Bell::woken() {
+void Bell::wake() {
     rang_.store(true);
     SetEvent(event_);
 }
@@ -69,7 +69,7 @@ Bell::~Bell() {
 }
 
 // Rings the bell by writing one byte into the pipe; a full pipe rings already.
-void Bell::woken() {
+void Bell::wake() {
     rang_.store(true);
 
     const unsigned char one = 1;

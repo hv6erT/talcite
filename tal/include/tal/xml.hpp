@@ -56,10 +56,10 @@ struct Limits {
 
 [[nodiscard]] std::string text(const Node& one);
 
-void text(Node& one, std::string given);
+void set_text(Node& one, std::string given);
 
 [[nodiscard]] const std::string* attribute(const Node& one, std::string_view name);
 
-void attribute(Node& one, std::string_view name, std::string value);
+void set_attribute(Node& one, std::string_view name, std::string value);
 
 }

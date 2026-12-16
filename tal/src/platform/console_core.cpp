@@ -82,9 +82,9 @@ WCHAR unit(const conhost::Cell& one) {
 
     std::string spelled;
 
-    text::encoded(spelled, one.glyph);
+    text::append_utf8(spelled, one.glyph);
 
-    for (const char32_t mark : one.marks) text::encoded(spelled, mark);
+    for (const char32_t mark : one.marks) text::append_utf8(spelled, mark);
 
     const std::wstring wide = text::wide(spelled);
 
@@ -581,7 +581,7 @@ BOOL WINAPI closing(DWORD what) {
 
     closing_what.store(what);
 
-    if (platform::Bell* bell = closing_bell.load()) bell->woken();
+    if (platform::Bell* bell = closing_bell.load()) bell->wake();
 
     Sleep(INFINITE);
 
@@ -781,7 +781,7 @@ public:
         if (depth_ > 0) {
             depth_ = 1;
 
-            raw(false);
+            set_raw(false);
         }
 
 #ifdef _WIN32
@@ -915,7 +915,7 @@ public:
     // Activations are counted: only the last deactivation restores, so a probe inside `Term` does
     // not remove the mode `Term` set earlier. The SIGWINCH handler is installed and removed
     // together with the mode; while nothing is drawn, a size change does not matter.
-    void raw(bool on) override {
+    void set_raw(bool on) override {
         if (on) {
             if (depth_++ == 0) entered();
 
@@ -974,7 +974,7 @@ public:
     }
 
     // Ends the hearing under way at once, from any thread; with nobody hearing, the next one.
-    void interrupt() override { bell_.woken(); }
+    void interrupt() override { bell_.wake(); }
 
     // The end of the terminal, told once: closed (SIGHUP; on Windows the window of the console
     // closed) or told by the system or another program (SIGTERM; on Windows logging off or shutting

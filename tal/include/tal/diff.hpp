@@ -67,7 +67,7 @@ public:
     }
 
 protected:
-    void told(Changes what);
+    void tell(Changes what);
 
 private:
     [[nodiscard]] Hook hooked(std::shared_ptr<detail::Slot> slot);
@@ -139,7 +139,7 @@ private:
 
     [[nodiscard]] Sides inset() const;
 
-    void steadied();
+    void steady_current();
 
     void settle();
 
@@ -147,13 +147,13 @@ private:
 
     void slide(long long rows);
 
-    void ticked(std::size_t hunk, bool on);
+    void tick_hunk(std::size_t hunk, bool on);
 
-    void section(bool on);
+    void tick_section(bool on);
 
-    void changed(const Changes& what);
+    void follow_changes(const Changes& what);
 
-    void scrolled();
+    void tell_scrolled();
 
     std::shared_ptr<Hunks> hunks_;
     std::vector<std::size_t> marks_;

@@ -65,7 +65,7 @@ public:
 private:
     [[nodiscard]] Task<std::map<std::string, std::string>> held();
 
-    [[nodiscard]] Task<void> kept(std::map<std::string, std::string> secrets);
+    [[nodiscard]] Task<void> write_secrets(std::map<std::string, std::string> secrets);
 
     Path file_;
     std::shared_ptr<Secrets> system_;

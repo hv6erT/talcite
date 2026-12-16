@@ -10,7 +10,7 @@ Model::~Model() = default;
 // Tells every view what changed, in the order they started listening: all of them hear it, since
 // each shows the data in its own way. A copy of the handlers, so that a handler may add or remove
 // handlers meanwhile; one whose hook went meanwhile is skipped.
-void Model::told(Changes what) {
+void Model::tell(Changes what) {
     const std::vector<std::shared_ptr<detail::Slot>> called = slots_;
 
     for (const std::shared_ptr<detail::Slot>& slot : called)

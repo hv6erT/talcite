@@ -512,7 +512,7 @@ std::optional<Trouble> homed(PCCERT_CONTEXT one) {
     Bytes drawn = crypto::random(16);
     std::wstring secret = lettered(drawn);
 
-    crypto::wiped(drawn);
+    crypto::wipe(drawn);
 
     struct {
         CRYPT_PKCS12_PBE_PARAMS params;
@@ -610,7 +610,7 @@ struct Ground {
         if (given.identity.empty()) server_amiss = Trouble{Kind::missing, "The server has no identity."};
         else identifying(given.identity, given.password);
 
-        crypto::wiped(given.password);
+        crypto::wipe(given.password);
     }
 
     // Frees the credentials, takes the keys of the identity out of the user's store again, and

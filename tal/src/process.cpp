@@ -229,7 +229,7 @@ Scripted::~Scripted() {
 }
 
 // Keeps a script for a program, named by its path or by its name alone.
-void Scripted::added(std::string program, std::shared_ptr<Script> script) {
+void Scripted::add_script(std::string program, std::shared_ptr<Script> script) {
     const std::lock_guard<std::mutex> kept{state_->guard};
 
     state_->scripts[std::move(program)] = std::move(script);

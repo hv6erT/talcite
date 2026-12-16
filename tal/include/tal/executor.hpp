@@ -27,7 +27,7 @@ class Chain;
 
 [[nodiscard]] std::shared_ptr<Alarm> alarmed(Executor& where, std::chrono::milliseconds wait, Work what);
 
-void unalarmed(Alarm& which);
+void withdraw_alarm(Alarm& which);
 
 }
 
@@ -70,23 +70,23 @@ public:
     [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> next() const;
 
 protected:
-    virtual void stirred();
+    virtual void stir();
 
 private:
     friend struct detail::Alarm;
     friend class detail::Chain;
     friend std::shared_ptr<detail::Alarm> detail::alarmed(Executor& where, std::chrono::milliseconds wait, Work what);
-    friend void detail::unalarmed(detail::Alarm& which);
+    friend void detail::withdraw_alarm(detail::Alarm& which);
 
     struct Life;
 
     [[nodiscard]] Work withdrawn(std::uint64_t which);
 
-    void left();
+    void note_chain_left();
 
-    void returned();
+    void note_chain_returned();
 
-    void drained();
+    void drain();
 
     Port<Clock> time_;
     std::shared_ptr<Life> life_;
@@ -115,7 +115,7 @@ public:
     [[nodiscard]] bool idle() const;
 
 private:
-    void worked();
+    void work();
 
     mutable std::mutex guard_;
     std::condition_variable stirred_;

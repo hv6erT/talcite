@@ -62,19 +62,19 @@ private:
 
     [[nodiscard]] bool inside(Spot one) const;
 
-    void placed(Spot here, std::string_view cluster, int wide, const Look& look, Area clip, int& from, int& to);
+    void place_cluster(Spot here, std::string_view cluster, int wide, const Look& look, Area clip, int& from, int& to);
 
-    void blanked(Spot one, int& from, int& to);
+    void blank_half(Spot one, int& from, int& to);
 
-    void relinked(Cell& one, std::uint32_t link);
+    void relink(Cell& one, std::uint32_t link);
 
     [[nodiscard]] std::uint32_t interned(std::string_view address);
 
-    void released(std::uint32_t link);
+    void release_link(std::uint32_t link);
 
-    void repictured(Cell& one, std::uint32_t mark);
+    void repicture(Cell& one, std::uint32_t mark);
 
-    void spoiled(Area part);
+    void spoil(Area part);
 
     Size size_;
     text::Rendering rendering_;
@@ -101,7 +101,7 @@ public:
 
     void frame(Area part, const Lines& lines, const Look& look);
 
-    void picture(Area part, Picture one);
+    void mark_picture(Area part, Picture one);
 
     void link(Area part, std::string_view address);
 

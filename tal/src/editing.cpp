@@ -112,8 +112,8 @@ std::string Text::whole() const {
 // The text from `from` to `to`, lines joined by \n. A place outside the text or inside a character
 // throws std::out_of_range, and `to` before `from` std::invalid_argument.
 std::string Text::between(Place from, Place to) const {
-    checked(from);
-    checked(to);
+    check_place(from);
+    check_place(to);
 
     if (to < from) throw std::invalid_argument{"tal::Text::between: the end before the start"};
 
@@ -130,7 +130,7 @@ std::string Text::between(Place from, Place to) const {
 // hear the line changed and the lines that came after it, then `Edited` with where it ends. A place
 // outside the text or inside a character throws std::out_of_range.
 Place Text::insert(Place at, std::string_view what) {
-    checked(at);
+    check_place(at);
 
     const std::vector<std::string_view> pieces = broken(what);
     std::string& here = lines_[at.line];
@@ -143,8 +143,8 @@ Place Text::insert(Place at, std::string_view what) {
         const Place end{at.line, here.size()};
 
         here += tail;
-        told(Changes{Changes::Kind::changed, at.line, 1});
-        edited(Edited{at, at, end});
+        tell(Changes{Changes::Kind::changed, at.line, 1});
+        tell_edited(Edited{at, at, end});
 
         return end;
     }
@@ -154,9 +154,9 @@ Place Text::insert(Place at, std::string_view what) {
 
     added.back() += tail;
     lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(at.line + 1), added.begin(), added.end());
-    told(Changes{Changes::Kind::changed, at.line, 1});
-    told(Changes{Changes::Kind::inserted, at.line + 1, added.size()});
-    edited(Edited{at, at, end});
+    tell(Changes{Changes::Kind::changed, at.line, 1});
+    tell(Changes{Changes::Kind::inserted, at.line + 1, added.size()});
+    tell_edited(Edited{at, at, end});
 
     return end;
 }
@@ -166,8 +166,8 @@ Place Text::insert(Place at, std::string_view what) {
 // the text or inside a character throws std::out_of_range, and `to` before `from`
 // std::invalid_argument.
 void Text::erase(Place from, Place to) {
-    checked(from);
-    checked(to);
+    check_place(from);
+    check_place(to);
 
     if (to < from) throw std::invalid_argument{"tal::Text::erase: the end before the start"};
 
@@ -178,11 +178,11 @@ void Text::erase(Place from, Place to) {
     const std::size_t gone = to.line - from.line;
 
     lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(from.line + 1), lines_.begin() + static_cast<std::ptrdiff_t>(to.line + 1));
-    told(Changes{Changes::Kind::changed, from.line, 1});
+    tell(Changes{Changes::Kind::changed, from.line, 1});
 
-    if (gone > 0) told(Changes{Changes::Kind::removed, from.line + 1, gone});
+    if (gone > 0) tell(Changes{Changes::Kind::removed, from.line + 1, gone});
 
-    edited(Edited{from, to, from});
+    tell_edited(Edited{from, to, from});
 }
 
 // A line as an entry of the model: its text, in any column.
@@ -207,9 +207,9 @@ Hook Text::heard(std::shared_ptr<detail::Slot> slot) {
     return Hook{std::move(held)};
 }
 
-// Tells every handler of `Edited` about `what`, in the order they started listening, as `told` does
+// Tells every handler of `Edited` about `what`, in the order they started listening, as `tell` does
 // with `Changes`: from a copy, skipping one whose hook went meanwhile.
-void Text::edited(Edited what) {
+void Text::tell_edited(Edited what) {
     const std::vector<std::shared_ptr<detail::Slot>> called = edits_;
 
     for (const std::shared_ptr<detail::Slot>& slot : called)
@@ -217,7 +217,7 @@ void Text::edited(Edited what) {
 }
 
 // Throws std::out_of_range for a place outside the text or inside a character.
-void Text::checked(Place at) const {
+void Text::check_place(Place at) const {
     if (at.line >= lines_.size() || at.byte > lines_[at.line].size() || !bordered(lines_[at.line], at.byte))
         throw std::out_of_range{"tal::Text: no such place"};
 }

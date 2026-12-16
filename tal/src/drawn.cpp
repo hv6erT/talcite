@@ -259,7 +259,7 @@ void Drawing::paint(Canvas& onto) const {
     int row = 0;
 
     for (const Band& band : bands_) {
-        onto.picture(Area{Spot{0, row}, Size{room_.wide, band.rows}}, band.picture);
+        onto.mark_picture(Area{Spot{0, row}, Size{room_.wide, band.rows}}, band.picture);
         row += band.rows;
     }
 }

@@ -320,7 +320,7 @@ Hunks::~Hunks() = default;
 
 // Tells every view what changed, in the order they started listening; a handler whose hook went
 // meanwhile is skipped.
-void Hunks::told(Changes what) {
+void Hunks::tell(Changes what) {
     const std::vector<std::shared_ptr<detail::Slot>> called = slots_;
 
     for (const std::shared_ptr<detail::Slot>& slot : called)
@@ -430,9 +430,9 @@ Diff::Diff(std::shared_ptr<Hunks> hunks) : hunks_(std::move(hunks)) {
     set_classes({"diff"});
     set_focusable(true);
 
-    told_ = hunks_->on<Changes>([this](Changes& what) { changed(what); });
+    told_ = hunks_->on<Changes>([this](Changes& what) { follow_changes(what); });
 
-    steadied();
+    steady_current();
 
     hooks_.add(on<Changed>([this](Changed& what) {
         if (what.of(current)) {
@@ -512,9 +512,9 @@ Diff::Diff(std::shared_ptr<Hunks> hunks) : hunks_(std::move(hunks)) {
                 const char32_t letter = what.key.letter();
 
                 if (letter == U' ') {
-                    if (hunks_->hunk(here).tickable) ticked(here, !marked(here));
+                    if (hunks_->hunk(here).tickable) tick_hunk(here, !marked(here));
                 } else if (letter == U'+' || letter == U'-') {
-                    section(letter == U'+');
+                    tick_section(letter == U'+');
                 } else {
                     return;
                 }
@@ -558,7 +558,7 @@ Diff::Diff(std::shared_ptr<Hunks> hunks) : hunks_(std::move(hunks)) {
         current = one.hunk;
 
         if (one.first && hunk.tickable && ticks_ && x < ticking) {
-            ticked(one.hunk, !marked(one.hunk));
+            tick_hunk(one.hunk, !marked(one.hunk));
 
             return;
         }
@@ -599,7 +599,7 @@ void Diff::open(std::size_t hunk, bool on) {
     }
 
     repaint();
-    scrolled();
+    tell_scrolled();
 }
 
 // Whether the hunk `hunk` shows all its rows.
@@ -649,7 +649,7 @@ void Diff::set_top(std::size_t hunk) {
     if (top_ == was && part_ == part) return;
 
     repaint();
-    scrolled();
+    tell_scrolled();
 }
 
 // The least room: the layout gives the view its size, as to a list.
@@ -687,7 +687,7 @@ void Diff::arrange(Area inside) {
 
     window_ = shown;
 
-    if (window_ != was || top_ != from) scrolled();
+    if (window_ != was || top_ != from) tell_scrolled();
 }
 
 // The titles, then the rows of the hunks from the view's first: the box, the line numbers, both
@@ -935,7 +935,7 @@ std::pair<int, int> Diff::folding(const std::vector<Stripe>& shown, std::size_t 
 
 // Moves the current hunk to one with rows when it stands on a heading or past the end: the next
 // one, or the one before when none follows.
-void Diff::steadied() {
+void Diff::steady_current() {
     const std::size_t many = extent();
 
     if (many == 0) return;
@@ -1025,7 +1025,7 @@ void Diff::reveal(std::size_t hunk) {
 
     settle();
 
-    if (top_ != was || part_ != part) scrolled();
+    if (top_ != was || part_ != part) tell_scrolled();
 }
 
 // Moves the view by `rows` rows of the screen (down when positive) over the hunks and their rows;
@@ -1065,11 +1065,11 @@ void Diff::slide(long long rows) {
     if (top_ == was && part_ == part) return;
 
     repaint();
-    scrolled();
+    tell_scrolled();
 }
 
 // The person ticked the hunk `hunk` (`on`) or took its tick away: marked, painted and told.
-void Diff::ticked(std::size_t hunk, bool on) {
+void Diff::tick_hunk(std::size_t hunk, bool on) {
     mark(hunk, on);
 
     Ticked one{hunk, on};
@@ -1079,7 +1079,7 @@ void Diff::ticked(std::size_t hunk, bool on) {
 
 // Ticks (`on`) or unticks every hunk of the current one's section that can be ticked: from the
 // heading before it to the next heading.
-void Diff::section(bool on) {
+void Diff::tick_section(bool on) {
     const std::size_t many = extent();
     const std::size_t here = std::min(*current, many - 1);
     std::size_t start = here;
@@ -1087,13 +1087,13 @@ void Diff::section(bool on) {
     while (start > 0 && !heading(start - 1)) --start;
 
     for (std::size_t one = start; one < many && !(one > here && heading(one)); ++one)
-        if (hunks_->hunk(one).tickable && marked(one) != on) ticked(one, on);
+        if (hunks_->hunk(one).tickable && marked(one) != on) tick_hunk(one, on);
 }
 
 // Follows what the model changed. Hunks that come or go move the view, the current hunk, the open
 // ones and the ticks along, so that the screen stays; a reset takes the ticks and the open hunks
 // away and forgets the box column.
-void Diff::changed(const Changes& what) {
+void Diff::follow_changes(const Changes& what) {
     const std::size_t from = what.from;
     const std::size_t count = what.count;
     const auto shifted = [&](std::vector<std::size_t>& some) {
@@ -1145,14 +1145,14 @@ void Diff::changed(const Changes& what) {
             break;
     }
 
-    steadied();
+    steady_current();
     settle();
     repaint();
-    scrolled();
+    tell_scrolled();
 }
 
 // Tells the view's bar that the hunks, the window or the view moved.
-void Diff::scrolled() {
+void Diff::tell_scrolled() {
     Scrolled one;
 
     notify(one);

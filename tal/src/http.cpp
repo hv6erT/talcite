@@ -535,10 +535,10 @@ std::optional<Gateway> gated(std::string_view text) {
 
     const std::optional<Url> url = Url::parsed(whole);
 
-    crypto::wiped(whole);
+    crypto::wipe(whole);
 
     if (!url) {
-        crypto::wiped(made.login);
+        crypto::wipe(made.login);
 
         return std::nullopt;
     }
@@ -781,8 +781,8 @@ struct Http::Held {
 
     // Wipes the logins of the proxy.
     ~Held() {
-        if (proxy.plain) crypto::wiped(proxy.plain->login);
-        if (proxy.secure) crypto::wiped(proxy.secure->login);
+        if (proxy.plain) crypto::wipe(proxy.plain->login);
+        if (proxy.secure) crypto::wipe(proxy.secure->login);
     }
 
     // The idle connection to `where`, taken, or none.
@@ -831,8 +831,8 @@ Task<void> tunneled(Wire wire, Gateway gate, Url url, std::size_t head, std::chr
     std::string asked = "CONNECT " + place + " HTTP/1.1\r\nHost: " + place + "\r\n" + authorized(gate.login) + "\r\n";
     Bytes sent = bytes(asked);
 
-    crypto::wiped(asked);
-    crypto::wiped(gate.login);
+    crypto::wipe(asked);
+    crypto::wipe(gate.login);
 
     co_await silent(quiet, wire->stream.write(std::move(sent)));
 

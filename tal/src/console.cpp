@@ -29,7 +29,7 @@ std::optional<std::string> ScriptedConsole::variable(std::string_view name) cons
 
 // Counts the nesting of the raw mode in `depth` and every entry in `entered`; leaving below zero
 // is ignored.
-void ScriptedConsole::raw(bool on) {
+void ScriptedConsole::set_raw(bool on) {
     if (on) {
         ++depth;
         ++entered;

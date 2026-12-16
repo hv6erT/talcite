@@ -85,7 +85,7 @@ std::vector<std::uint8_t> flat(Shape size, std::uint8_t red, std::uint8_t green,
 std::string letter(char32_t one) {
     std::string made;
 
-    tal::text::encoded(made, one);
+    tal::text::append_utf8(made, one);
 
     return made;
 }

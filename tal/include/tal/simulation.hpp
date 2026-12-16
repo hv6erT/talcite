@@ -34,7 +34,7 @@ public:
 
     [[nodiscard]] double pace() const;
 
-    void woken();
+    void take_change();
 
     [[nodiscard]] bool busy() const;
 
@@ -56,7 +56,7 @@ public:
     using Stepper = std::function<void(State& state, double dt)>;
 
     Simulation(State start, Stepper stepper, double dt)
-        : working_(start), published_(std::move(start)), stepper_(std::move(stepper)), ticking_(dt, [this] { stepper_(working_, ticking_.dt()); }, [this] { settled(); }) {}
+        : working_(start), published_(std::move(start)), stepper_(std::move(stepper)), ticking_(dt, [this] { stepper_(working_, ticking_.dt()); }, [this] { apply_changes(); }) {}
 
     void advance(std::chrono::nanoseconds real) { ticking_.advance(real); }
 
@@ -77,14 +77,14 @@ public:
     }
 
     template <typename Change>
-    void changed(Change change) {
+    void queue_change(Change change) {
         {
             const std::lock_guard<std::mutex> lock{mutex_};
 
             changes_.push_back(std::function<void(State&)>{std::move(change)});
         }
 
-        ticking_.woken();
+        ticking_.take_change();
     }
 
     [[nodiscard]] bool busy() const { return ticking_.busy(); }
@@ -96,7 +96,7 @@ public:
     [[nodiscard]] std::optional<Trouble> trouble() const { return ticking_.trouble(); }
 
 private:
-    void settled() {
+    void apply_changes() {
         std::vector<std::function<void(State&)>> waiting;
 
         {

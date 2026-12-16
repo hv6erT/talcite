@@ -683,11 +683,11 @@ void Screen::put(char32_t one) {
 
         std::string joined;
 
-        text::encoded(joined, before.glyph);
+        text::append_utf8(joined, before.glyph);
 
-        for (const char32_t mark : before.marks) text::encoded(joined, mark);
+        for (const char32_t mark : before.marks) text::append_utf8(joined, mark);
 
-        text::encoded(joined, one);
+        text::append_utf8(joined, one);
 
         if (text::clusters(joined).size() == 1 && text::width(joined) == text::width(before.glyph)) {
             before.marks += one;
@@ -869,7 +869,7 @@ std::string typed(const Pressed& one, char16_t& pending) {
 
         std::string made = alt && !(ctrl && code >= 0x20) ? "\x1b" : "";
 
-        text::encoded(made, code);
+        text::append_utf8(made, code);
 
         return made;
     };

@@ -39,11 +39,11 @@ public:
 
     [[nodiscard]] std::uint16_t port() const { return port_; }
 
-    void port(std::uint16_t given);
+    void set_port(std::uint16_t given);
 
     [[nodiscard]] std::uint32_t scope() const { return scope_; }
 
-    void scope(std::uint32_t given);
+    void set_scope(std::uint32_t given);
 
     [[nodiscard]] const std::array<std::byte, 16>& bytes() const { return bytes_; }
 

@@ -59,7 +59,7 @@ TRIAL("Simulation: steps owed by real time at their pace, nothing paused, one st
     SOON(!falling.busy());
     SAME(falling.steps(), std::uint64_t{201});
 
-    falling.changed([](Body& body) { body.height = 1000; });
+    falling.queue_change([](Body& body) { body.height = 1000; });
     SOON(!falling.busy());
     SAME(falling.latest().height, 1000.0);
     SAME(falling.steps(), std::uint64_t{201});

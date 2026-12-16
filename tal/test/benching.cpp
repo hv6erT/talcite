@@ -271,11 +271,11 @@ public:
     // A film more at `at`.
     void inserted(std::size_t at) {
         ++many_;
-        told(tal::Changes{tal::Changes::Kind::inserted, at, 1});
+        tell(tal::Changes{tal::Changes::Kind::inserted, at, 1});
     }
 
     // The film at `at` changed.
-    void touched(std::size_t at) { told(tal::Changes{tal::Changes::Kind::changed, at, 1}); }
+    void touched(std::size_t at) { tell(tal::Changes{tal::Changes::Kind::changed, at, 1}); }
 
 private:
     std::size_t many_;

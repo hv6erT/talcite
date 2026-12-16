@@ -123,7 +123,7 @@ public:
 
     [[nodiscard]] virtual std::optional<Bytes> said() = 0;
 
-    virtual void heard(const Bytes& one) = 0;
+    virtual void hear(const Bytes& one) = 0;
 
     [[nodiscard]] virtual bool ready() const = 0;
 

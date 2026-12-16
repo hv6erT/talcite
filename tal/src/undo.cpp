@@ -83,7 +83,7 @@ void Undo::clear() {
 
 // Marks the place in the history as the one saved, and seals it, so that typing on does not join
 // the step before the save.
-void Undo::saved() {
+void Undo::mark_saved() {
     saved_ = done_.size();
     sealed_ = true;
 }

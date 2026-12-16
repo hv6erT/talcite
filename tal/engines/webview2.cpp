@@ -810,7 +810,7 @@ void shoot(View& view, std::uint32_t id) {
                                      std::optional<Bytes> rgba;
 
                                      try {
-                                         tal::media::Decoding::png()->decoded(png, [&](std::span<const std::byte> pixels, tal::media::Size size, std::chrono::milliseconds) {
+                                         tal::media::Decoding::png()->decode(png, [&](std::span<const std::byte> pixels, tal::media::Size size, std::chrono::milliseconds) {
                                              if (size.width == view.width && size.height == view.height) rgba.emplace(pixels.begin(), pixels.end());
 
                                              return false;

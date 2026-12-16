@@ -844,7 +844,7 @@ TRIAL("App: the title goes out as OSC 0") {
 
     rig.line->written.clear();
 
-    app.title("abc");
+    app.set_title("abc");
 
     SAME(rig.line->written, std::string{"\x1b]0;abc\x1b\\"});
 }
@@ -859,7 +859,7 @@ TRIAL("App: a title forbidden in Setup does not go out") {
 
     rig.line->written.clear();
 
-    app.title("abc");
+    app.set_title("abc");
 
     SAME(rig.line->written, std::string{});
 }
@@ -872,7 +872,7 @@ TRIAL("App: the title leaves its control characters out") {
 
     rig.line->written.clear();
 
-    app.title("a\x1b\\b\x07"
+    app.set_title("a\x1b\\b\x07"
               "c\xc2\x9b"
               "d\x7f\xc3\xa9\xc2\xa0\xc2");
 
@@ -1838,7 +1838,7 @@ struct Modelled {
 
         std::string spelled;
 
-        tal::text::encoded(spelled, one);
+        tal::text::append_utf8(spelled, one);
 
         if (advance == 0) {
             if (x > 0) cells[static_cast<std::size_t>(x - 1)] += spelled;

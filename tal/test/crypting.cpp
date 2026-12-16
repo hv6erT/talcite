@@ -358,8 +358,8 @@ TRIAL("Secrets: wiping zeroes and keeps the length; the comparison sees every by
     std::string word = "hasło";
     Bytes key = tal::bytes("klucz");
 
-    tal::crypto::wiped(word);
-    tal::crypto::wiped(key);
+    tal::crypto::wipe(word);
+    tal::crypto::wipe(key);
 
     SAME(word, std::string(6, '\0'));
     SAME(key, Bytes(5));

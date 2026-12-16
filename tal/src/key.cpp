@@ -107,7 +107,7 @@ std::string to_string(Key one) {
     if (const char32_t letter = one.letter(); letter != 0) {
         if (letter == U' ') return made + "Space";
 
-        text::encoded(made, letter >= U'a' && letter <= U'z' ? letter - (U'a' - U'A') : letter);
+        text::append_utf8(made, letter >= U'a' && letter <= U'z' ? letter - (U'a' - U'A') : letter);
 
         return made;
     }

@@ -58,11 +58,11 @@ public:
     [[nodiscard]] Entry entry(std::size_t row, std::size_t column) const override;
 
 private:
-    void checked(Place at) const;
+    void check_place(Place at) const;
 
     [[nodiscard]] Hook heard(std::shared_ptr<detail::Slot> slot);
 
-    void edited(Edited what);
+    void tell_edited(Edited what);
 
     std::vector<std::string> lines_;
     std::vector<std::shared_ptr<detail::Slot>> edits_;

@@ -398,7 +398,7 @@ void Image::paint(Canvas& onto) const {
 
     mosaicking::drawn(onto, at, fine_ != Graphics::none ? coarse_ : fit_, shown_, made_, look(), shown.colors, unicode_);
 
-    if (shown_ < pictures_.size()) onto.picture({at, placed_}, pictures_[shown_]);
+    if (shown_ < pictures_.size()) onto.mark_picture({at, placed_}, pictures_[shown_]);
 }
 
 }

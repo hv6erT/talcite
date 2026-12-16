@@ -78,9 +78,9 @@ public:
 
     [[nodiscard]] virtual std::optional<Size> sized(std::span<const std::byte> head) const;
 
-    virtual void decoded(std::span<const std::byte> given, const Taking& each) = 0;
+    virtual void decode(std::span<const std::byte> given, const Taking& each) = 0;
 
-    virtual void decoded(std::span<const std::byte> given, const Taking& each, [[maybe_unused]] Size most) { decoded(given, each); }
+    virtual void decode(std::span<const std::byte> given, const Taking& each, [[maybe_unused]] Size most) { decode(given, each); }
 };
 
 class Chain final : public Decoding {
@@ -93,9 +93,9 @@ public:
 
     [[nodiscard]] std::optional<Size> sized(std::span<const std::byte> head) const override;
 
-    void decoded(std::span<const std::byte> given, const Taking& each) override;
+    void decode(std::span<const std::byte> given, const Taking& each) override;
 
-    void decoded(std::span<const std::byte> given, const Taking& each, Size most) override;
+    void decode(std::span<const std::byte> given, const Taking& each, Size most) override;
 
 private:
     [[nodiscard]] Decoding* taking(std::span<const std::byte> head) const;

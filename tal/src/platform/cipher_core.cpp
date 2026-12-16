@@ -292,8 +292,8 @@ public:
         const bool taken = BCryptImportKeyPair(agreeing(), nullptr, BCRYPT_ECCPRIVATE_BLOB, &made, raw(whole), static_cast<ULONG>(whole.size()),
                                                BCRYPT_NO_KEY_VALIDATION) >= 0;
 
-        wiped(clamped);
-        wiped(whole);
+        wipe(clamped);
+        wipe(whole);
 
         if (!taken) throw Trouble{Kind::broken, "Cannot take the X25519 key."};
 

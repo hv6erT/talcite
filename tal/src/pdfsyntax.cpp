@@ -178,7 +178,7 @@ std::string text_of(std::string_view raw) {
         else if (code >= 0x80 && code <= 0xA0) mark = high_marks[code - 0x80];
         else if (code == 0x7F || code == 0xAD) mark = 0;
 
-        text::encoded(made, mark == 0 ? char32_t{0xFFFD} : mark);
+        text::append_utf8(made, mark == 0 ? char32_t{0xFFFD} : mark);
     }
 
     return made;

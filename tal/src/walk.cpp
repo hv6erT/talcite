@@ -466,7 +466,7 @@ std::string latin1(std::span<const std::byte> given) {
 
         if (code == 0) break;
 
-        text::encoded(made, static_cast<char32_t>(code));
+        text::append_utf8(made, static_cast<char32_t>(code));
     }
 
     return made;
@@ -484,7 +484,7 @@ std::string utf8(std::span<const std::byte> given) {
 
     made.reserve(text.size());
 
-    while (at < text.size()) text::encoded(made, text::decoded(text, at).value_or(char32_t{0xFFFD}));
+    while (at < text.size()) text::append_utf8(made, text::decoded(text, at).value_or(char32_t{0xFFFD}));
 
     return made;
 }
@@ -510,14 +510,14 @@ std::string utf16(std::span<const std::byte> given, bool big) {
             const std::uint32_t two = unit(at + 2);
 
             if (two >= 0xDC00 && two < 0xE000) {
-                text::encoded(made, static_cast<char32_t>(0x10000 + ((one - 0xD800) << 10) + (two - 0xDC00)));
+                text::append_utf8(made, static_cast<char32_t>(0x10000 + ((one - 0xD800) << 10) + (two - 0xDC00)));
                 at += 2;
 
                 continue;
             }
         }
 
-        text::encoded(made, one >= 0xD800 && one < 0xE000 ? char32_t{0xFFFD} : static_cast<char32_t>(one));
+        text::append_utf8(made, one >= 0xD800 && one < 0xE000 ? char32_t{0xFFFD} : static_cast<char32_t>(one));
     }
 
     return made;

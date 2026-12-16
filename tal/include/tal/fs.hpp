@@ -133,7 +133,7 @@ private:
 
     [[nodiscard]] std::optional<std::vector<Change>> taken(const Pending<void>& waiter, std::uint64_t reader);
 
-    void forgotten(std::uint64_t reader);
+    void forget_reader(std::uint64_t reader);
 
     mutable std::mutex guard_;
     std::vector<Change> queued_;

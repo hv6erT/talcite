@@ -95,7 +95,7 @@ public:
 
     bool takes(std::span<const std::byte> head) const override { return tal::media::format_of(head) != Format::none; }
 
-    void decoded(std::span<const std::byte>, const tal::media::Taking& each) override {
+    void decode(std::span<const std::byte>, const tal::media::Taking& each) override {
         if (fails_) throw *fails_;
 
         const Pixels made = square(8, 8, 200);

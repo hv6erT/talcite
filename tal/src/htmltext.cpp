@@ -143,7 +143,7 @@ constexpr std::size_t longest_name = 33;
 
         std::string made;
 
-        text::encoded(made, numbered(code));
+        text::append_utf8(made, numbered(code));
 
         return made;
     }
@@ -606,7 +606,7 @@ private:
 
             const char32_t point = text::decoded(text, at).value_or(char32_t{0xFFFD});
 
-            if (point != 0) text::encoded(made, controlling(point) ? char32_t{0xFFFD} : point);
+            if (point != 0) text::append_utf8(made, controlling(point) ? char32_t{0xFFFD} : point);
         }
 
         return made;

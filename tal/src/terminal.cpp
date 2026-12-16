@@ -73,7 +73,7 @@ Bytes keyed(Key key, const Modes& modes) {
     if (const char32_t letter = key.letter(); letter != 0) {
         std::string spelled;
 
-        text::encoded(spelled, letter);
+        text::append_utf8(spelled, letter);
 
         if (mods.alt) added(made, "\x1b");
 
@@ -138,10 +138,10 @@ Terminal::Terminal(Command program, std::size_t kept, Port<Processes> processes,
         if (!what.of(prompt)) return;
 
         scrolled_ = std::clamp(scrolled_, 0, deepest());
-        scrolled();
+        tell_scrolled();
     }));
 
-    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { typed(what); }));
+    hooks_.add(otherwise<KeyEvent>([this](KeyEvent& what) { take_key(what); }));
 
     hooks_.add(otherwise<PasteEvent>([this](PasteEvent& what) {
         if (running_) {
@@ -157,7 +157,7 @@ Terminal::Terminal(Command program, std::size_t kept, Port<Processes> processes,
         what.take();
     }));
 
-    hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) { moused(what); }));
+    hooks_.add(otherwise<MouseEvent>([this](MouseEvent& what) { take_mouse(what); }));
 
     hooks_.add(on<Focused>([this](Focused&) {
         if (emulator_.modes().focus) send("\x1b[I");
@@ -175,17 +175,17 @@ Terminal::~Terminal() {
 }
 
 // Starts the program in a pseudoterminal of the screen's size, once; then reads what it writes and
-// waits for its end, which comes once both are over (`exited`, `drained`). A program that cannot be
+// waits for its end, which comes once both are over (`take_exit`, `drain`). A program that cannot be
 // started ends at once, as lost.
 void Terminal::run() {
     if (running_ || starting_ || process_.held()) return;
 
     starting_ = true;
-    scope_.run(started());
+    scope_.run(start_program());
 }
 
 // The start itself: the program, its reading and its waiting, and what was given to it meanwhile.
-Task<void> Terminal::started() {
+Task<void> Terminal::start_program() {
     Command what = command_;
     const Size asked = emulator_.size();
 
@@ -203,7 +203,7 @@ Task<void> Terminal::started() {
     starting_ = false;
 
     if (!made) {
-        ended(Exit{Exit::Ended::lost, 0, 0});
+        end(Exit{Exit::Ended::lost, 0, 0});
 
         co_return;
     }
@@ -213,34 +213,34 @@ Task<void> Terminal::started() {
 
     if (emulator_.size() != asked) process_.resize(emulator_.size().wide, emulator_.size().high);
 
-    scope_.run(listened());
-    scope_.run(waited());
+    scope_.run(listen());
+    scope_.run(wait_exit());
 
     if (!outbox_.empty() && !writing_) {
         writing_ = true;
-        scope_.run(poured());
+        scope_.run(pour());
     }
 }
 
-// Reads what the program writes, a chunk at a time, onto the screen (`heard`). The end of the
-// output, or a read that fails, drains the terminal (`drained`).
-Task<void> Terminal::listened() {
+// Reads what the program writes, a chunk at a time, onto the screen (`take_output`). The end of the
+// output, or a read that fails, drains the terminal (`drain`).
+Task<void> Terminal::listen() {
     try {
         for (;;) {
             const Bytes got = co_await process_.output().read(chunk);
 
             if (got.empty()) break;
 
-            heard(got);
+            take_output(got);
         }
     } catch (const std::exception&) {
     }
 
-    drained();
+    drain();
 }
 
-// Waits for the program's exit (`exited`); a wait that fails counts as lost.
-Task<void> Terminal::waited() {
+// Waits for the program's exit (`take_exit`); a wait that fails counts as lost.
+Task<void> Terminal::wait_exit() {
     Exit made{Exit::Ended::lost, 0, 0};
 
     try {
@@ -248,19 +248,19 @@ Task<void> Terminal::waited() {
     } catch (const std::exception&) {
     }
 
-    exited(made);
+    take_exit(made);
 }
 
 // The end, `lingering` after the exit, when the output has not ended by then.
-Task<void> Terminal::lingered() {
+Task<void> Terminal::linger() {
     co_await after(lingering);
 
-    if (running_ && exit_) ended(*exit_);
+    if (running_ && exit_) end(*exit_);
 }
 
 // Sends what waits, and again whatever came meanwhile, until nothing waits. A write that fails (the
 // program no longer reads) loses what it carried.
-Task<void> Terminal::poured() {
+Task<void> Terminal::pour() {
     try {
         while (!outbox_.empty() && running_) {
             Bytes going = std::move(outbox_);
@@ -278,7 +278,7 @@ Task<void> Terminal::poured() {
 // The picture held back for a drawing program: shown when the program has not finished drawing
 // `holding` after it began (`which` counts the holds, so that a hold ended and begun anew is not
 // cut short by the timer of the one before).
-Task<void> Terminal::held(std::uint64_t which) {
+Task<void> Terminal::hold_picture(std::uint64_t which) {
     co_await after(holding);
 
     if (!holding_ || which != hold_) co_return;
@@ -290,10 +290,10 @@ Task<void> Terminal::held(std::uint64_t which) {
 // A chunk of what the program wrote: onto the screen, the terminal's answers back to the program,
 // and what the program told the terminal up the tree. New output brings the view back from the
 // history to the live screen, and the selection, which stays by its text, along. A program drawing
-// in synchronized output holds the picture back (`held`). After the end, what a program left
+// in synchronized output holds the picture back (`hold_picture`). After the end, what a program left
 // behind still writes only goes onto the screen: nobody answers it, and the tree has already heard
 // the end.
-void Terminal::heard(const Bytes& got) {
+void Terminal::take_output(const Bytes& got) {
     const bool alternate = emulator_.modes().alternate;
     Fed fed = emulator_.feed(got);
 
@@ -304,14 +304,14 @@ void Terminal::heard(const Bytes& got) {
     if (emulator_.modes().synchronized) {
         if (!holding_) {
             holding_ = true;
-            scope_.run(held(++hold_));
+            scope_.run(hold_picture(++hold_));
         }
     } else {
         holding_ = false;
         repaint();
     }
 
-    scrolled();
+    tell_scrolled();
 
     if (!running_) return;
 
@@ -350,30 +350,30 @@ void Terminal::heard(const Bytes& got) {
     }
 }
 
-// The program has exited. Its end goes once what it wrote has been read (`drained`), or after a
+// The program has exited. Its end goes once what it wrote has been read (`drain`), or after a
 // while (`lingering`) when something it left behind keeps the terminal open.
-void Terminal::exited(Exit exit) {
+void Terminal::take_exit(Exit exit) {
     exit_ = exit;
 
     if (drained_) {
-        ended(exit);
+        end(exit);
 
         return;
     }
 
-    scope_.run(lingered());
+    scope_.run(linger());
 }
 
 // The output is over: its end was read, or reading it failed. A program that has already exited
 // ends now; otherwise its exit brings the end.
-void Terminal::drained() {
+void Terminal::drain() {
     drained_ = true;
 
-    if (exit_ && running_) ended(*exit_);
+    if (exit_ && running_) end(*exit_);
 }
 
 // The program has ended: the terminal no longer runs, and the tree hears of it.
-void Terminal::ended(Exit exit) {
+void Terminal::end(Exit exit) {
     running_ = false;
     outbox_.clear();
 
@@ -403,7 +403,7 @@ void Terminal::submit(std::string_view line) {
     scrolled_ = 0;
 
     repaint();
-    scrolled();
+    tell_scrolled();
     send(made);
 }
 
@@ -439,7 +439,7 @@ bool Terminal::paste(std::string_view text) {
     scrolled_ = 0;
 
     repaint();
-    scrolled();
+    tell_scrolled();
 
     return true;
 }
@@ -464,7 +464,7 @@ bool Terminal::write(Bytes what) {
 
     if (!writing_ && running_) {
         writing_ = true;
-        scope_.run(poured());
+        scope_.run(pour());
     }
 
     return true;
@@ -473,7 +473,7 @@ bool Terminal::write(Bytes what) {
 // A key for the program. Shift with Page Up and Page Down walks the history instead, while the
 // primary screen is shown, and any other key brings the view back to the live screen first. A key
 // without bytes (a key of the screen, not of the terminal) goes up the tree.
-void Terminal::typed(KeyEvent& what) {
+void Terminal::take_key(KeyEvent& what) {
     const Key key = what.key;
     const Mods mods = key.mods();
 
@@ -481,7 +481,7 @@ void Terminal::typed(KeyEvent& what) {
         const int step = std::max(emulator_.size().high - 1, 1);
 
         what.take();
-        slid(key.code() == Code::pageup ? step : -step);
+        slide_history(key.code() == Code::pageup ? step : -step);
 
         return;
     }
@@ -500,12 +500,12 @@ void Terminal::typed(KeyEvent& what) {
     if (scrolled_ != 0) {
         scrolled_ = 0;
         repaint();
-        scrolled();
+        tell_scrolled();
     }
 }
 
 // Walks the history by `rows` rows, back when positive, within what it holds.
-void Terminal::slid(long long rows) {
+void Terminal::slide_history(long long rows) {
     const int was = scrolled_;
 
     scrolled_ = static_cast<int>(std::clamp<long long>(scrolled_ + rows, 0, deepest()));
@@ -513,15 +513,15 @@ void Terminal::slid(long long rows) {
     if (scrolled_ == was) return;
 
     repaint();
-    scrolled();
+    tell_scrolled();
 }
 
-// The mouse. A program that asked for it gets it (`reported`), but with Shift held it is the
+// The mouse. A program that asked for it gets it (`report_mouse`), but with Shift held it is the
 // screen's, as in xterm. The screen's mouse selects: a press begins, a drag extends, a double click
 // takes a word; any press takes the focus. Ctrl with a click on a link tells `Followed`, which the
 // document opens when nobody takes it. The wheel goes to a program that asked for the mouse, as
 // the arrow keys to a full-screen program that did not, and otherwise walks the history.
-void Terminal::moused(MouseEvent& what) {
+void Terminal::take_mouse(MouseEvent& what) {
     const Modes& modes = emulator_.modes();
     const bool asked = running_ && modes.mouse != Mousing::none && modes.sgr_mouse;
 
@@ -559,7 +559,7 @@ void Terminal::moused(MouseEvent& what) {
             return;
         }
 
-        slid(static_cast<long long>(up ? wheeled : -wheeled) * many);
+        slide_history(static_cast<long long>(up ? wheeled : -wheeled) * many);
 
         return;
     }
@@ -568,7 +568,7 @@ void Terminal::moused(MouseEvent& what) {
 
     if (asked && !what.mods.shift) {
         what.take();
-        reported(what);
+        report_mouse(what);
 
         return;
     }
@@ -606,7 +606,7 @@ void Terminal::moused(MouseEvent& what) {
     } else if (what.press == Press::up) {
         selecting_ = false;
     } else if (what.press == Press::double_click) {
-        worded(placed(what.at));
+        select_word(placed(what.at));
         repaint();
     }
 }
@@ -614,7 +614,7 @@ void Terminal::moused(MouseEvent& what) {
 // A mouse event for a program that asked for the mouse, in xterm's SGR encoding: presses and
 // releases always, drags when it asked for them, every move when it asked for that. The clicks the
 // screen adds after a release say nothing new.
-void Terminal::reported(const MouseEvent& what) {
+void Terminal::report_mouse(const MouseEvent& what) {
     const Modes& modes = emulator_.modes();
     int button = xterm::mouse_none;
 
@@ -664,7 +664,7 @@ int Terminal::deepest() const { return std::max(static_cast<int>(emulator_.histo
 // The row of the screen (below zero, of the history) the picture begins with.
 int Terminal::first() const { return bottom() - emulator_.size().high - scrolled_; }
 
-// The place of the cell `at` of the picture by the row's number from the start (`scrolled`), so
+// The place of the cell `at` of the picture by the row's number from the start (`tell_scrolled`), so
 // that it stays with its text while output scrolls the screen.
 Terminal::At Terminal::placed(Spot at) const {
     const int row = first() + std::clamp(at.y, 0, emulator_.size().high - 1);
@@ -682,7 +682,7 @@ std::optional<std::pair<Terminal::At, Terminal::At>> Terminal::span() const {
 
 // Selects the word at `at`: the characters of words on its row around it, or the cell alone when
 // it holds none; the second half of a wide character goes with the character.
-void Terminal::worded(At at) {
+void Terminal::select_word(At at) {
     const long long row = static_cast<long long>(at.row) - static_cast<long long>(emulator_.scrolled());
     const std::vector<Cell> cells = emulator_.row(static_cast<int>(row)).cells;
     const auto letters = [&cells](int x) {
@@ -777,7 +777,7 @@ std::size_t Terminal::window() const { return static_cast<std::size_t>(emulator_
 std::size_t Terminal::top() const { return static_cast<std::size_t>(deepest() - scrolled_); }
 
 // Shows the rows from `row` on, as far as the history and the screen reach.
-void Terminal::set_top(std::size_t row) { slid(static_cast<long long>(deepest() - scrolled_) - static_cast<long long>(std::min<std::size_t>(row, static_cast<std::size_t>(deepest())))); }
+void Terminal::set_top(std::size_t row) { slide_history(static_cast<long long>(deepest() - scrolled_) - static_cast<long long>(std::min<std::size_t>(row, static_cast<std::size_t>(deepest())))); }
 
 // The least room: the layout gives the terminal its size, as to a list.
 Size Terminal::measure(Limits room) const { return room.least; }
@@ -799,7 +799,7 @@ void Terminal::arrange(Area inside) {
     selecting_ = false;
     scrolled_ = std::clamp(scrolled_, 0, deepest());
 
-    scrolled();
+    tell_scrolled();
 }
 
 // Draws the screen. The rows drawn end at `bottom` and come from the history above it as far as
@@ -855,7 +855,7 @@ std::optional<Caret> Terminal::caret() const {
 }
 
 // Tells the view's bar that the history, the window or the view moved.
-void Terminal::scrolled() {
+void Terminal::tell_scrolled() {
     Scrolled one;
 
     notify(one);

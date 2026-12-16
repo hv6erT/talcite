@@ -388,7 +388,7 @@ private:
 
                     if (point == 0) throw Trouble{::tal::Kind::malformed, located("a string holds a zero character")};
 
-                    text::encoded(made, static_cast<char32_t>(point));
+                    text::append_utf8(made, static_cast<char32_t>(point));
 
                     continue;
                 }

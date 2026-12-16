@@ -370,7 +370,7 @@ public:
             Bytes short_key = summed(which, key);
 
             std::copy(short_key.begin(), short_key.end(), padded.begin());
-            wiped(short_key);
+            wipe(short_key);
         } else {
             std::copy(key.begin(), key.end(), padded.begin());
         }
@@ -382,7 +382,7 @@ public:
         for (std::byte& one : padded) one ^= std::byte{0x36 ^ 0x5c};
 
         outer_->feed(padded);
-        wiped(padded);
+        wipe(padded);
     }
 
     // Takes in `what`.

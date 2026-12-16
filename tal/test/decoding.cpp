@@ -57,7 +57,7 @@ std::string spoken(const Heard& one) {
         if (key.letter() != 0) {
             std::string letter;
 
-            tal::text::encoded(letter, key.letter());
+            tal::text::append_utf8(letter, key.letter());
 
             return prefixed(key.mods()) + "'" + letter + "'";
         }

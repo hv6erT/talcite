@@ -80,8 +80,8 @@ struct Sealed::Held {
 
     // Wipes the keys.
     ~Held() {
-        crypto::wiped(keys.sending);
-        crypto::wiped(keys.receiving);
+        crypto::wipe(keys.sending);
+        crypto::wipe(keys.receiving);
     }
 };
 
@@ -266,7 +266,7 @@ Task<void> shaking(Kept held, std::shared_ptr<Handshake> how) {
 
         if (turn >= 16) throw Trouble{Kind::malformed, "The handshake will not end."};
 
-        how->heard(co_await framed(held));
+        how->hear(co_await framed(held));
     }
 }
 

@@ -47,7 +47,7 @@ public:
 
     // The image as one frame of its tone for `each`. Throws `Trouble` malformed for a file cut
     // short.
-    void decoded(std::span<const std::byte> given, const media::Taking& each) override {
+    void decode(std::span<const std::byte> given, const media::Taking& each) override {
         const std::optional<media::Size> size = sized(given);
 
         if (!size || given.size() < 9) throw Trouble{Kind::malformed, "A foreign image cut short."};

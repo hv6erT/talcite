@@ -65,7 +65,7 @@ std::string from_cp437(std::string_view raw) {
         const auto byte = static_cast<unsigned char>(one);
 
         if (byte < 0x80) made += one;
-        else text::encoded(made, cp437[byte - 0x80]);
+        else text::append_utf8(made, cp437[byte - 0x80]);
     }
 
     return made;
@@ -75,7 +75,7 @@ std::string from_cp437(std::string_view raw) {
 std::string from_latin1(std::string_view raw) {
     std::string made;
 
-    for (const char one : raw) text::encoded(made, static_cast<char32_t>(static_cast<unsigned char>(one)));
+    for (const char one : raw) text::append_utf8(made, static_cast<char32_t>(static_cast<unsigned char>(one)));
 
     return made;
 }

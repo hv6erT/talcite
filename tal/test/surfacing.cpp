@@ -84,7 +84,7 @@ TRIAL("Surface: a control shows as its picture, a lone mark on a dotted circle, 
     Canvas all = one.canvas({{0, 0}, {5, 1}});
     std::string bell;
 
-    tal::text::encoded(bell, tal::text::shown(U'\a'));
+    tal::text::append_utf8(bell, tal::text::shown(U'\a'));
 
     SAME(all.put({0, 0}, "\a\u0301\u200bx", Look{}), 3);
     SAME(one.at({0, 0}).cluster, bell);
@@ -273,7 +273,7 @@ TRIAL("Surface: a picture marks its cells, is held while one shows it, and goes 
     Canvas all = one.canvas({{0, 0}, {4, 2}});
     const auto sixel = std::make_shared<const std::string>("seven");
 
-    all.picture({{1, 0}, {2, 2}}, tal::Picture{.mark = 7, .size = {2, 2}, .sixel = sixel});
+    all.mark_picture({{1, 0}, {2, 2}}, tal::Picture{.mark = 7, .size = {2, 2}, .sixel = sixel});
 
     SAME(one.at({1, 1}).picture, std::uint32_t{7});
     SAME(one.at({0, 1}).picture, std::uint32_t{0});
@@ -286,7 +286,7 @@ TRIAL("Surface: a picture marks its cells, is held while one shows it, and goes 
     SAME(one.at({2, 1}).picture, std::uint32_t{0});
     SAME(one.at({1, 1}).picture, std::uint32_t{7});
 
-    all.picture({{1, 0}, {1, 1}}, tal::Picture{.mark = 7, .size = {2, 2}});
+    all.mark_picture({{1, 0}, {1, 1}}, tal::Picture{.mark = 7, .size = {2, 2}});
 
     OUGHT(one.picture(7) != nullptr && one.picture(7)->sixel == nullptr);
 
@@ -299,13 +299,13 @@ TRIAL("Surface: a picture marks its cells, is held while one shows it, and goes 
     SAME(one.at({1, 1}).picture, std::uint32_t{0});
     OUGHT(one.picture(7) == nullptr);
 
-    all.picture({{0, 0}, {1, 1}}, tal::Picture{.mark = 9, .size = {1, 1}});
-    all.picture({{0, 0}, {1, 1}}, tal::Picture{});
+    all.mark_picture({{0, 0}, {1, 1}}, tal::Picture{.mark = 9, .size = {1, 1}});
+    all.mark_picture({{0, 0}, {1, 1}}, tal::Picture{});
 
     SAME(one.at({0, 0}).picture, std::uint32_t{0});
     OUGHT(one.picture(9) == nullptr);
 
-    one.canvas({{3, 1}, {1, 1}}).picture({{1, 0}, {1, 1}}, tal::Picture{.mark = 10, .size = {1, 1}});
+    one.canvas({{3, 1}, {1, 1}}).mark_picture({{1, 0}, {1, 1}}, tal::Picture{.mark = 10, .size = {1, 1}});
 
     OUGHT(one.picture(10) == nullptr);
 }

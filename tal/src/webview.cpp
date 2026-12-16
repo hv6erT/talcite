@@ -113,7 +113,7 @@ Webview::Webview(std::shared_ptr<docs::Browser> browser, std::string address, do
         } else if (key.letter() != 0) {
             std::string typed;
 
-            text::encoded(typed, key.letter());
+            text::append_utf8(typed, key.letter());
 
             if (view_) act(act_then_shoot(view_, view_->type(std::move(typed))));
             else act(open_page());

@@ -114,35 +114,35 @@ private:
         friend auto operator<=>(const At&, const At&) = default;
     };
 
-    [[nodiscard]] Task<void> started();
+    [[nodiscard]] Task<void> start_program();
 
-    [[nodiscard]] Task<void> listened();
+    [[nodiscard]] Task<void> listen();
 
-    [[nodiscard]] Task<void> waited();
+    [[nodiscard]] Task<void> wait_exit();
 
-    [[nodiscard]] Task<void> lingered();
+    [[nodiscard]] Task<void> linger();
 
-    [[nodiscard]] Task<void> poured();
+    [[nodiscard]] Task<void> pour();
 
-    [[nodiscard]] Task<void> held(std::uint64_t which);
+    [[nodiscard]] Task<void> hold_picture(std::uint64_t which);
 
-    void heard(const Bytes& got);
+    void take_output(const Bytes& got);
 
-    void exited(Exit exit);
+    void take_exit(Exit exit);
 
-    void drained();
+    void drain();
 
-    void ended(Exit exit);
+    void end(Exit exit);
 
     bool write(Bytes what);
 
-    void slid(long long rows);
+    void slide_history(long long rows);
 
-    void typed(KeyEvent& what);
+    void take_key(KeyEvent& what);
 
-    void moused(MouseEvent& what);
+    void take_mouse(MouseEvent& what);
 
-    void reported(const MouseEvent& what);
+    void report_mouse(const MouseEvent& what);
 
     [[nodiscard]] int bottom() const;
 
@@ -154,9 +154,9 @@ private:
 
     [[nodiscard]] std::optional<std::pair<At, At>> span() const;
 
-    void worded(At at);
+    void select_word(At at);
 
-    void scrolled();
+    void tell_scrolled();
 
     Command command_;
     Emulator emulator_;

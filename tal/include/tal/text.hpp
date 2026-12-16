@@ -22,7 +22,7 @@ struct Span {
 
 [[nodiscard]] std::optional<char32_t> decoded(std::string_view utf8, std::size_t& at);
 
-void encoded(std::string& into, char32_t point);
+void append_utf8(std::string& into, char32_t point);
 
 [[nodiscard]] bool valid(std::string_view utf8);
 

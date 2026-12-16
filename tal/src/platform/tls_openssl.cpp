@@ -266,7 +266,7 @@ public:
 
         if (!given.identity.empty()) taking(given.identity, given.password);
 
-        crypto::wiped(given.password);
+        crypto::wipe(given.password);
     }
 
     // Frees the context; the sessions hold it too.

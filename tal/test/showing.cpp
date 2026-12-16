@@ -139,9 +139,9 @@ protected:
 
         const Picture picture{mark, size, bare ? nullptr : encoded("\x1bP0;1;0q\"1;1;30;40#0;2;100;0;0\x1b\\"), bare ? nullptr : pixels, still};
 
-        if (shapes.empty()) onto.picture({at, size}, picture);
+        if (shapes.empty()) onto.mark_picture({at, size}, picture);
 
-        for (const tal::Area& one : shapes) onto.picture(one, picture);
+        for (const tal::Area& one : shapes) onto.mark_picture(one, picture);
 
         if (covered) (void)onto.put({at.x + 1, at.y}, "x", paper(0, 0, 90));
     }

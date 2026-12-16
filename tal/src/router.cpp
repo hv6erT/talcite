@@ -154,7 +154,7 @@ Task<Address> gateway() {
 Task<Address> leaving(Address toward) {
     if (toward.family() != Family::four && toward.family() != Family::six) throw Trouble{Kind::other, "Only an IP address has a way out."};
 
-    if (toward.port() == 0) toward.port(9);
+    if (toward.port() == 0) toward.set_port(9);
 
     co_return co_await platform::offloaded([toward]() -> Address {
         netting::starting();
@@ -173,7 +173,7 @@ Task<Address> leaving(Address toward) {
 
         if (!made.held()) throw Trouble{Kind::missing, "No way leads to " + toward.text() + ".", toward.spelled()};
 
-        made.port(0);
+        made.set_port(0);
 
         return made;
     });
@@ -333,7 +333,7 @@ using Kept = std::shared_ptr<Router::Held>;
 Address aimed(const Routing& routing) {
     Address made = routing.gateway;
 
-    if (made.port() == 0) made.port(pcp_port);
+    if (made.port() == 0) made.set_port(pcp_port);
 
     return made;
 }
@@ -525,7 +525,7 @@ Task<std::vector<Url>> discovered(Kept held, std::chrono::steady_clock::time_poi
     Address direct = routing.gateway;
     std::vector<Address> targets{routing.discovery};
 
-    direct.port(1900);
+    direct.set_port(1900);
 
     if (routing.gateway.port() == 0 && direct != routing.discovery) targets.push_back(direct);
 

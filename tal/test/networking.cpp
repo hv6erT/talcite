@@ -213,7 +213,7 @@ TRIAL("Address: IPv4 and IPv6 are read and written back, with the port and the i
 
     Address moved = four;
 
-    moved.port(9);
+    moved.set_port(9);
 
     SAME(moved.spelled(), std::string{"192.168.1.10:9"});
     OUGHT(moved < four);
@@ -272,21 +272,21 @@ TRIAL("Address: a local one is its path; names, garbage and what has no meaning 
     OUGHT(unmade([&] {
               Address one = local;
 
-              one.port(1);
+              one.set_port(1);
 
               return one;
           }) == tal::Kind::other);
     OUGHT(unmade([] {
               Address one{"1.2.3.4", 1};
 
-              one.scope(1);
+              one.set_scope(1);
 
               return one;
           }) == tal::Kind::other);
     OUGHT(unmade([] {
               Address one;
 
-              one.port(1);
+              one.set_port(1);
 
               return one;
           }) == tal::Kind::other);

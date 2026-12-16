@@ -103,7 +103,7 @@ Bytes intermediate(const Bytes& sid, const Bytes& k, const Bytes& told) {
 
     Bytes made = crypto::summed(crypto::Sum::sha512, input);
 
-    crypto::wiped(input);
+    crypto::wipe(input);
 
     return made;
 }
@@ -124,17 +124,17 @@ public:
         : side_(side), context_(std::move(context)), cipher_(std::move(cipher)), scalar_(scalar ? std::move(*scalar) : crypto::random(wide)) {
         Bytes g = generator(prs, bytes(context_), {});
 
-        crypto::wiped(prs);
+        crypto::wipe(prs);
 
         if (scalar_.size() != wide) {
-            crypto::wiped(g);
+            crypto::wipe(g);
 
             throw Trouble{Kind::other, "A CPace scalar has 32 bytes."};
         }
 
         const std::optional<Bytes> share = multiplied(*cipher_, scalar_, g);
 
-        crypto::wiped(g);
+        crypto::wipe(g);
 
         if (!share) throw Trouble{Kind::denied, std::string{refusal}};
 
@@ -143,8 +143,8 @@ public:
 
     // Wipes the scalar and the key of the confirmations.
     ~Cpace() override {
-        crypto::wiped(scalar_);
-        crypto::wiped(mac_key_);
+        crypto::wipe(scalar_);
+        crypto::wipe(mac_key_);
     }
 
     Cpace(const Cpace&) = delete;
@@ -181,7 +181,7 @@ public:
 
     // The other side's message `one` of this step; one of the wrong size, a confirmation that does
     // not match and anything out of turn are the refusal, as a wrong password is.
-    void heard(const Bytes& one) override {
+    void hear(const Bytes& one) override {
         if (side_ == Side::answering && step_ == 0) {
             if (one.size() != wide) throw Trouble{Kind::denied, std::string{refusal}};
 
@@ -238,10 +238,10 @@ private:
         Bytes isk = intermediate({}, *k, told);
         Bytes mac_input = bytes("CPaceMac");
 
-        crypto::wiped(*k);
+        crypto::wipe(*k);
         appended(mac_input, isk);
         mac_key_ = crypto::summed(crypto::Sum::sha512, mac_input);
-        crypto::wiped(mac_input);
+        crypto::wipe(mac_input);
 
         Bytes info = bytes("talcite cpace 1");
 
@@ -251,8 +251,8 @@ private:
         const Bytes calling(made.begin(), made.begin() + wide);
         const Bytes answering(made.begin() + wide, made.end());
 
-        crypto::wiped(isk);
-        crypto::wiped(made);
+        crypto::wipe(isk);
+        crypto::wipe(made);
         keys_ = side_ == Side::calling ? Keying{calling, answering} : Keying{answering, calling};
     }
 
@@ -307,12 +307,12 @@ Bytes generator(const Bytes& prs, const Bytes& ci, const Bytes& sid) {
     Bytes text = generator_string(bytes("CPace255"), prs, ci, sid, 128);
     Bytes hash = crypto::summed(crypto::Sum::sha512, text);
 
-    crypto::wiped(text);
+    crypto::wipe(text);
     hash.resize(wide);
 
     Bytes made = elligator2(hash);
 
-    crypto::wiped(hash);
+    crypto::wipe(hash);
 
     return made;
 }
@@ -338,7 +338,7 @@ std::shared_ptr<Handshake> cpace(Side side, Bytes password, std::string context,
     (void)context;
     (void)cipher;
 
-    crypto::wiped(password);
+    crypto::wipe(password);
 
     throw Trouble{Kind::unsupported, "CPace needs our own arithmetic of the curve (TAL_OWN_CURVE)."};
 #endif

@@ -40,7 +40,7 @@ public:
 
     void clear();
 
-    void saved();
+    void mark_saved();
 
     [[nodiscard]] bool changed() const;
 

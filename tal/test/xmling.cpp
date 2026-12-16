@@ -189,7 +189,7 @@ TRIAL("XML: written as pugixml wrote it: a declaration first, two spaces a level
     Node movie = element("movie", {element("title", {made(Kind::text, "A & <B> \"c\"")}), element("empty"),
                                    element("plot", {made(Kind::text, "x "), element("b", {element("i")}), made(Kind::cdata, "y]]>z")})});
 
-    tal::xml::attribute(movie.children[1], "a", "1\t2\n3\r\"<&>'");
+    tal::xml::set_attribute(movie.children[1], "a", "1\t2\n3\r\"<&>'");
     one.nodes = {made(Kind::comment, " c "), movie};
 
     const std::string text = tal::xml::written(one);
@@ -213,8 +213,8 @@ TRIAL("XML: written as pugixml wrote it: a declaration first, two spaces a level
     Document declared;
     Node declaration = made(Kind::declaration, "");
 
-    tal::xml::attribute(declaration, "version", "1.0");
-    tal::xml::attribute(declaration, "encoding", "UTF-8");
+    tal::xml::set_attribute(declaration, "version", "1.0");
+    tal::xml::set_attribute(declaration, "encoding", "UTF-8");
     declared.nodes = {declaration, made(Kind::doctype, "a"), made(Kind::instruction, "x", "pi"), made(Kind::instruction, "", "pj"), element("a"),
                       made(Kind::text, "u\r\n")};
 
@@ -272,7 +272,7 @@ TRIAL("XML: what XML cannot hold is refused by the writer") {
 
     Node attributed = element("a");
 
-    tal::xml::attribute(attributed, "b c", "1");
+    tal::xml::set_attribute(attributed, "b c", "1");
 
     OUGHT(refused(attributed));
 
@@ -300,20 +300,20 @@ TRIAL("XML: the tree is walked by name; text set keeps child elements, attribute
     OUGHT(tal::xml::children(actor, "name").empty());
     OUGHT(tal::xml::children(static_cast<const Node&>(actor), "c").empty());
 
-    tal::xml::text(actor, "Name");
+    tal::xml::set_text(actor, "Name");
 
     SAME(actor.children.size(), std::size_t{4});
     SAME(tal::xml::text(actor), std::string{"Name"});
     OUGHT(actor.children[0].kind == Kind::text);
 
-    tal::xml::text(actor, "");
+    tal::xml::set_text(actor, "");
 
     SAME(actor.children.size(), std::size_t{3});
     SAME(tal::xml::text(actor), std::string{});
 
-    tal::xml::attribute(actor, "a", "1");
-    tal::xml::attribute(actor, "b", "2");
-    tal::xml::attribute(actor, "a", "3");
+    tal::xml::set_attribute(actor, "a", "1");
+    tal::xml::set_attribute(actor, "b", "2");
+    tal::xml::set_attribute(actor, "a", "3");
 
     SAME(actor.attributes.size(), std::size_t{2});
     SAME(*tal::xml::attribute(actor, "a"), std::string{"3"});

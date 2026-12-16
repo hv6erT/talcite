@@ -15,7 +15,7 @@ void log(Level level, std::string_view said);
 
 namespace detail {
 
-void unhandled(std::string_view said);
+void report_unhandled(std::string_view said);
 
 void tolerate(int change);
 

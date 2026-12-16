@@ -198,7 +198,7 @@ double Ticking::pace() const {
 }
 
 // The program changed the state: the thread takes the change in, between steps.
-void Ticking::woken() {
+void Ticking::take_change() {
     {
         const std::lock_guard<std::mutex> lock{held_->mutex};
 

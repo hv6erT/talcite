@@ -16,7 +16,7 @@ public:
     Bell();
     ~Bell() override;
 
-    void woken() override;
+    void wake() override;
 
     void clear();
 

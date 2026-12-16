@@ -545,7 +545,7 @@ TRIAL("Editor: the history of typing and erasing") {
     OUGHT(!editor.redo());
     SAME(shown.text->whole(), std::string{"ab cd"});
 
-    editor.history().saved();
+    editor.history().mark_saved();
 
     OUGHT(!editor.history().changed());
 

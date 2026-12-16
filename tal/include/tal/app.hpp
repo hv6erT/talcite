@@ -62,7 +62,7 @@ public:
 
     [[nodiscard]] Document* shown() const;
 
-    void title(std::string_view said);
+    void set_title(std::string_view said);
 
     bool turn();
 

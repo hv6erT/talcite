@@ -374,7 +374,7 @@ TRIAL("Undo: the saved place") {
     OUGHT(undo.redo());
     OUGHT(undo.changed());
 
-    undo.saved();
+    undo.mark_saved();
 
     OUGHT(!undo.changed());
 
@@ -395,7 +395,7 @@ TRIAL("Undo: the saved place") {
     OUGHT(undo.undo());
     OUGHT(undo.changed());
 
-    undo.saved();
+    undo.mark_saved();
 
     for (const char one : std::string{"def"}) {
         undo.push(std::make_unique<Typed>(text, one));
@@ -427,7 +427,7 @@ TRIAL("Undo: the saved place") {
     OUGHT(!undo.changed());
 
     undo.push(std::make_unique<Typed>(text, 'k'));
-    undo.saved();
+    undo.mark_saved();
     undo.push(std::make_unique<Typed>(text, 'l'));
 
     OUGHT(undo.changed());

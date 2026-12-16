@@ -123,7 +123,7 @@ Address seen(const sockaddr_storage& from) {
 
         Address made{Family::six, raw, ntohs(six->sin6_port)};
 
-        made.scope(six->sin6_scope_id);
+        made.set_scope(six->sin6_scope_id);
 
         return made;
     }
@@ -800,7 +800,7 @@ std::vector<Address> looked(const std::string& host, std::uint16_t port, Family 
 
             Address which = seen(told);
 
-            which.port(port);
+            which.set_port(port);
             made.push_back(std::move(which));
         }
     } catch (...) {
@@ -903,14 +903,14 @@ Address Address::local(const Path& where) {
 }
 
 // Sets the port; a local address has none, and an empty one nothing to set it on.
-void Address::port(std::uint16_t given) {
+void Address::set_port(std::uint16_t given) {
     if (family_ == Family::local || family_ == Family::none) throw Trouble{Kind::other, "This address has no port."};
 
     port_ = given;
 }
 
 // Sets the interface of an IPv6 address; other addresses have none.
-void Address::scope(std::uint32_t given) {
+void Address::set_scope(std::uint32_t given) {
     if (family_ != Family::six) throw Trouble{Kind::other, "Only an IPv6 address has an interface."};
 
     scope_ = given;

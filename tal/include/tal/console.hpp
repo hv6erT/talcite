@@ -32,7 +32,7 @@ public:
 
     [[nodiscard]] virtual std::chrono::milliseconds double_click() const = 0;
 
-    virtual void raw(bool on) = 0;
+    virtual void set_raw(bool on) = 0;
 
     virtual void write(std::string_view bytes) = 0;
 
@@ -78,7 +78,7 @@ public:
 
     [[nodiscard]] std::chrono::milliseconds double_click() const override { return twice; }
 
-    void raw(bool on) override;
+    void set_raw(bool on) override;
 
     void write(std::string_view bytes) override { written += bytes; }
 

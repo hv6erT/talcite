@@ -126,7 +126,7 @@ struct Heard {
             std::string made;
 
             if (what.key.code() == Code::enter) made = "enter";
-            else tal::text::encoded(made, what.key.letter());
+            else tal::text::append_utf8(made, what.key.letter());
 
             said.push_back("key " + made);
         }));

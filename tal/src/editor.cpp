@@ -587,7 +587,7 @@ void Editor::take_key(KeyEvent& what) {
 
             std::string one;
 
-            text::encoded(one, key.letter());
+            text::append_utf8(one, key.letter());
             type(one);
 
             break;

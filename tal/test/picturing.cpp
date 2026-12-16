@@ -97,7 +97,7 @@ public:
 
     bool takes(std::span<const std::byte> head) const override { return tal::media::format_of(head) != Format::none; }
 
-    void decoded(std::span<const std::byte>, const tal::media::Taking& each) override {
+    void decode(std::span<const std::byte>, const tal::media::Taking& each) override {
         ran = std::this_thread::get_id();
 
         if (fails_) throw *fails_;
@@ -518,7 +518,7 @@ public:
 
     std::optional<Size> sized(std::span<const std::byte>) const override { return size_; }
 
-    void decoded(std::span<const std::byte>, const tal::media::Taking& each) override {
+    void decode(std::span<const std::byte>, const tal::media::Taking& each) override {
         const Bytes one{std::byte{tone_}, std::byte{tone_}, std::byte{tone_}, std::byte{255}};
 
         ++asked;
@@ -581,9 +581,9 @@ TRIAL("Decoding: a chain asks its links in order, the first that takes the image
     OUGHT(!chain->sized(lump(gif)).has_value());
     SAME(toned(chain, lump(gif)), std::string{"unsupported: No decoder of GIF."});
     SAME(toned(chain, lump("0102")), std::string{"unsupported: Not an image tal knows."});
-    SAME(refusal([&] { chain->decoded(lump(gif), [](std::span<const std::byte>, Size, std::chrono::milliseconds) { return true; }); }),
+    SAME(refusal([&] { chain->decode(lump(gif), [](std::span<const std::byte>, Size, std::chrono::milliseconds) { return true; }); }),
          std::string{"unsupported: No decoder of GIF."});
-    SAME(refusal([&] { chain->decoded(lump(png), [](std::span<const std::byte>, Size, std::chrono::milliseconds) { return true; }); }),
+    SAME(refusal([&] { chain->decode(lump(png), [](std::span<const std::byte>, Size, std::chrono::milliseconds) { return true; }); }),
          std::string{"none"});
     SAME(second->asked, std::size_t{2});
 
@@ -618,7 +618,7 @@ TRIAL("Decoding: our decoders one by one, chained as the default, one replaceabl
     OUGHT(!Decoding::builtin()->takes(lump(bmp)));
     OUGHT(Decoding::builtin()->sized(lump(png)) == (Size{640, 352}));
     OUGHT(Decoding::builtin()->sized(lump(gif)) == (Size{4, 4}));
-    SAME(refusal([] { Decoding::png()->decoded(lump(gif), [](std::span<const std::byte>, Size, std::chrono::milliseconds) { return true; }); }),
+    SAME(refusal([] { Decoding::png()->decode(lump(gif), [](std::span<const std::byte>, Size, std::chrono::milliseconds) { return true; }); }),
          std::string{"unsupported: No decoder of GIF."});
     SAME(toned(Decoding::png(), lump(dot)), std::string{"unsupported: No decoder of GIF."});
     SAME(toned(nullptr, lump(dot)), std::string{"unsupported: No decoder of GIF."});

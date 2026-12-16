@@ -138,7 +138,7 @@ void put(std::string& into, char32_t one) {
 
     if ((one < 0x20 && one != '\t') || (one >= 0x7F && one <= 0x9F)) one = 0xFFFD;
 
-    text::encoded(into, one);
+    text::append_utf8(into, one);
 }
 
 // The characters a glyph's name stands for (ISO 32000-2, 9.10.2, and the Adobe Glyph List rules):
@@ -514,13 +514,13 @@ public:
             if (single && over(placed, one)) {
                 if (const std::optional<char32_t> letter = composed_of(*first, mark)) {
                     one.text.clear();
-                    text::encoded(one.text, *letter);
+                    text::append_utf8(one.text, *letter);
                 }
             } else {
                 Placed alone = placed;
 
                 alone.text.clear();
-                text::encoded(alone.text, accent_spacing(mark));
+                text::append_utf8(alone.text, accent_spacing(mark));
                 placed_(std::move(alone));
             }
         }
@@ -569,7 +569,7 @@ public:
             Placed alone = accent_->second;
 
             alone.text.clear();
-            text::encoded(alone.text, accent_spacing(accent_->first));
+            text::append_utf8(alone.text, accent_spacing(accent_->first));
             accent_.reset();
             placed_(std::move(alone));
         }
@@ -639,7 +639,7 @@ private:
         const std::size_t was = line_->text.size();
 
         line_->text.resize(at);
-        text::encoded(line_->text, *made);
+        text::append_utf8(line_->text, *made);
 
         if (!line_->spans.empty() && line_->spans.back().upto == was) line_->spans.back().upto = line_->text.size();
 

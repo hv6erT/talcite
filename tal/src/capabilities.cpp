@@ -41,10 +41,10 @@ bool holds(std::string_view where, std::string_view what) {
 class Rawly {
 public:
     // Puts the console into raw mode for as long as this object lives.
-    explicit Rawly(Console& given) : console_(given) { console_.raw(true); }
+    explicit Rawly(Console& given) : console_(given) { console_.set_raw(true); }
 
     // Takes back this object's request for raw mode.
-    ~Rawly() { console_.raw(false); }
+    ~Rawly() { console_.set_raw(false); }
 
     Rawly(const Rawly&) = delete;
     Rawly& operator=(const Rawly&) = delete;
@@ -143,7 +143,7 @@ struct Capabilities::Held {
 
     Graphics graphics = Graphics::none;
 
-    // Inside tmux or screen; see `ground`.
+    // Inside tmux or screen; see `set_floor`.
     bool muxed = false;
 
     // Zero means "unknown", not "zero pixels". Terminals are allowed not to answer.
@@ -179,7 +179,7 @@ Capabilities::~Capabilities() = default;
 
 // The floor from the environment. This is the state we stay in when the terminal answers nothing,
 // and that is why it is conservative. The answers that arrive only raise it.
-void Capabilities::ground() const {
+void Capabilities::set_floor() const {
     Held& held = *held_;
 
     const Console& from = *held.console;
@@ -255,12 +255,12 @@ void Capabilities::ground() const {
 
 // Sets the floor and runs the probe once, before the first answer is read. A console that is not
 // live gets only the floor.
-void Capabilities::ready() const {
+void Capabilities::start_probe() const {
     if (held_->asked) return;
 
     held_->asked = true;
 
-    ground();
+    set_floor();
 
     if (!held_->console->lively()) return;
 
@@ -292,7 +292,7 @@ void Capabilities::probe() const {
         // Empty means the time ran out; going around again would be an idle loop.
         if (given.empty()) break;
 
-        fed(given);
+        parse_answers(given);
     }
 
     // Bytes we did not recognize are most likely keys pressed during startup. They have to be
@@ -392,7 +392,7 @@ std::string calling(int family) {
 // Parsing the answers. What is recognized is taken, what is unfinished waits in the reader, and
 // what is foreign is set aside as someone else's bytes: a key pressed during startup looks like
 // any other sequence and goes back whole.
-void Capabilities::fed(std::string_view bytes) const {
+void Capabilities::parse_answers(std::string_view bytes) const {
     Held& held = *held_;
 
     std::vector<vt::Token> tokens;
@@ -515,7 +515,7 @@ bool Capabilities::Held::answered(const vt::Told& one) {
 
 // How many colors the terminal shows; `NO_COLOR` makes it monochrome.
 Colors Capabilities::colors() const {
-    ready();
+    start_probe();
 
     return held_->colorless ? Colors::mono : held_->colors;
 }
@@ -523,7 +523,7 @@ Colors Capabilities::colors() const {
 // Which mouse reporting the terminal supports: in pixels (SGR-Pixels, 1016) where it knows SGR and
 // that mode and says the size of its cell, without which pixels could not be turned into cells.
 Mouse Capabilities::mouse() const {
-    ready();
+    start_probe();
 
     if (held_->mouse == Mouse::sgr && held_->pixel_mouse && held_->cell.wide > 0 && held_->cell.high > 0) return Mouse::pixels;
 
@@ -532,14 +532,14 @@ Mouse Capabilities::mouse() const {
 
 // Which alternate screen the terminal has.
 Screen Capabilities::screen() const {
-    ready();
+    start_probe();
 
     return held_->screen;
 }
 
 // Which pixel graphics protocol the terminal speaks, if any.
 Graphics Capabilities::graphics() const {
-    ready();
+    start_probe();
 
     return held_->graphics;
 }
@@ -557,7 +557,7 @@ Graphics Capabilities::graphics() const {
 // A missing measurement (zero) does not lower it. A silent terminal has disproved nothing, and that
 // is different from a terminal saying "this character takes two cells".
 Blocks Capabilities::blocks() const {
-    ready();
+    start_probe();
 
     if (held_->sextant != 0 && held_->sextant != 1) return Blocks::basic;
 
@@ -568,56 +568,56 @@ Blocks Capabilities::blocks() const {
 
 // The size of a cell in pixels; zero in either dimension means the terminal did not say.
 Size Capabilities::cell() const {
-    ready();
+    start_probe();
 
     return held_->cell;
 }
 
 // Whether the terminal's background is light or dark, or neutral when it did not say.
 Shade Capabilities::shade() const {
-    ready();
+    start_probe();
 
     return held_->shade;
 }
 
 // Whether the terminal knows bracketed paste (mode 2004).
 bool Capabilities::bracketed_paste() const {
-    ready();
+    start_probe();
 
     return held_->bracketed_paste;
 }
 
 // Whether the terminal reports focus changes (mode 1004).
 bool Capabilities::focus_events() const {
-    ready();
+    start_probe();
 
     return held_->focus_events;
 }
 
 // Whether the terminal knows synchronized output (mode 2026).
 bool Capabilities::synchronized() const {
-    ready();
+    start_probe();
 
     return held_->synchronized;
 }
 
 // Whether the terminal takes UTF-8: always on Windows, from the locale variables elsewhere.
 bool Capabilities::unicode() const {
-    ready();
+    start_probe();
 
     return held_->unicode;
 }
 
 // Whether the terminal takes a window title.
 bool Capabilities::titles() const {
-    ready();
+    start_probe();
 
     return held_->titles;
 }
 
-// Whether the terminal takes hyperlinks (OSC 8); see `ground`.
+// Whether the terminal takes hyperlinks (OSC 8); see `set_floor`.
 bool Capabilities::links() const {
-    ready();
+    start_probe();
 
     return held_->links;
 }
@@ -625,7 +625,7 @@ bool Capabilities::links() const {
 // The measured width, in columns, of a Chinese character, the first of three test characters;
 // zero when the terminal did not answer.
 int Capabilities::wide() const {
-    ready();
+    start_probe();
 
     return held_->wide;
 }
@@ -633,7 +633,7 @@ int Capabilities::wide() const {
 // The measured width, in columns, of an emoji with a variation selector; zero when the terminal
 // did not answer.
 int Capabilities::varied() const {
-    ready();
+    start_probe();
 
     return held_->varied;
 }
@@ -641,7 +641,7 @@ int Capabilities::varied() const {
 // The measured width, in columns, of an emoji joined with a zero-width joiner; zero when the
 // terminal did not answer.
 int Capabilities::joined() const {
-    ready();
+    start_probe();
 
     return held_->joined;
 }
@@ -649,28 +649,28 @@ int Capabilities::joined() const {
 // The measured width, in columns, of a Thai letter with its spacing vowel; zero when the terminal
 // did not answer.
 int Capabilities::spaced() const {
-    ready();
+    start_probe();
 
     return held_->spaced;
 }
 
 // The terminal's name: from Secondary DA when the family is known, else from the environment.
 const std::string& Capabilities::named() const {
-    ready();
+    start_probe();
 
     return held_->named;
 }
 
 // The terminal's version from Secondary DA, or zero.
 int Capabilities::version() const {
-    ready();
+    start_probe();
 
     return held_->version;
 }
 
 // Bytes that arrived during startup and were not an answer: leftovers, not a buffer.
 const std::string& Capabilities::rest() const {
-    ready();
+    start_probe();
 
     return held_->rest;
 }

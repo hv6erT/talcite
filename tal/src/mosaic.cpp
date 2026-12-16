@@ -182,7 +182,7 @@ struct Heap {
 [[nodiscard]] std::string lettered(char32_t one) {
     std::string made;
 
-    text::encoded(made, one);
+    text::append_utf8(made, one);
 
     return made;
 }

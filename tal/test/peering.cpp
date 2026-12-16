@@ -442,7 +442,7 @@ TRIAL("STUN: alike when two servers see one socket at one place, symmetric when 
     Fake moved{loop, [](const Bytes& heard, const Address& from) {
                    Address shifted = from;
 
-                   shifted.port(static_cast<std::uint16_t>(from.port() + 1));
+                   shifted.set_port(static_cast<std::uint16_t>(from.port() + 1));
 
                    return std::vector<Bytes>{tal::net::stunning::told(number_of(heard), shifted)};
                }};

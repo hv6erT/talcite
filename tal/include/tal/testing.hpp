@@ -74,7 +74,7 @@ template <typename Held>
 }
 
 template <typename Left, typename Right>
-void matched(std::string_view file, int line, std::string_view shown, const Left& left, const Right& right) {
+void check_match(std::string_view file, int line, std::string_view shown, const Left& left, const Right& right) {
     if (left == right) return;
 
     throw Failed{file, line, std::string{shown} + "\n        left:  " + spelled(left) + "\n        right: " + spelled(right)};
@@ -136,7 +136,7 @@ void waited(std::string_view file, int line, std::string_view shown, Condition d
     } while (false)
 
 #define SAME(given, wanted)                                                                                            \
-    ::tal::testing::matched(__FILE__, __LINE__, "differ: " #given " vs " #wanted, (given), (wanted))
+    ::tal::testing::check_match(__FILE__, __LINE__, "differ: " #given " vs " #wanted, (given), (wanted))
 
 #define THREW(...)                                                                                                     \
     do {                                                                                                               \

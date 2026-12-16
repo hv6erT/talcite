@@ -50,7 +50,7 @@ void Doing::waited(const std::shared_ptr<detail::Chain>& chain, std::coroutine_h
 
     chain_ = chain;
     handle_ = handle;
-    chain->suspended();
+    chain->note_suspended();
     armed_ = true;
 }
 

@@ -989,7 +989,7 @@ void KeyBar::Item::paint(Canvas& onto) const {
     if (const std::optional<Key> key = action_->key(); key && key->code() >= Code::f1 && key->code() <= Code::f15)
         tag = std::to_string(static_cast<int>(key->code()) - static_cast<int>(Code::f1) + 1);
     else if (mark)
-        text::encoded(tag, *mark);
+        text::append_utf8(tag, *mark);
 
     const std::string whole = cut(action_->text(), wide, dots, how);
     const bool marked = mark && holding(whole, mark, how);

@@ -114,7 +114,7 @@ std::optional<char32_t> decoded(std::string_view utf8, std::size_t& at) {
 }
 
 // Appends the UTF-8 form of the character.
-void encoded(std::string& into, char32_t point) {
+void append_utf8(std::string& into, char32_t point) {
     if (point < 0x80) {
         into += static_cast<char>(point);
     } else if (point < 0x800) {
@@ -158,7 +158,7 @@ std::string repaired(std::string_view bytes) {
         if (decoded(bytes, at)) {
             made.append(bytes.substr(from, at - from));
         } else {
-            encoded(made, 0xFFFD);
+            append_utf8(made, 0xFFFD);
         }
     }
 
@@ -211,7 +211,7 @@ std::string narrow(std::wstring_view from) {
             }
         }
 
-        encoded(made, one);
+        append_utf8(made, one);
     }
 
     return made;
@@ -633,7 +633,7 @@ std::string folded(std::string_view utf8) {
         const std::size_t from = at;
 
         if (const auto one = decoded(utf8, at)) {
-            encoded(made, folded(*one));
+            append_utf8(made, folded(*one));
         } else {
             made.append(utf8.substr(from, at - from));
         }
@@ -656,7 +656,7 @@ std::string lowered(std::string_view utf8) {
         const std::size_t from = at;
 
         if (const auto one = decoded(utf8, at)) {
-            encoded(made, lowered(*one));
+            append_utf8(made, lowered(*one));
         } else {
             made.append(utf8.substr(from, at - from));
         }

@@ -154,7 +154,7 @@ public:
             Task<int> run(Running& with) override { return script(with); }
         };
 
-        added(std::move(program), std::make_shared<Held>(std::move(script)));
+        add_script(std::move(program), std::make_shared<Held>(std::move(script)));
     }
 
     [[nodiscard]] std::vector<Command> started() const;
@@ -174,7 +174,7 @@ private:
 
     struct State;
 
-    void added(std::string program, std::shared_ptr<Script> script);
+    void add_script(std::string program, std::shared_ptr<Script> script);
 
     std::shared_ptr<State> state_;
 };

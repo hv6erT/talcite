@@ -252,7 +252,7 @@ private:
 
             if (!character(point)) throw Trouble{::tal::Kind::malformed, located("a reference to a character XML does not allow")};
 
-            text::encoded(into, point);
+            text::append_utf8(into, point);
             at = end + 1;
 
             return;
@@ -732,7 +732,7 @@ std::string text(const Node& one) {
 
 // Sets the text of `one` to `given`: text and CDATA children go, child elements stay, and the new
 // text goes first, as in <actor>Name<role>...</role></actor>; an empty text adds nothing.
-void text(Node& one, std::string given) {
+void set_text(Node& one, std::string given) {
     std::erase_if(one.children, [](const Node& node) { return node.kind == Kind::text || node.kind == Kind::cdata; });
 
     if (given.empty()) return;
@@ -753,7 +753,7 @@ const std::string* attribute(const Node& one, std::string_view name) {
 }
 
 // Sets the attribute `name`, replacing its value or adding it at the end.
-void attribute(Node& one, std::string_view name, std::string value) {
+void set_attribute(Node& one, std::string_view name, std::string value) {
     for (Attribute& each : one.attributes)
         if (each.name == name) {
             each.value = std::move(value);

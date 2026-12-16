@@ -35,7 +35,7 @@ char32_t point(std::string_view given, std::size_t& at) { return text::decoded(g
 std::string spelt(char32_t one) {
     std::string made;
 
-    text::encoded(made, one);
+    text::append_utf8(made, one);
 
     return made;
 }
@@ -241,7 +241,7 @@ TRIAL("Text: encoding and decoding round-trips") {
 TRIAL("Text: encoding appends rather than replaces") {
     std::string said = "a";
 
-    text::encoded(said, U'ż');
+    text::append_utf8(said, U'ż');
 
     SAME(said, std::string{"aż"});
 }
@@ -573,7 +573,7 @@ TRIAL("Text: composed() gives the normal form NFC") {
             for (std::size_t at = 0; at < hex.size();) {
                 const std::size_t end = std::min(hex.find(' ', at), hex.size());
 
-                text::encoded(made, static_cast<char32_t>(std::stoul(std::string{hex.substr(at, end - at)}, nullptr, 16)));
+                text::append_utf8(made, static_cast<char32_t>(std::stoul(std::string{hex.substr(at, end - at)}, nullptr, 16)));
                 at = end + 1;
             }
 

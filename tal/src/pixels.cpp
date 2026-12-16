@@ -154,7 +154,7 @@ std::string refusal_said(std::span<const std::byte> head) {
     return format == Format::none ? std::string{"Not an image tal knows."} : "No decoder of " + named(format) + ".";
 }
 
-// A GIF decoded whole, whatever is wanted: its frames are shrunk as they come (`decoded`).
+// A GIF decoded whole, whatever is wanted: its frames are shrunk as they come (`decode`).
 void whole_gif(std::span<const std::byte> given, const Taking& each, Size) { gifting::gifted(given, each); }
 
 // One of our own decoders as an adapter of the port: the one format it takes, by its header.
@@ -172,12 +172,12 @@ public:
     [[nodiscard]] bool takes(std::span<const std::byte> head) const override { return format_of(head) == format_; }
 
     // Hands the frames of `given`, whole, to `each`.
-    void decoded(std::span<const std::byte> given, const Taking& each) override { decoded(given, each, Size{}); }
+    void decode(std::span<const std::byte> given, const Taking& each) override { decode(given, each, Size{}); }
 
     // Hands the frames of `given` to `each`, reduced as far as they still cover `most` where the
     // format allows it (`reduction`); throws `Trouble` unsupported for an image of another format,
     // and the decoder's own.
-    void decoded(std::span<const std::byte> given, const Taking& each, Size most) override {
+    void decode(std::span<const std::byte> given, const Taking& each, Size most) override {
         if (!takes(given)) throw Trouble{Kind::unsupported, refusal_said(given)};
 
         decoder_(given, each, most);
@@ -375,7 +375,7 @@ void decoded(std::span<const std::byte> given, const Taking& each, Optional<Deco
         return each(rgba, size, after);
     };
 
-    decoding->decoded(given, guarded, most);
+    decoding->decode(given, guarded, most);
 }
 
 // The image `given` decoded on the pool, each frame shrunk (or grown) to `want` at once (the
@@ -383,7 +383,7 @@ void decoded(std::span<const std::byte> given, const Taking& each, Optional<Deco
 // when `want` is empty, when a later frame of another size takes the first's; at most `most`
 // frames, all of them when zero. The frames kept share one budget of `ceiling` pixels, spent on
 // size or on time: the first always fits, and the stream stops before one that would not. Throws
-// `Trouble` (other) for `want` over the ceiling, and what the streaming `decoded` throws.
+// `Trouble` (other) for `want` over the ceiling, and what the streaming `decode` throws.
 Task<Pixels> decoded(Bytes given, Size want, Optional<Decoding> decoding, std::size_t most) {
     if (std::uint64_t{want.width} * want.height > ceiling) throw Trouble{Kind::other, "A size over the ceiling."};
 
@@ -488,16 +488,16 @@ std::optional<Size> Chain::sized(std::span<const std::byte> head) const {
 }
 
 // The frames of `given`, whole, from the first link that takes it.
-void Chain::decoded(std::span<const std::byte> given, const Taking& each) { decoded(given, each, Size{}); }
+void Chain::decode(std::span<const std::byte> given, const Taking& each) { decode(given, each, Size{}); }
 
 // The frames of `given`, reduced toward `most`, from the first link that takes it; throws
 // `Trouble` unsupported when none does, and the link's own.
-void Chain::decoded(std::span<const std::byte> given, const Taking& each, Size most) {
+void Chain::decode(std::span<const std::byte> given, const Taking& each, Size most) {
     Decoding* one = taking(given);
 
     if (one == nullptr) throw Trouble{Kind::unsupported, refusal_said(given)};
 
-    one->decoded(given, each, most);
+    one->decode(given, each, most);
 }
 
 // The dHash of an image's first frame, by which near copies are found: the frame brought down to

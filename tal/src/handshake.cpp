@@ -62,7 +62,7 @@ public:
     // key pair from `cipher`.
     Keyed(Side side, Bytes key, std::string context, Port<crypto::Cipher> cipher) : side_(side), key_(std::move(key)), context_(std::move(context)) {
         if (key_.size() < wide) {
-            crypto::wiped(key_);
+            crypto::wipe(key_);
 
             throw Trouble{Kind::other, "A long key has 32 bytes at least."};
         }
@@ -72,9 +72,9 @@ public:
 
     // Wipes the long key and the confirmations.
     ~Keyed() override {
-        crypto::wiped(key_);
-        crypto::wiped(confirm_calling_);
-        crypto::wiped(confirm_answering_);
+        crypto::wipe(key_);
+        crypto::wipe(confirm_calling_);
+        crypto::wipe(confirm_answering_);
     }
 
     Keyed(const Keyed&) = delete;
@@ -112,7 +112,7 @@ public:
 
     // The other side's message `one`: the keys from both ephemeral halves, and the confirmation
     // checked. Anything out of turn, malformed or unconfirmed is the refusal.
-    void heard(const Bytes& one) override {
+    void hear(const Bytes& one) override {
         if (side_ == Side::answering && step_ == 0) {
             if (one.size() != wide) throw Trouble{Kind::denied, std::string{refusal}};
 
@@ -182,10 +182,10 @@ private:
         confirm_answering_ = crypto::stamped(crypto::Sum::sha256, confirming_answering, bytes("answering"));
         confirm_calling_ = crypto::stamped(crypto::Sum::sha256, confirming_calling, bytes("calling"));
 
-        crypto::wiped(*shared);
-        crypto::wiped(made);
-        crypto::wiped(confirming_answering);
-        crypto::wiped(confirming_calling);
+        crypto::wipe(*shared);
+        crypto::wipe(made);
+        crypto::wipe(confirming_answering);
+        crypto::wipe(confirming_calling);
     }
 
     Side side_;

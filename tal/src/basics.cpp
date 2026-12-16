@@ -145,7 +145,7 @@ namespace detail {
 
 // A failure nobody handled: it goes to the log, and a debug build stops the program there, unless
 // a trial said it expects one (`tolerate`).
-void unhandled(std::string_view said) {
+void report_unhandled(std::string_view said) {
     log(Level::error, said);
     unhandled_seen.fetch_add(1);
 

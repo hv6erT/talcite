@@ -436,7 +436,7 @@ Path connected_at(const Share& one, std::string& user, std::string& password, bo
     std::wstring who = text::wide(user);
     std::wstring secret = text::wide(password);
 
-    crypto::wiped(password);
+    crypto::wipe(password);
     password.clear();
 
     const DWORD code = joined(one, who.c_str(), secret.c_str());
@@ -611,7 +611,7 @@ Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
     Bytes given = bytes(input);
     Said made;
 
-    crypto::wiped(input);
+    crypto::wipe(input);
 
     what.program = sharing::gio();
     what.arguments = std::move(arguments);
@@ -709,14 +709,14 @@ Task<Path> reached_at(Share one) {
 // `one` mounted as `user` with `password`, given to gio on its input; the password is wiped.
 Task<Path> connected_at(Share one, std::string user, std::string password) {
     if (!gvfs()) {
-        crypto::wiped(password);
+        crypto::wipe(password);
 
         throw Trouble{Kind::unsupported, "GVfs has no folder (XDG_RUNTIME_DIR).", written(one)};
     }
 
     std::string input = sharing::answers(user, password);
 
-    crypto::wiped(password);
+    crypto::wipe(password);
 
     Said said = co_await told(asked("mount", one), std::move(input));
 
@@ -833,13 +833,13 @@ Task<Path> reach(Share one) {
 // wiped.
 Task<Path> connect(Share one, std::string user, std::string password, bool remember) {
     if (one.server.empty()) {
-        crypto::wiped(password);
+        crypto::wipe(password);
 
         throw Trouble{Kind::other, "A share needs a server."};
     }
 
     if (remember && !keeps_logins()) {
-        crypto::wiped(password);
+        crypto::wipe(password);
 
         throw Trouble{Kind::other, "This build does not remember logins (TAL_REMEMBER_LOGINS).", written(one)};
     }
@@ -851,12 +851,12 @@ Task<Path> connect(Share one, std::string user, std::string password, bool remem
         try {
             made = connected_at(one, user, password, remember);
         } catch (...) {
-            crypto::wiped(password);
+            crypto::wipe(password);
 
             throw;
         }
 
-        crypto::wiped(password);
+        crypto::wipe(password);
 
         return made;
     });

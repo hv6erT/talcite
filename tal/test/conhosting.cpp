@@ -69,7 +69,7 @@ public:
     // The double-click time of the console.
     [[nodiscard]] std::chrono::milliseconds double_click() const override { return std::chrono::milliseconds{500}; }
 
-    void raw(bool) override {}
+    void set_raw(bool) override {}
 
     // The program was never suspended.
     [[nodiscard]] bool resumed() override { return false; }

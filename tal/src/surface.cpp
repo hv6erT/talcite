@@ -36,7 +36,7 @@ std::string shown(std::string_view cluster) {
     std::string made;
 
     if (one && text::width(*one) == 0 && text::unicode::mark(*one)) {
-        text::encoded(made, U'\u25CC');
+        text::append_utf8(made, U'\u25CC');
         made += cluster;
 
         return made;
@@ -44,7 +44,7 @@ std::string shown(std::string_view cluster) {
 
     if (!one || at != cluster.size() || text::shown(*one) == *one) return std::string{cluster};
 
-    text::encoded(made, text::shown(*one));
+    text::append_utf8(made, text::shown(*one));
 
     return made;
 }
@@ -107,7 +107,7 @@ bool Surface::inside(Spot one) const { return Area{{0, 0}, size_}.contains(one);
 // there, mending any wide character it cuts in half; its picture and link go. A wide cluster with
 // only one column of `clip` left becomes a space. `from` and `to` widen to the columns that
 // changed.
-void Surface::placed(Spot here, std::string_view cluster, int wide, const Look& look, Area clip, int& from, int& to) {
+void Surface::place_cluster(Spot here, std::string_view cluster, int wide, const Look& look, Area clip, int& from, int& to) {
     if (wide == 2 && !clip.contains({here.x + 1, here.y})) {
         cluster = " ";
         wide = 1;
@@ -116,10 +116,10 @@ void Surface::placed(Spot here, std::string_view cluster, int wide, const Look& 
     for (int column = here.x; column < here.x + wide; ++column) {
         const Cell& one = cell({column, here.y});
 
-        if (one.cluster.empty() && column > 0 && column == here.x) blanked({column - 1, here.y}, from, to);
+        if (one.cluster.empty() && column > 0 && column == here.x) blank_half({column - 1, here.y}, from, to);
 
         if (column + 1 < size_.wide && column + 1 >= here.x + wide && cell({column + 1, here.y}).cluster.empty())
-            blanked({column + 1, here.y}, from, to);
+            blank_half({column + 1, here.y}, from, to);
     }
 
     const Look made = laid(cell(here).look, look);
@@ -130,8 +130,8 @@ void Surface::placed(Spot here, std::string_view cluster, int wide, const Look& 
 
         if (one.cluster == letters && one.look == made && one.picture == 0 && one.link == 0) continue;
 
-        relinked(one, 0);
-        repictured(one, 0);
+        relink(one, 0);
+        repicture(one, 0);
         one.cluster = std::string{letters};
         one.look = made;
 
@@ -142,7 +142,7 @@ void Surface::placed(Spot here, std::string_view cluster, int wide, const Look& 
 
 // Turns the half of a wide character at `one` into a space with its look, so that no cell is left
 // holding half a character.
-void Surface::blanked(Spot one, int& from, int& to) {
+void Surface::blank_half(Spot one, int& from, int& to) {
     Cell& held = cell(one);
 
     held.cluster = " ";
@@ -153,7 +153,7 @@ void Surface::blanked(Spot one, int& from, int& to) {
 
 // Gives the cell `one` the picture `mark`, holding the new one and letting go of the old, which
 // the surface forgets once no cell shows it.
-void Surface::repictured(Cell& one, std::uint32_t mark) {
+void Surface::repicture(Cell& one, std::uint32_t mark) {
     if (one.picture == mark) return;
 
     if (mark != 0) ++pictures_.at(mark).second;
@@ -168,7 +168,7 @@ void Surface::repictured(Cell& one, std::uint32_t mark) {
 }
 
 // Gives the cell `one` the link `link`, holding the new one and letting go of the old.
-void Surface::relinked(Cell& one, std::uint32_t link) {
+void Surface::relink(Cell& one, std::uint32_t link) {
     if (one.link == link) return;
 
     if (link != 0) ++holders_[link - 1];
@@ -180,7 +180,7 @@ void Surface::relinked(Cell& one, std::uint32_t link) {
     if (old != 0) {
         --holders_[old - 1];
 
-        released(old);
+        release_link(old);
     }
 }
 
@@ -206,7 +206,7 @@ std::uint32_t Surface::interned(std::string_view address) {
 }
 
 // Frees the number `link` when no cell holds it any longer.
-void Surface::released(std::uint32_t link) {
+void Surface::release_link(std::uint32_t link) {
     if (holders_[link - 1] != 0) return;
 
     known_.erase(addresses_[link - 1]);
@@ -215,7 +215,7 @@ void Surface::released(std::uint32_t link) {
 }
 
 // Notes that the cells of `part` changed (`damage::added`).
-void Surface::spoiled(Area part) { damage::added(damaged_, part, most_damaged); }
+void Surface::spoil(Area part) { damage::added(damaged_, part, most_damaged); }
 
 // A canvas onto `onto` whose own (0, 0) lies at `origin` of the surface, `size` large, drawing only
 // inside `clip` (in the surface's coordinates).
@@ -273,16 +273,16 @@ int Canvas::put(Spot at, std::string_view text, const Look& look) {
         }
 
         if (x >= clip_.at.x) {
-            onto_->placed({x, row}, shown(one), std::min(wide, 2), look, clip_, from, to);
+            onto_->place_cluster({x, row}, shown(one), std::min(wide, 2), look, clip_, from, to);
         } else if (x + wide > clip_.at.x) {
-            onto_->placed({clip_.at.x, row}, " ", 1, look, clip_, from, to);
+            onto_->place_cluster({clip_.at.x, row}, " ", 1, look, clip_, from, to);
         }
 
         x += wide;
         taken += wide;
     }
 
-    if (to >= from) onto_->spoiled(Area{{from, row}, {to - from + 1, 1}});
+    if (to >= from) onto_->spoil(Area{{from, row}, {to - from + 1, 1}});
 
     return taken;
 }
@@ -303,12 +303,12 @@ void Canvas::shade(Area part, const Look& look) {
             if (one.look == look && one.picture == 0) continue;
 
             one.look = look;
-            onto_->repictured(one, 0);
+            onto_->repicture(one, 0);
             from = std::min(from, x);
             to = std::max(to, x);
         }
 
-        if (to >= from) onto_->spoiled(Area{{from, y}, {to - from + 1, 1}});
+        if (to >= from) onto_->spoil(Area{{from, y}, {to - from + 1, 1}});
     }
 }
 
@@ -320,9 +320,9 @@ void Canvas::fill(Area part, const Look& look) {
         int from = onto_->size_.wide;
         int to = -1;
 
-        for (int x = cut_part.at.x; x < cut_part.at.x + cut_part.size.wide; ++x) onto_->placed({x, y}, " ", 1, look, clip_, from, to);
+        for (int x = cut_part.at.x; x < cut_part.at.x + cut_part.size.wide; ++x) onto_->place_cluster({x, y}, " ", 1, look, clip_, from, to);
 
-        if (to >= from) onto_->spoiled(Area{{from, y}, {to - from + 1, 1}});
+        if (to >= from) onto_->spoil(Area{{from, y}, {to - from + 1, 1}});
     }
 }
 
@@ -366,7 +366,7 @@ void Canvas::frame(Area part, const Lines& lines, const Look& look) {
 // Marks the cells of `part` as showing the picture `one` (none for a mark of 0); their letters
 // stay for a terminal that shows no pictures, and for the picture while it is not seen whole. A
 // picture of a mark already shown takes its place in every cell showing it.
-void Canvas::picture(Area part, Picture one) {
+void Canvas::mark_picture(Area part, Picture one) {
     const Area cut_part = cut(part);
     const std::uint32_t mark = one.mark;
 
@@ -385,12 +385,12 @@ void Canvas::picture(Area part, Picture one) {
 
             if (held.picture == mark) continue;
 
-            onto_->repictured(held, mark);
+            onto_->repicture(held, mark);
             from = std::min(from, x);
             to = std::max(to, x);
         }
 
-        if (to >= from) onto_->spoiled(Area{{from, y}, {to - from + 1, 1}});
+        if (to >= from) onto_->spoil(Area{{from, y}, {to - from + 1, 1}});
     }
 
     if (const auto found = onto_->pictures_.find(mark); found != onto_->pictures_.end() && found->second.second == 0) onto_->pictures_.erase(found);
@@ -412,17 +412,17 @@ void Canvas::link(Area part, std::string_view address) {
 
             if (one.link == id) continue;
 
-            onto_->relinked(one, id);
+            onto_->relink(one, id);
             from = std::min(from, x);
             to = std::max(to, x);
         }
 
-        if (to >= from) onto_->spoiled(Area{{from, y}, {to - from + 1, 1}});
+        if (to >= from) onto_->spoil(Area{{from, y}, {to - from + 1, 1}});
     }
 
     if (id != 0) {
         --onto_->holders_[id - 1];
-        onto_->released(id);
+        onto_->release_link(id);
     }
 }
 

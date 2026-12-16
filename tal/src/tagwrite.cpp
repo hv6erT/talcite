@@ -464,7 +464,7 @@ std::pair<std::string, std::size_t> id3_string(std::span<const std::byte> text, 
             point = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
         }
 
-        text::encoded(made, point);
+        text::append_utf8(made, point);
     }
 
     return {made, text.size()};

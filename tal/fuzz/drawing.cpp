@@ -196,8 +196,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             case 11: pen.save(); break;
             case 12: pen.restore(); break;
             case 13: pen.transform(Matrix{reading.number(), reading.number(), reading.number(), reading.number(), reading.number(), reading.number()}); break;
-            case 14: pen.opacity(static_cast<float>(reading.number())); break;
-            case 15: pen.smoothing(reading.byte() % 2 == 0); break;
+            case 14: pen.set_opacity(static_cast<float>(reading.number())); break;
+            case 15: pen.set_smoothing(reading.byte() % 2 == 0); break;
             case 16: {
                 const tal::media::Pixels picture = image(reading);
                 const std::array<Rect, 2> boxes{Rect{reading.point(), reading.number(), reading.number()}, Rect{reading.point(), reading.number(), reading.number()}};
@@ -236,7 +236,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     if (recorded) {
         try {
-            recording.played(direct);
+            recording.play(direct);
         } catch (const tal::Trouble&) {
         }
 

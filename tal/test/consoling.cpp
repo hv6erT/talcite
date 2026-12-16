@@ -42,11 +42,11 @@ TRIAL("Scripted console: replies whole or in pieces, then nothing at once; every
 TRIAL("Scripted console: raw mode nests, a resume is told once, interruptions and writes are kept") {
     ScriptedConsole one;
 
-    one.raw(true);
-    one.raw(true);
-    one.raw(false);
-    one.raw(false);
-    one.raw(false);
+    one.set_raw(true);
+    one.set_raw(true);
+    one.set_raw(false);
+    one.set_raw(false);
+    one.set_raw(false);
 
     SAME(one.depth, 0);
     SAME(one.entered, 2);

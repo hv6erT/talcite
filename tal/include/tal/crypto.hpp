@@ -51,9 +51,9 @@ private:
 
 [[nodiscard]] std::optional<Bytes> unbase64(std::string_view text);
 
-void wiped(std::string& secret);
+void wipe(std::string& secret);
 
-void wiped(Bytes& secret);
+void wipe(Bytes& secret);
 
 [[nodiscard]] bool same(std::span<const std::byte> one, std::span<const std::byte> other);
 

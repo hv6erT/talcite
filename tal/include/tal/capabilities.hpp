@@ -94,13 +94,13 @@ public:
 private:
     struct Held;
 
-    void ready() const;
+    void start_probe() const;
 
-    void ground() const;
+    void set_floor() const;
 
     void probe() const;
 
-    void fed(std::string_view bytes) const;
+    void parse_answers(std::string_view bytes) const;
 
     std::unique_ptr<Held> held_;
 };

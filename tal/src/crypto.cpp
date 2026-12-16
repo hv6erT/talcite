@@ -112,13 +112,13 @@ Bytes derived(Sum which, std::span<const std::byte> salt, std::span<const std::b
         one.feed(last);
         one.feed(info);
         one.feed(std::span<const std::byte>{&counter, 1});
-        wiped(last);
+        wipe(last);
         last = one.done();
         made.insert(made.end(), last.begin(), last.end());
     }
 
-    wiped(last);
-    wiped(key);
+    wipe(last);
+    wipe(key);
 
     std::fill(made.begin() + static_cast<std::ptrdiff_t>(much), made.end(), std::byte{0});
     made.resize(much);
@@ -224,10 +224,10 @@ void zeroed(Unit* at, std::size_t much) {
 }
 
 // Zeroes the secret `secret`; its length stays.
-void wiped(std::string& secret) { zeroed(secret.data(), secret.size()); }
+void wipe(std::string& secret) { zeroed(secret.data(), secret.size()); }
 
 // Zeroes the secret `secret`; its length stays.
-void wiped(Bytes& secret) { zeroed(secret.data(), secret.size()); }
+void wipe(Bytes& secret) { zeroed(secret.data(), secret.size()); }
 
 // Whether `one` and `other` are equal, in a time that depends on their length only, never on where
 // they differ; different lengths are unequal at once, since a length is no secret.
