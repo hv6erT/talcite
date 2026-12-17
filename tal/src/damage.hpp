@@ -8,7 +8,7 @@
 
 namespace tal::damage {
 
-void added(std::vector<Area>& into, Area part, std::size_t most);
+void add_area(std::vector<Area>& into, Area part, std::size_t most);
 
 [[nodiscard]] std::array<Area, 2> shadowed(Area box);
 

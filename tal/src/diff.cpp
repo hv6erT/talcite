@@ -82,7 +82,7 @@ std::vector<std::string_view> lined(std::string_view text) {
 // algorithm: a pass over the diagonals with a remembered trace, then the way back from the end,
 // marking the common pieces in `kept_*`. The cost grows with the length times the number of
 // differences. With more than `patience` differences nothing is marked.
-void matched(const std::vector<std::string_view>& left, std::size_t from_left, std::size_t upto_left, const std::vector<std::string_view>& right,
+void match_range(const std::vector<std::string_view>& left, std::size_t from_left, std::size_t upto_left, const std::vector<std::string_view>& right,
              std::size_t from_right, std::size_t upto_right, std::vector<bool>& kept_left, std::vector<bool>& kept_right, int patience) {
     const long long n = static_cast<long long>(upto_left - from_left);
     const long long m = static_cast<long long>(upto_right - from_right);
@@ -168,7 +168,7 @@ std::pair<std::vector<bool>, std::vector<bool>> kept(const std::vector<std::stri
     const std::size_t upto_one = left.size() - tail;
     const std::size_t upto_two = right.size() - tail;
 
-    if (upto_one - head + upto_two - head <= most) matched(left, head, upto_one, right, head, upto_two, ones, twos, patience);
+    if (upto_one - head + upto_two - head <= most) match_range(left, head, upto_one, right, head, upto_two, ones, twos, patience);
 
     return {std::move(ones), std::move(twos)};
 }

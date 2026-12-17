@@ -11,7 +11,7 @@ extern const std::string_view lower;
 
 [[nodiscard]] int digit(char one);
 
-void escaped(unsigned char one, std::string& into);
+void append_escaped(unsigned char one, std::string& into);
 
 [[nodiscard]] std::string unescaped(std::string_view said);
 

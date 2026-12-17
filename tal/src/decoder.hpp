@@ -77,9 +77,9 @@ public:
 
     [[nodiscard]] std::vector<Heard> lapsed(std::chrono::steady_clock::time_point now);
 
-    void pixels(std::optional<Size> cell);
+    void set_pixel_cell(std::optional<Size> cell);
 
-    void following(bool on);
+    void set_following(bool on);
 
 private:
     struct Held;
@@ -87,6 +87,6 @@ private:
     std::unique_ptr<Held> held_;
 };
 
-void dispatched(const Heard& one, Document& onto);
+void dispatch(const Heard& one, Document& onto);
 
 }

@@ -232,7 +232,7 @@ std::string default_of(const std::wstring& extension) {
 // The shell's handlers of the extension under the filter, each passed to `each` with its path;
 // `each` returns true to stop.
 template <typename Each>
-void handled(const std::wstring& extension, ASSOC_FILTER filter, Each each) {
+void each_handler(const std::wstring& extension, ASSOC_FILTER filter, Each each) {
     Held<IEnumAssocHandlers> listed;
 
     if (FAILED(SHAssocEnumHandlers(extension.c_str(), filter, listed.out())) || !listed.held()) return;
@@ -262,7 +262,7 @@ std::vector<Application> recommended(const std::wstring& extension) {
 
     std::vector<Application> made;
 
-    handled(extension, ASSOC_FILTER_RECOMMENDED, [&made, &usual](Held<IAssocHandler>& one, std::string path) {
+    each_handler(extension, ASSOC_FILTER_RECOMMENDED, [&made, &usual](Held<IAssocHandler>& one, std::string path) {
         LPWSTR shown = nullptr;
 
         Application found;
@@ -323,7 +323,7 @@ bool invoked(const Path& file, const std::string& id) {
     bool done = false;
     HRESULT told = S_OK;
 
-    handled(dotted(file), ASSOC_FILTER_NONE, [&](Held<IAssocHandler>& one, const std::string& path) {
+    each_handler(dotted(file), ASSOC_FILTER_NONE, [&](Held<IAssocHandler>& one, const std::string& path) {
         if (!alike(path, id)) return false;
 
         Held<IShellItem> item;
@@ -352,7 +352,7 @@ bool invoked(const Path& file, const std::string& id) {
 // The system's own window for choosing a program, which opens the file with the chosen one. It
 // does not offer to remember the choice: the caller keeps its own and changes nothing in the
 // system. Closing the window cancels.
-void picked(const Path& file) {
+void pick_program(const Path& file) {
     const Apartment apartment;
 
     const std::wstring path = text::wide(spelled(file));
@@ -508,7 +508,7 @@ public:
 
     // The defaults of the type from every mimeapps.list, most important first.
     Task<std::vector<std::string>> defaults_of(std::string type) {
-        co_await lists();
+        co_await load_lists();
 
         std::vector<std::string> made;
 
@@ -524,8 +524,8 @@ public:
     // order, then the caches of the applications folders, without what a list of higher or equal
     // importance removed. A removal reaches only the lists below its own and the caches.
     Task<std::vector<std::string>> associated(std::string type) {
-        co_await lists();
-        co_await caches();
+        co_await load_lists();
+        co_await load_caches();
 
         std::vector<std::string> made;
         std::set<std::string, std::less<>> removed;
@@ -635,7 +635,7 @@ public:
 
 private:
     // The mimeapps.list files, read once.
-    Task<void> lists() {
+    Task<void> load_lists() {
         if (lists_) co_return;
 
         lists_.emplace();
@@ -649,7 +649,7 @@ private:
 
     // The caches of the applications folders, read once. A folder without mimeinfo.cache (often the
     // user's own, where update-desktop-database is not run) gets one made from its desktop files.
-    Task<void> caches() {
+    Task<void> load_caches() {
         if (caches_) co_return;
 
         caches_.emplace();
@@ -964,7 +964,7 @@ public:
 #ifdef _WIN32
         if (!windowed(*console_)) co_return Opened{Started::sessionless, {}};
 
-        co_await platform::offloaded([file] { picked(file); });
+        co_await platform::offloaded([file] { pick_program(file); });
 
         co_return Opened{};
 #else

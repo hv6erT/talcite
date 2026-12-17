@@ -35,7 +35,7 @@ constexpr std::array<std::uint8_t, 32> inverting{0xeb, 0xff, 0xff, 0xff, 0xff, 0
 
 // Carrying: every limb down to 16 bits; the excess from the last limb comes back multiplied by
 // 38 (because 2²⁵⁶ ≡ 38).
-void carried(Limbs& one) {
+void carry(Limbs& one) {
     for (std::size_t at = 0; at < 16; ++at) {
         one[at] += std::int64_t{1} << 16;
 
@@ -80,8 +80,8 @@ Limbs product(const Limbs& one, const Limbs& two) {
 
     for (std::size_t at = 0; at < 16; ++at) made[at] = wide_product[at];
 
-    carried(made);
-    carried(made);
+    carry(made);
+    carry(made);
 
     return made;
 }
@@ -96,7 +96,7 @@ Limbs small(std::int64_t value) {
 }
 
 // Constant-time swap: with `swap` = 1 the values change places, with 0 nothing happens.
-void swapped(Limbs& one, Limbs& two, std::int64_t swap) {
+void swap_if(Limbs& one, Limbs& two, std::int64_t swap) {
     const std::int64_t mask = -swap;
 
     for (std::size_t at = 0; at < 16; ++at) {
@@ -131,9 +131,9 @@ Limbs inverse(const Limbs& one) { return powered(one, inverting); }
 Bytes packed(const Limbs& one) {
     Limbs value = one;
 
-    carried(value);
-    carried(value);
-    carried(value);
+    carry(value);
+    carry(value);
+    carry(value);
 
     for (int round = 0; round < 2; ++round) {
         Limbs less{};
@@ -151,7 +151,7 @@ Bytes packed(const Limbs& one) {
 
         less[14] &= 0xffff;
 
-        swapped(value, less, 1 - borrowed);
+        swap_if(value, less, 1 - borrowed);
     }
 
     Bytes made(wide);

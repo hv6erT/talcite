@@ -37,11 +37,11 @@ std::size_t stepped(std::size_t at, long long by) {
 // current (the press gave the list the focus), and a click on a mark with an address tells
 // `Followed` too, which the document opens when nobody takes it; a double click tells `Picked`, and
 // the wheel moves the view only. A list made `reorderable` lets a row be carried to another place:
-// pressed and moved with the left button, the rows show as they would stand (the row carried in
-// the state `drag`) and the release tells `Reordered` with where it was and where it goes, which
+// pressed and moved with the left button, the rows show as they would stand (the row carried in the
+// state `drag`) and the release tells `Reordered` with where it was and where it goes, which
 // becomes current; Alt+↑ and Alt+↓ tell it a row up or down. The list moves nothing itself: the
-// program changes the model. Something carried (`Node::start_carrying`) resting on the first row shown
-// or the last, with more rows beyond it, moves the view a row that way every 100 ms (`lean`).
+// program changes the model. Something carried (`Node::start_carrying`) resting on the first row
+// shown or the last, with more rows beyond it, moves the view a row that way every 100 ms (`lean`).
 // While a cell is edited (`edit`) the keys its field leaves stop at the list: Enter tells
 // `Entered`, Esc closes the field and tells `Abandoned`, and the others do nothing, so that neither
 // the list nor the program above acts on them.
@@ -229,7 +229,7 @@ void List::answer_mouse(MouseEvent& what) {
     Followed one{std::move(address)};
 
     notify(one);
-    controlling::unheeded(*this, one);
+    controlling::follow_unheeded(*this, one);
 }
 
 // Marks the row `row` (`on`) or takes its mark away; a row past the last throws std::out_of_range.
@@ -260,12 +260,11 @@ void List::unmark() {
 }
 
 // Edits the cell of the row `row` in the column `column`: a field (class "editor") over the cell's
-// text, holding `text` with the cursor at the byte `cursor` (at most its end) and `hint` shown while
-// it is empty, takes the focus (once the list is laid out, if it is not yet); the row becomes
-// current. Enter, or the focus leaving the field,
-// tells `Entered` with the text, the field staying until `unedit`; Esc closes it and tells
-// `Abandoned`. A cell edited before closes without a word. A row past the last throws
-// std::out_of_range.
+// text, holding `text` with the cursor at the byte `cursor` (at most its end) and `hint` shown
+// while it is empty, takes the focus (once the list is laid out, if it is not yet); the row becomes
+// current. Enter, or the focus leaving the field, tells `Entered` with the text, the field staying
+// until `unedit`; Esc closes it and tells `Abandoned`. A cell edited before closes without a word.
+// A row past the last throws std::out_of_range.
 void List::edit(std::size_t row, std::size_t column, std::string text, std::size_t cursor, std::string hint) {
     if (row >= extent()) throw std::out_of_range{"tal::List::edit: no such row"};
 
@@ -460,8 +459,8 @@ void List::lean(Spot screen) {
     crawl_ = in->after(std::chrono::milliseconds{100}, [this](Timer& self) { creep(self); });
 }
 
-// The time of a step came: the load is asked where it is now (`Document::follow_shift`), and when it
-// leans on an edge still, the view moves a row that way, the load is over the rows it shows now
+// The time of a step came: the load is asked where it is now (`Document::follow_shift`), and when
+// it leans on an edge still, the view moves a row that way, the load is over the rows it shows now
 // and the next step comes in 100 ms.
 void List::creep(Timer& self) {
     Document* in = document();
@@ -779,8 +778,8 @@ void Table::draw_row(Canvas& onto, std::size_t row, States states) const {
     }
 }
 
-// Where the cell of the column `column` stands in a row `wide` columns wide: where `draw_row` puts it
-// (the rest of the row for the last column, or one past the last).
+// Where the cell of the column `column` stands in a row `wide` columns wide: where `draw_row` puts
+// it (the rest of the row for the last column, or one past the last).
 Area Table::cell(std::size_t row, std::size_t column, int wide) const {
     (void)row;
 
@@ -880,8 +879,8 @@ void Tree::draw_row(Canvas& onto, std::size_t row, States states) const {
     draw_entry(rest, model().entry(row, 0), Edge::start, states);
 }
 
-// Where the text of the row `row` stands in a row `wide` columns wide: past its indent, its mark and
-// a space, whatever the column.
+// Where the text of the row `row` stands in a row `wide` columns wide: past its indent, its mark
+// and a space, whatever the column.
 Area Tree::cell(std::size_t row, std::size_t column, int wide) const {
     (void)column;
 

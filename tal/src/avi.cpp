@@ -48,14 +48,14 @@ struct Chunk {
 [[nodiscard]] Task<std::optional<Chunk>> next(Walk& parent, Gathered& out) {
     if (parent.left() < 8) co_return std::nullopt;
 
-    co_await parent.need(4 + 4 + 4);
+    co_await parent.load(4 + 4 + 4);
 
     std::string id = parent.chars(4);
     const std::uint32_t size = parent.le32();
 
-    if (size > parent.left()) out.damaged();
+    if (size > parent.left()) out.damage();
 
-    if (size <= windowed()) co_await parent.need(size);
+    if (size <= windowed()) co_await parent.load(size);
 
     Walk body = parent.part(size);
 
@@ -111,14 +111,14 @@ void stream_read(Walk& body, Heard& heard) {
         Walk& one = inner->body;
 
         if (inner->id == "strh") {
-            co_await one.need(4 + 16 + 4 + 4 + 4 + 4);
+            co_await one.load(4 + 16 + 4 + 4 + 4 + 4);
 
             Walk again = one;
 
             kind = again.chars(4);
             stream_read(one, heard);
         } else if (inner->id == "strf" && kind == "vids") {
-            co_await one.need(4 + 4 + 4 + 4 + 4);
+            co_await one.load(4 + 4 + 4 + 4 + 4);
             one.skip(4);
 
             const std::uint32_t wide = one.le32();
@@ -139,7 +139,7 @@ void stream_read(Walk& body, Heard& heard) {
 
             if (tall > 0 && tall < 0x10000) made.height = tall;
         } else if (inner->id == "strf" && kind == "auds") {
-            co_await one.need(2 + 2 + 4 + 4 + 2 + 2);
+            co_await one.load(2 + 2 + 4 + 4 + 2 + 2);
 
             const std::uint16_t tag = one.le16();
             const std::uint16_t channels = one.le16();
@@ -163,7 +163,7 @@ void stream_read(Walk& body, Heard& heard) {
             if (made.codec == "pcm" && bits > 0) made.depth = bits;
         } else if (inner->id == "strn") {
             // The name up to its zero; a broken sequence becomes the replacement character.
-            co_await one.need(256);
+            co_await one.load(256);
             made.name = utf8(one.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one.left(), 256))));
         }
     }
@@ -178,7 +178,7 @@ void stream_read(Walk& body, Heard& heard) {
 
 // The list INFO: a field for each of its chunks with text, at most `most_text` long, whose four
 // characters are printable ASCII, since they become the key.
-[[nodiscard]] Task<void> info_read(Walk& body, Gathered& out) {
+[[nodiscard]] Task<void> read_info(Walk& body, Gathered& out) {
     while (true) {
         std::optional<Chunk> one = co_await next(body, out);
 
@@ -195,19 +195,19 @@ void stream_read(Walk& body, Heard& heard) {
 
         while (!text.empty() && text.back() == ' ') text.pop_back();
 
-        if (!text.empty()) out.field(Scheme::riff, one->id, std::move(text));
+        if (!text.empty()) out.add_field(Scheme::riff, one->id, std::move(text));
     }
 }
 
 // The headers list: avih, the stream lists and the OpenDML list.
-[[nodiscard]] Task<void> headers_read(Walk& body, Heard& heard, Gathered& out) {
+[[nodiscard]] Task<void> read_headers(Walk& body, Heard& heard, Gathered& out) {
     while (true) {
         std::optional<Chunk> one = co_await next(body, out);
 
         if (!one) break;
 
         if (one->id == "avih") {
-            co_await one->body.need(4 + 12 + 4);
+            co_await one->body.load(4 + 12 + 4);
             heard.frame = one->body.le32();
             one->body.skip(12);
             heard.frames = one->body.le32();
@@ -222,7 +222,7 @@ void stream_read(Walk& body, Heard& heard) {
                 if (!inner) break;
 
                 if (inner->id == "dmlh") {
-                    co_await inner->body.need(4);
+                    co_await inner->body.load(4);
 
                     const std::uint32_t frames = inner->body.le32();
 
@@ -237,7 +237,7 @@ void stream_read(Walk& body, Heard& heard) {
 
 // Parses an AVI file of `size` bytes: the headers list and the list INFO of the first RIFF piece.
 // Sets the type, the duration and the fields; a file without the headers list is marked damaged.
-Task<void> avi(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_avi(Reader& from, std::uint64_t size, Gathered& out) {
     Walk file{from, size, 0, size};
 
     out.into.type = "video/x-msvideo";
@@ -245,7 +245,7 @@ Task<void> avi(Reader& from, std::uint64_t size, Gathered& out) {
     const std::optional<Chunk> riff = co_await next(file, out);
 
     if (!riff || riff->id != "RIFF" || riff->form != "AVI ") {
-        out.damaged();
+        out.damage();
 
         co_return;
     }
@@ -259,16 +259,16 @@ Task<void> avi(Reader& from, std::uint64_t size, Gathered& out) {
 
         if (!one) break;
 
-        if (one->id == "LIST" && one->form == "INFO") co_await info_read(one->body, out);
+        if (one->id == "LIST" && one->form == "INFO") co_await read_info(one->body, out);
 
         if (one->id != "LIST" || one->form != "hdrl" || found) continue;
 
         found = true;
-        co_await headers_read(one->body, heard, out);
+        co_await read_headers(one->body, heard, out);
     }
 
     if (!found) {
-        out.damaged();
+        out.damage();
 
         co_return;
     }

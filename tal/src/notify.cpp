@@ -169,7 +169,7 @@ constexpr wchar_t class_name[] = L"tal.notifier";
 // `text` as UTF-16 in `into`, of `room` characters with the closing zero: cut where it does not
 // fit, never between the two halves of a pair of surrogates.
 template <std::size_t room>
-void fitted(wchar_t (&into)[room], std::string_view text) {
+void fit_text(wchar_t (&into)[room], std::string_view text) {
     const std::wstring wide = text::wide(text);
     std::size_t much = std::min(wide.size(), room - 1);
 
@@ -251,7 +251,7 @@ private:
         std::promise<HWND> made;
         std::future<HWND> coming = made.get_future();
 
-        thread_ = std::thread{[this, made = std::move(made)]() mutable { looped(std::move(made)); }};
+        thread_ = std::thread{[this, made = std::move(made)]() mutable { loop(std::move(made)); }};
         window_ = coming.get();
 
         return window_;
@@ -259,7 +259,7 @@ private:
 
     // Makes the window and hands it its messages until it is closed; a notice still waiting then is
     // answered as not shown.
-    void looped(std::promise<HWND> made) {
+    void loop(std::promise<HWND> made) {
         WNDCLASSEXW shape{};
 
         shape.cbSize = sizeof shape;
@@ -351,7 +351,7 @@ private:
     // icon is added with its tip and its callback, told to speak as version 4 does (the icon's
     // number with every event), and only then given the balloon, which version 4 shows as it
     // should.
-    void showed(HWND window, Asked& asked) {
+    void show_notice(HWND window, Asked& asked) {
         const UINT id = numbered();
 
         NOTIFYICONDATAW data = about(window, id);
@@ -360,7 +360,7 @@ private:
         data.uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP | NIF_MESSAGE;
         data.uCallbackMessage = called_back;
         data.hIcon = icon_;
-        fitted(data.szTip, notice.title);
+        fit_text(data.szTip, notice.title);
 
         if (Shell_NotifyIconW(NIM_ADD, &data) == FALSE) {
             asked.shown.settle(false);
@@ -376,8 +376,8 @@ private:
 
         if (notice.urgency == Urgency::low) data.dwInfoFlags |= NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
 
-        fitted(data.szInfoTitle, notice.title);
-        fitted(data.szInfo, notice.body);
+        fit_text(data.szInfoTitle, notice.title);
+        fit_text(data.szInfo, notice.body);
 
         if (Shell_NotifyIconW(NIM_MODIFY, &data) == FALSE) {
             (void)Shell_NotifyIconW(NIM_DELETE, &data);
@@ -392,7 +392,7 @@ private:
     }
 
     // Takes away the icon numbered `id` when it is shown, on the thread of the window.
-    void hidden(HWND window, UINT id) {
+    void hide_icon(HWND window, UINT id) {
         const auto at = std::find(shown_.begin(), shown_.end(), id);
 
         if (at == shown_.end()) return;
@@ -424,7 +424,7 @@ private:
         if (message == handed) {
             const std::unique_ptr<Asked> asked{reinterpret_cast<Asked*>(value)};
 
-            self->showed(window, *asked);
+            self->show_notice(window, *asked);
 
             return 0;
         }
@@ -432,19 +432,19 @@ private:
         if (message == called_back) {
             const UINT what = LOWORD(value);
 
-            if (what == NIN_BALLOONTIMEOUT || what == NIN_BALLOONUSERCLICK || what == NIN_BALLOONHIDE) self->hidden(window, HIWORD(value));
+            if (what == NIN_BALLOONTIMEOUT || what == NIN_BALLOONUSERCLICK || what == NIN_BALLOONHIDE) self->hide_icon(window, HIWORD(value));
 
             return 0;
         }
 
         if (message == WM_TIMER) {
-            self->hidden(window, static_cast<UINT>(word));
+            self->hide_icon(window, static_cast<UINT>(word));
 
             return 0;
         }
 
         if (message == WM_CLOSE) {
-            while (!self->shown_.empty()) self->hidden(window, self->shown_.back());
+            while (!self->shown_.empty()) self->hide_icon(window, self->shown_.back());
 
             DestroyWindow(window);
 

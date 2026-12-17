@@ -7,6 +7,6 @@
 
 namespace tal::media::gifting {
 
-void gifted(std::span<const std::byte> what, const Taking& each);
+void decode_gif(std::span<const std::byte> what, const Taking& each);
 
 }

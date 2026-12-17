@@ -426,7 +426,7 @@ Size grain(Blocks kind, bool unicode) {
 // two-color cell would lose its background and make a hole; only the ink silhouette (`Ink`) is
 // drawn. Without Unicode there are no block characters: a cell is a character from the ASCII ramp
 // by coverage, and in color a full cell is a background in the image's color.
-void drawn(Canvas& into, Spot at, const media::Pixels& one, std::size_t still, Blocks kind, const Look& under, Colors colors, bool unicode) {
+void draw_mosaic(Canvas& into, Spot at, const media::Pixels& one, std::size_t still, Blocks kind, const Look& under, Colors colors, bool unicode) {
     if (!one.held() || still >= one.stills().size()) return;
 
     const Size step = grain(kind, unicode);

@@ -269,7 +269,7 @@ struct Control {
 }
 
 // Disposal 2: clears the rectangle to transparent black, clipped to the canvas.
-void wiped(Bytes& canvas, Extent screen, Area where) {
+void clear_area(Bytes& canvas, Extent screen, Area where) {
     for (int y = where.at.y; y < where.at.y + where.size.high; ++y) {
         if (y < 0 || y >= screen.high) continue;
 
@@ -309,7 +309,7 @@ void wiped(Bytes& canvas, Extent screen, Area where) {
 }
 
 // Disposal 3: puts the pixels saved by `copied` back into the rectangle, clipped to the canvas.
-void restored(Bytes& canvas, Extent screen, Area where, const Bytes& kept) {
+void restore_area(Bytes& canvas, Extent screen, Area where, const Bytes& kept) {
     std::size_t from = 0;
 
     for (int y = where.at.y; y < where.at.y + where.size.high; ++y)
@@ -327,7 +327,7 @@ void restored(Bytes& canvas, Extent screen, Area where, const Bytes& kept) {
 
 // Laying an unpacked frame onto the canvas. Three things at once: interlacing, the transparent
 // index and clipping to the canvas, because the rectangle announced in the file need not fit.
-void laid(Bytes& canvas, Extent screen, const std::vector<std::uint8_t>& marks,
+void lay_frame(Bytes& canvas, Extent screen, const std::vector<std::uint8_t>& marks,
           std::size_t filled, Area where, const Table& palette, int clear, bool woven) {
     int row = 0;
 
@@ -387,7 +387,7 @@ void laid(Bytes& canvas, Extent screen, const std::vector<std::uint8_t>& marks,
 // together with the frame's delay. Throws `Trouble` only before decoding: malformed for no GIF or a
 // broken header, full for a canvas over `ceiling`; a truncated or broken stream ends quietly after
 // the frames that came out. Stops early when `each` returns false.
-void gifted(std::span<const std::byte> what, const Taking& each) {
+void decode_gif(std::span<const std::byte> what, const Taking& each) {
     if (!marked(what)) throw Trouble{Kind::malformed, "Not a GIF."};
 
     Reader from{what};
@@ -485,8 +485,8 @@ void gifted(std::span<const std::byte> what, const Taking& each) {
 
         // Disposal of the previous frame, not of this one: the standard disposes of a frame only
         // after it has been shown, so this happens just before the next one goes on the canvas.
-        if (disposal == 2) wiped(canvas, screen, last);
-        else if (disposal == 3 && !kept.empty()) restored(canvas, screen, saved, kept);
+        if (disposal == 2) clear_area(canvas, screen, last);
+        else if (disposal == 3 && !kept.empty()) restore_area(canvas, screen, saved, kept);
 
         if (control.disposal == 3) {
             // Only the rectangle is saved, not the whole canvas: nothing else will change.
@@ -502,7 +502,7 @@ void gifted(std::span<const std::byte> what, const Taking& each) {
 
         if (filled == 0) break;
 
-        laid(canvas, screen, marks, filled, where, local, control.clear, woven);
+        lay_frame(canvas, screen, marks, filled, where, local, control.clear, woven);
 
         if (!each(canvas, Size{wide, high}, control.after)) return;
 

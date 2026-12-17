@@ -85,7 +85,7 @@ void check_match(std::string_view file, int line, std::string_view shown, const 
 int run(int count, char** given);
 
 template <typename Condition>
-void waited(std::string_view file, int line, std::string_view shown, Loop& loop, Condition done,
+void wait_until(std::string_view file, int line, std::string_view shown, Loop& loop, Condition done,
             std::chrono::milliseconds patience = std::chrono::seconds{10}) {
     const auto latest = std::chrono::steady_clock::now() + patience;
 
@@ -114,7 +114,7 @@ template <typename Condition>
 }
 
 template <typename Condition>
-void waited(std::string_view file, int line, std::string_view shown, Condition done,
+void wait_until(std::string_view file, int line, std::string_view shown, Condition done,
             std::chrono::milliseconds patience = std::chrono::seconds{10}) {
     if (!came(std::move(done), patience)) throw Failed{file, line, std::string{shown}};
 }
@@ -150,9 +150,9 @@ void waited(std::string_view file, int line, std::string_view shown, Condition d
     } while (false)
 
 #define UNTIL(loop, ...)                                                                                               \
-    ::tal::testing::waited(__FILE__, __LINE__, "never came: " #__VA_ARGS__, (loop),                                   \
+    ::tal::testing::wait_until(__FILE__, __LINE__, "never came: " #__VA_ARGS__, (loop),                                   \
                            [&]() -> bool { return static_cast<bool>(__VA_ARGS__); })
 
 #define SOON(...)                                                                                                      \
-    ::tal::testing::waited(__FILE__, __LINE__, "never came: " #__VA_ARGS__,                                           \
+    ::tal::testing::wait_until(__FILE__, __LINE__, "never came: " #__VA_ARGS__,                                           \
                            [&]() -> bool { return static_cast<bool>(__VA_ARGS__); })

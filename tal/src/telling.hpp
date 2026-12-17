@@ -28,9 +28,9 @@ public:
 
     [[nodiscard]] Task<void> tell(Notice notice) override;
 
-    void closed();
+    void close();
 
-    void away(bool aside);
+    void set_away(bool aside);
 
     [[nodiscard]] std::shared_ptr<Notifier> otherwise() const;
 

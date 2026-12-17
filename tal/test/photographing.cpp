@@ -113,10 +113,10 @@ void append(Bytes& into, const Bytes& more) { into.insert(into.end(), more.begin
 // The least a `need` loads set to `least` bytes while it lives.
 struct Narrowed {
     // Sets the window.
-    explicit Narrowed(std::size_t least) { meta::tagging::windowed(least); }
+    explicit Narrowed(std::size_t least) { meta::tagging::set_window(least); }
 
     // Gives the window its size back.
-    ~Narrowed() { meta::tagging::windowed(meta::tagging::window); }
+    ~Narrowed() { meta::tagging::set_window(meta::tagging::window); }
 
     Narrowed(const Narrowed&) = delete;
     Narrowed& operator=(const Narrowed&) = delete;
@@ -1000,7 +1000,7 @@ struct Wrote {
 };
 
 // Writes the edit and the changes into a file of the given bytes on a disk in memory, through
-// `meta::written`, as twa does.
+// `meta::write_edit`, as twa does.
 [[nodiscard]] Wrote writing(const Bytes& given, const meta::Edit& edit, const std::vector<meta::Change>& changes = {},
                             std::shared_ptr<tal::fs::Files> files = std::make_shared<tal::fs::Memory>()) {
     const Remembering memory{std::move(files)};
@@ -1013,7 +1013,7 @@ struct Wrote {
     tal::wait(loop, tal::fs::write(file, given));
 
     try {
-        tal::wait(loop, meta::written(file, edit, changes));
+        tal::wait(loop, meta::write_edit(file, edit, changes));
     } catch (const tal::Trouble& why) {
         made.said = std::string{tal::spoken(why.kind())} + ": " + why.what();
     }
@@ -2620,7 +2620,7 @@ TRIAL("Photo writing: a link is followed to the file it leads to") {
     tal::wait(loop, tal::fs::make(folder));
     tal::wait(loop, tal::fs::write(folder / "real.jpg", file));
     tal::wait(loop, files->link(folder / "photo.jpg", folder / "real.jpg"));
-    tal::wait(loop, meta::written(folder / "photo.jpg", edit));
+    tal::wait(loop, meta::write_edit(folder / "photo.jpg", edit));
 
     SAME(tal::wait(loop, files->look(folder / "photo.jpg")).value().type, tal::fs::Type::link);
     SAME(tal::wait(loop, tal::fs::list(folder)).size(), std::size_t{2});
@@ -2629,7 +2629,7 @@ TRIAL("Photo writing: a link is followed to the file it leads to") {
     std::string said;
 
     try {
-        tal::wait(loop, meta::written(folder, edit));
+        tal::wait(loop, meta::write_edit(folder, edit));
     } catch (const tal::Trouble& why) {
         said = std::string{tal::spoken(why.kind())} + ": " + why.what();
     }
@@ -2743,7 +2743,7 @@ TRIAL("Photo writing: a sidecar of XMP read, written and made") {
 
     tal::wait(loop, tal::fs::make(folder));
     tal::wait(loop, tal::fs::write(folder / "IMG_1.heic.xmp", Bytes{}));
-    tal::wait(loop, meta::written(folder / "IMG_1.heic.xmp", edit));
+    tal::wait(loop, meta::write_edit(folder / "IMG_1.heic.xmp", edit));
 
     const meta::Description made = described(tal::wait(loop, tal::fs::read(folder / "IMG_1.heic.xmp")).value());
 
@@ -2752,7 +2752,7 @@ TRIAL("Photo writing: a sidecar of XMP read, written and made") {
     std::string said;
 
     try {
-        tal::wait(loop, meta::written(folder / "IMG_1.heic.xmp", {}, {{Scheme::exif, "Exif.Photo.DateTimeOriginal", {std::string{"2024:07:14 08:15:00"}}}}));
+        tal::wait(loop, meta::write_edit(folder / "IMG_1.heic.xmp", {}, {{Scheme::exif, "Exif.Photo.DateTimeOriginal", {std::string{"2024:07:14 08:15:00"}}}}));
     } catch (const tal::Trouble& why) {
         said = why.what();
     }

@@ -90,7 +90,7 @@ namespace {
 using Kept = std::shared_ptr<Sealed::Held>;
 
 // Closes the stream of `held` for good; called under its lock.
-void shutting(Sealed::Held& held) {
+void shut(Sealed::Held& held) {
     held.shut = true;
     held.stream.close();
 }
@@ -111,7 +111,7 @@ public:
     // The writer for `held`.
     explicit Flushing(Kept held) : held_(std::move(held)) {}
 
-    // Lets go, broken unless `done` came first.
+    // Lets go, broken unless `finish` came first.
     ~Flushing() {
         std::vector<Pending<void>> woken;
 
@@ -131,7 +131,7 @@ public:
     Flushing& operator=(const Flushing&) = delete;
 
     // All up to `upto` bytes went out.
-    void done(std::uint64_t upto) {
+    void finish(std::uint64_t upto) {
         const std::lock_guard<std::mutex> kept{held_->guard};
 
         held_->out = upto;
@@ -144,7 +144,7 @@ private:
 };
 
 // Waits until the queue is out up to `ticket` bytes, writing it when nobody does.
-Task<void> flushed(Kept held, std::uint64_t ticket) {
+Task<void> flush(Kept held, std::uint64_t ticket) {
     for (;;) {
         Bytes batch;
         std::uint64_t upto = 0;
@@ -176,7 +176,7 @@ Task<void> flushed(Kept held, std::uint64_t ticket) {
         Flushing writer{held};
 
         co_await held->stream.write(std::move(batch));
-        writer.done(upto);
+        writer.finish(upto);
     }
 }
 
@@ -194,7 +194,7 @@ std::optional<Bytes> whole(Sealed::Held& held) {
     for (std::ptrdiff_t at = 0; at < 4; ++at) much = (much << 8) | std::to_integer<std::uint32_t>(from[at]);
 
     if (much > biggest) {
-        shutting(held);
+        shut(held);
 
         throw Trouble{Kind::malformed, "The other side announced a frame too long."};
     }
@@ -229,7 +229,7 @@ Task<Bytes> framed(Kept held) {
         const std::lock_guard<std::mutex> kept{held->guard};
 
         if (came.empty()) {
-            shutting(*held);
+            shut(*held);
 
             throw Trouble{Kind::broken, "The other side closed the channel."};
         }
@@ -240,7 +240,7 @@ Task<Bytes> framed(Kept held) {
 
 // The handshake `how` over `held`: what it has to say goes out, what comes goes to it, until it is
 // ready; more than 16 turns means it never will be.
-Task<void> shaking(Kept held, std::shared_ptr<Handshake> how) {
+Task<void> shake_hands(Kept held, std::shared_ptr<Handshake> how) {
     for (int turn = 0;; ++turn) {
         Bytes out;
 
@@ -259,7 +259,7 @@ Task<void> shaking(Kept held, std::shared_ptr<Handshake> how) {
                 ticket = enqueued(*held, out);
             }
 
-            co_await flushed(held, ticket);
+            co_await flush(held, ticket);
         }
 
         if (how->ready()) co_return;
@@ -311,7 +311,7 @@ Task<Sealed> Sealed::opened(Stream one, std::shared_ptr<Handshake> how, Port<cry
     std::exception_ptr failed;
 
     try {
-        co_await shaking(held, how);
+        co_await shake_hands(held, how);
 
         held->keys = how->keys();
     } catch (const Trouble&) {
@@ -321,7 +321,7 @@ Task<Sealed> Sealed::opened(Stream one, std::shared_ptr<Handshake> how, Port<cry
     if (failed) {
         const std::lock_guard<std::mutex> kept{held->guard};
 
-        shutting(*held);
+        shut(*held);
         std::rethrow_exception(failed);
     }
 
@@ -351,7 +351,7 @@ Task<void> Sealed::send(Bytes what) const {
         ticket = enqueued(*held, sealed);
     }
 
-    co_await flushed(held, ticket);
+    co_await flush(held, ticket);
 }
 
 // The next message, opened and checked; a forged or lost one closes the channel.
@@ -365,7 +365,7 @@ Task<Bytes> Sealed::received() const {
     std::optional<Bytes> plain = held->cipher->opened(held->keys.receiving, nonce(held->taken++), headed(came.size()), came);
 
     if (!plain) {
-        shutting(*held);
+        shut(*held);
 
         throw Trouble{Kind::broken, "A message of the channel was forged or lost."};
     }
@@ -380,7 +380,7 @@ void Sealed::close() {
     {
         const std::lock_guard<std::mutex> kept{held_->guard};
 
-        shutting(*held_);
+        shut(*held_);
     }
 
     held_.reset();

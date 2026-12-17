@@ -96,7 +96,7 @@ bool ends(const std::string& where, const std::string& what) {
 class Red : public Node {
 public:
     // Paints it again, though nothing changed.
-    void again() { repaint(); }
+    void paint_again() { repaint(); }
 
 protected:
     // Puts the red `x` at (0, 0).
@@ -116,7 +116,7 @@ public:
     Pointed() { set_focusable(true); }
 
     // Asks for the caret in `form`, blinking or not.
-    void shaped(Caret::Form form, bool blink) {
+    void shape_caret(Caret::Form form, bool blink) {
         form_ = form;
         blink_ = blink;
 
@@ -124,7 +124,7 @@ public:
     }
 
     // Puts the caret at `where` in the content.
-    void pointed(Spot where) {
+    void point_caret(Spot where) {
         at_ = where;
 
         repaint();
@@ -160,7 +160,7 @@ public:
     Property<std::string> target;
 
     // Paints it again, though nothing changed.
-    void again() { repaint(); }
+    void paint_again() { repaint(); }
 
 protected:
     // Puts "go x" and links "go".
@@ -240,7 +240,7 @@ struct Rig {
 
     // Records the keys that reach the document, Esc as ⎋, and the document's size whenever it
     // is arranged.
-    void listened() {
+    void listen() {
         hooks.add(document.on<KeyEvent>([this](KeyEvent& what) {
             keys += what.key.code() == Code::escape ? U'⎋' : what.key.letter();
 
@@ -539,21 +539,21 @@ TRIAL("App: the cursor follows the caret and shows again after stepping aside") 
 
     OUGHT(holds(rig.line->written, "\x1b[1;3H\x1b[?25h"));
 
-    pointed.pointed(Spot{100, 0});
+    pointed.point_caret(Spot{100, 0});
     rig.line->written.clear();
 
     (void)app.turn();
 
     SAME(rig.line->written, std::string{"\x1b[?25l"});
 
-    pointed.again();
+    pointed.paint_again();
     rig.line->written.clear();
 
     (void)app.turn();
 
     SAME(rig.line->written, std::string{});
 
-    pointed.pointed(Spot{2, 0});
+    pointed.point_caret(Spot{2, 0});
 
     {
         const App::Pause away{app};
@@ -592,7 +592,7 @@ TRIAL("App: the cursor's shape goes once, comes again after stepping aside, and 
     Rig rig;
     Pointed& pointed = rig.document.children().add<Pointed>();
 
-    pointed.shaped(Caret::Form::underline, true);
+    pointed.shape_caret(Caret::Form::underline, true);
 
     {
         App app{Setup{}, rig.console(), rig.time()};
@@ -610,7 +610,7 @@ TRIAL("App: the cursor's shape goes once, comes again after stepping aside, and 
 
         rig.line->written.clear();
 
-        pointed.shaped(Caret::Form::bar, false);
+        pointed.shape_caret(Caret::Form::bar, false);
 
         (void)app.turn();
 
@@ -618,7 +618,7 @@ TRIAL("App: the cursor's shape goes once, comes again after stepping aside, and 
 
         rig.line->written.clear();
 
-        pointed.again();
+        pointed.paint_again();
 
         (void)app.turn();
 
@@ -662,14 +662,14 @@ TRIAL("App: the document's caret stands on the screen, inside the content of its
 
     OUGHT(!rig.document.caret().has_value());
 
-    pointed.pointed(Spot{1, 0});
-    pointed.shaped(Caret::Form::block, false);
+    pointed.point_caret(Spot{1, 0});
+    pointed.shape_caret(Caret::Form::block, false);
 
     (void)rig.document.make_frame();
 
     OUGHT(rig.document.caret() == (Caret{{4, 1}, Caret::Form::block, false}));
 
-    pointed.pointed(Spot{0, 1});
+    pointed.point_caret(Spot{0, 1});
 
     (void)rig.document.make_frame();
 
@@ -721,7 +721,7 @@ TRIAL("App: the farewell after a signal undoes everything App turns on") {
         Rig rig;
         Pointed& pointed = rig.document.children().add<Pointed>();
 
-        pointed.shaped(Caret::Form::underline, true);
+        pointed.shape_caret(Caret::Form::underline, true);
 
         std::string on;
 
@@ -757,7 +757,7 @@ TRIAL("App: the farewell after a signal undoes everything App turns on") {
 TRIAL("App: while stepped aside it neither draws nor hears, but the loop turns") {
     Rig rig;
 
-    rig.listened();
+    rig.listen();
 
     Red& red = rig.document.children().add<Red>();
     App app{Setup{}, rig.console(), rig.time()};
@@ -769,7 +769,7 @@ TRIAL("App: while stepped aside it neither draws nor hears, but the loop turns")
     rig.line->replies.push_back("a");
     rig.line->written.clear();
 
-    red.again();
+    red.paint_again();
 
     const int before = rig.line->rounds;
     int ran = 0;
@@ -802,7 +802,7 @@ TRIAL("App: an unchanged repaint sends not a single byte, an idle turn draws not
 
     SAME(rig.line->written, std::string{});
 
-    red.again();
+    red.paint_again();
 
     (void)app.turn();
 
@@ -966,7 +966,7 @@ TRIAL("App: Pause takes off raw mode, coming back puts it on and measures the wi
 TRIAL("App: a key from the console reaches the document") {
     Rig rig;
 
-    rig.listened();
+    rig.listen();
 
     App app{Setup{}, rig.console(), rig.time()};
 
@@ -985,7 +985,7 @@ TRIAL("App: keys from the probe go before fresh ones") {
     Rig rig;
 
     rig.line = scripted("q\x1b[?62;1c");
-    rig.listened();
+    rig.listen();
 
     App app{Setup{}, rig.console(), rig.time()};
 
@@ -1004,7 +1004,7 @@ TRIAL("App: keys from the probe go before fresh ones") {
 TRIAL("App: a lone Esc waits fifty milliseconds and resolves by itself") {
     Rig rig;
 
-    rig.listened();
+    rig.listen();
 
     App app{Setup{}, rig.console(), rig.time()};
 
@@ -1158,7 +1158,7 @@ TRIAL("App: a size change lays the document out again and draws everything") {
     Rig rig;
 
     rig.line->window = Size{40, 10};
-    rig.listened();
+    rig.listen();
 
     (void)rig.document.children().add<Red>();
 
@@ -1278,8 +1278,8 @@ TRIAL("App: keys after switching the document in the middle of a chunk go to the
     Rig first;
     Rig second;
 
-    first.listened();
-    second.listened();
+    first.listen();
+    second.listen();
 
     App app{Setup{}, first.console(), first.time()};
 
@@ -1714,7 +1714,7 @@ TRIAL("App: the same link sends nothing again, a new address rewrites its cells"
 
     rig.line->written.clear();
 
-    linking.again();
+    linking.paint_again();
 
     (void)app.turn();
 
@@ -1761,7 +1761,7 @@ struct Modelled {
     char32_t before = 0;
 
     // Reads everything the terminal was sent.
-    void fed(const std::string& bytes) {
+    void feed(const std::string& bytes) {
         std::size_t at = 0;
 
         while (at < bytes.size()) {
@@ -1775,7 +1775,7 @@ struct Modelled {
                     continue;
                 }
 
-                lettered(*one);
+                write_letter(*one);
 
                 continue;
             }
@@ -1787,7 +1787,7 @@ struct Modelled {
 
                 while (end < bytes.size() && !(bytes[end] >= 0x40 && bytes[end] <= 0x7E)) ++end;
 
-                commanded(bytes.substr(at, end - at), bytes[end]);
+                run_command(bytes.substr(at, end - at), bytes[end]);
 
                 at = end + 1;
             } else {
@@ -1812,7 +1812,7 @@ struct Modelled {
     }
 
     // Carries out a CSI sequence with its parameters and final byte.
-    void commanded(const std::string& parameters, char last) {
+    void run_command(const std::string& parameters, char last) {
         const int first = number(parameters, 0);
 
         if (last == 'H') {
@@ -1829,7 +1829,7 @@ struct Modelled {
     }
 
     // Draws one character at the cursor, or joins it to the cell before.
-    void lettered(char32_t one) {
+    void write_letter(char32_t one) {
         const int advance = counting(before, one);
 
         before = one;
@@ -1984,7 +1984,7 @@ TRIAL("App: after a word the terminal counts otherwise, the columns stay in plac
         Modelled shown{counting};
 
         // Draws the text and lets the model read what went out.
-        const auto drawing = [&](const std::string& text) { shown.fed(writing.drawn(text)); };
+        const auto drawing = [&](const std::string& text) { shown.feed(writing.drawn(text)); };
 
         drawing("Heat (1995) abc");
         drawing(word + " (2026) abc");
@@ -2024,13 +2024,13 @@ TRIAL("App: a sign right after a word the terminal counts otherwise stays in its
         Writing writing{"Heat (1995) abc"};
         Modelled shown{counting};
 
-        shown.fed(writing.drawn("Heat (1995) abc"));
-        shown.fed(writing.drawn(word + "\xe2\x94\x82" "ab (2026)"));
+        shown.feed(writing.drawn("Heat (1995) abc"));
+        shown.feed(writing.drawn(word + "\xe2\x94\x82" "ab (2026)"));
 
         SAME(shown.cells[4], std::string{"\xe2\x94\x82"});
         SAME(shown.from(5), std::string{"ab (2026)          "});
 
-        shown.fed(writing.drawn(word + "\xe2\x80\xa6\xe2\x94\x82" "ab"));
+        shown.feed(writing.drawn(word + "\xe2\x80\xa6\xe2\x94\x82" "ab"));
 
         SAME(shown.cells[4] + shown.cells[5], std::string{"\xe2\x80\xa6\xe2\x94\x82"});
         SAME(shown.from(6), std::string{"ab                "});
@@ -2176,7 +2176,7 @@ TRIAL("App: the end of the terminal ends the run, the document hearing why") {
             Rig rig;
             std::vector<Ending> heard;
 
-            rig.listened();
+            rig.listen();
             rig.hooks.add(rig.document.on<Ended>([&heard](Ended& what) { heard.push_back(what.why); }));
 
             App app{{}, rig.console(), rig.time()};

@@ -86,7 +86,7 @@ constexpr std::uint64_t widest = 0xFFFF;
 }
 
 // The size of a picture after cropping, given when it is believed.
-void sized(std::uint64_t wide, std::uint64_t high, Stream& made) {
+void set_cropped_size(std::uint64_t wide, std::uint64_t high, Stream& made) {
     if (wide == 0 || high == 0 || wide > widest || high > widest) return;
 
     made.width = static_cast<std::uint32_t>(wide);
@@ -96,7 +96,7 @@ void sized(std::uint64_t wide, std::uint64_t high, Stream& made) {
 // The part of a VUI common to H.264 and HEVC up to the chroma location: the shape of a pixel,
 // which with the size gives the display aspect, and the colours (with the full range and the
 // transfer they make). Leaves `bits` after chroma_loc_info.
-void common_vui(Bits& bits, Stream& made) {
+void read_common_vui(Bits& bits, Stream& made) {
     std::pair<std::uint64_t, std::uint64_t> pixel{1, 1};
 
     if (bits.flag()) {
@@ -145,7 +145,7 @@ void common_vui(Bits& bits, Stream& made) {
 }
 
 // The scaling list of H.264 (7.3.2.1.1.1): `size` deltas, until the next scale is zero.
-void avc_scaling(Bits& bits, unsigned size) {
+void skip_avc_scaling(Bits& bits, unsigned size) {
     std::int64_t last = 8;
     std::int64_t next = 8;
 
@@ -159,7 +159,7 @@ void avc_scaling(Bits& bits, unsigned size) {
 // The sequence parameter set of H.264 (after its NAL header, without emulation prevention), with
 // the frames of reference and the scan: progressive frames, fields (interlaced), or frames whose
 // pairs of macroblocks may be fields (MBAFF).
-void avc_sequence(std::span<const std::byte> payload, Stream& made) {
+void read_avc_sequence(std::span<const std::byte> payload, Stream& made) {
     Bits bits{payload};
     const auto profile = static_cast<unsigned>(bits.read(8));
     const auto constraints = static_cast<unsigned>(bits.read(8));
@@ -181,7 +181,7 @@ void avc_sequence(std::span<const std::byte> payload, Stream& made) {
 
         if (bits.flag())
             for (unsigned list = 0; list < (chroma == 3 ? 12u : 8u); ++list)
-                if (bits.flag()) avc_scaling(bits, list < 6 ? 16 : 64);
+                if (bits.flag()) skip_avc_scaling(bits, list < 6 ? 16 : 64);
     }
 
     (void)bits.golomb();
@@ -230,7 +230,7 @@ void avc_sequence(std::span<const std::byte> payload, Stream& made) {
     const std::uint64_t wide = across * 16;
     const std::uint64_t high = down * 16 * (frames ? 1 : 2);
 
-    if (unit_across * (left + right) < wide && unit_down * (top + bottom) < high) sized(wide - unit_across * (left + right), high - unit_down * (top + bottom), made);
+    if (unit_across * (left + right) < wide && unit_down * (top + bottom) < high) set_cropped_size(wide - unit_across * (left + right), high - unit_down * (top + bottom), made);
 
     made.depth = static_cast<std::uint16_t>(8 + std::min<std::uint32_t>(depth, 8));
     made.chroma = chroma_named(chroma);
@@ -241,7 +241,7 @@ void avc_sequence(std::span<const std::byte> payload, Stream& made) {
 
     if (!bits.flag()) return;
 
-    common_vui(bits, made);
+    read_common_vui(bits, made);
 
     if (!bits.flag()) return;
 
@@ -258,7 +258,7 @@ void avc_sequence(std::span<const std::byte> payload, Stream& made) {
 
 // One short-term reference picture set of HEVC (7.3.7) in the SPS, number `index`, its count of
 // pictures entered in `counts`: predicted from the set before it, or listed.
-void short_term_set(Bits& bits, std::size_t index, std::vector<std::uint32_t>& counts) {
+void read_short_term_set(Bits& bits, std::size_t index, std::vector<std::uint32_t>& counts) {
     if (index != 0 && bits.flag()) {
         bits.skip(1);
         (void)bits.golomb();
@@ -295,7 +295,7 @@ void short_term_set(Bits& bits, std::size_t index, std::vector<std::uint32_t>& c
 }
 
 // The scaling list data of HEVC (7.3.4), passed.
-void hevc_scaling(Bits& bits) {
+void skip_hevc_scaling(Bits& bits) {
     for (unsigned size = 0; size < 4; ++size) {
         for (unsigned matrix = 0; matrix < 6; matrix += size == 3 ? 3 : 1) {
             if (!bits.flag()) {
@@ -316,7 +316,7 @@ void hevc_scaling(Bits& bits) {
 // The sequence parameter set of HEVC (after its two-byte NAL header, without emulation
 // prevention): the profile, tier and level, the size after the conformance window, the depth and
 // chroma, then through the coding parameters and the reference picture sets to the VUI.
-void hevc_sequence(std::span<const std::byte> payload, Stream& made) {
+void read_hevc_sequence(std::span<const std::byte> payload, Stream& made) {
     Bits bits{payload};
 
     bits.skip(4);
@@ -379,7 +379,7 @@ void hevc_sequence(std::span<const std::byte> payload, Stream& made) {
     const std::uint64_t unit_down = chroma == 1 ? 2 : 1;
 
     if (unit_across * (left + right) < wide && unit_down * (top + bottom) < high_side)
-        sized(wide - unit_across * (left + right), high_side - unit_down * (top + bottom), made);
+        set_cropped_size(wide - unit_across * (left + right), high_side - unit_down * (top + bottom), made);
 
     made.depth = static_cast<std::uint16_t>(8 + std::min<std::uint32_t>(depth, 8));
     made.chroma = chroma_named(chroma);
@@ -396,7 +396,7 @@ void hevc_sequence(std::span<const std::byte> payload, Stream& made) {
 
     for (int one = 0; one < 6; ++one) (void)bits.golomb();
 
-    if (bits.flag() && bits.flag()) hevc_scaling(bits);
+    if (bits.flag() && bits.flag()) skip_hevc_scaling(bits);
 
     bits.skip(2);
 
@@ -413,7 +413,7 @@ void hevc_sequence(std::span<const std::byte> payload, Stream& made) {
 
     std::vector<std::uint32_t> counts;
 
-    for (std::uint32_t one = 0; one < sets && !bits.spoiled(); ++one) short_term_set(bits, one, counts);
+    for (std::uint32_t one = 0; one < sets && !bits.spoiled(); ++one) read_short_term_set(bits, one, counts);
 
     if (bits.flag()) {
         const std::uint32_t long_term = bits.golomb();
@@ -427,7 +427,7 @@ void hevc_sequence(std::span<const std::byte> payload, Stream& made) {
 
     if (bits.spoiled() || !bits.flag()) return;
 
-    common_vui(bits, made);
+    read_common_vui(bits, made);
     bits.skip(3);
 
     if (bits.flag())
@@ -446,7 +446,7 @@ void hevc_sequence(std::span<const std::byte> payload, Stream& made) {
 // The sequence header of MPEG-2 or MPEG-1 and the sequence extension of MPEG-2: the size, the
 // display aspect (of MPEG-2's aspect_ratio_information), the frame rate, the profile and level
 // and the chroma subsampling.
-void mpeg_sequence(const std::vector<std::span<const std::byte>>& units, Stream& made) {
+void read_mpeg_sequence(const std::vector<std::span<const std::byte>>& units, Stream& made) {
     const bool second = made.codec == "mpeg2";
     std::optional<Bits> header;
     std::optional<Bits> extension;
@@ -486,7 +486,7 @@ void mpeg_sequence(const std::vector<std::span<const std::byte>>& units, Stream&
         if (!extension->spoiled() && !profile.empty() && !level.empty()) made.profile = std::string{profile} + "@" + std::string{level};
     }
 
-    sized(wide, high, made);
+    set_cropped_size(wide, high, made);
     made.depth = 8;
     made.chroma = chroma_named(chroma);
 
@@ -527,7 +527,7 @@ void mpeg_sequence(const std::vector<std::span<const std::byte>>& units, Stream&
 // baf4209 - … - options: cabac=1 ref=3 …" and x265's "x265 (build 199) - 3.5+1-f0c1022b6:[…] - …
 // - options: …" as "x264 core 164 r3095 baf4209" or "x265 3.5+1-f0c1022b6:[…]", the options
 // joined by " / ". Other texts say nothing.
-void encoder_text(std::string_view text, Stream& made) {
+void read_encoder_text(std::string_view text, Stream& made) {
     const std::size_t first = text.find(" - ");
 
     if (first == std::string_view::npos) return;
@@ -562,8 +562,8 @@ void encoder_text(std::string_view text, Stream& made) {
 // mastering display (137: the primaries green, blue and red and the white point in units of
 // 0.00002, the luminance at its brightest and darkest in units of 0.0001 candela per square
 // metre) and the light levels of the content (144: MaxCLL and MaxFALL), which go under the
-// colours of the container (`coloured`).
-void sei_read(std::span<const std::byte> payload, Stream& made) {
+// colours of the container (`put_colours`).
+void read_sei(std::span<const std::byte> payload, Stream& made) {
     std::size_t at = 0;
     Colour told;
 
@@ -605,7 +605,7 @@ void sei_read(std::span<const std::byte> payload, Stream& made) {
                 said += letter;
             }
 
-            encoder_text(said, made);
+            read_encoder_text(said, made);
         } else if (type == 137 && size >= 24) {
             std::array<double, 8> point{};
 
@@ -626,21 +626,21 @@ void sei_read(std::span<const std::byte> payload, Stream& made) {
         at += size;
     }
 
-    coloured(told, made, false);
+    put_colours(told, made, false);
 }
 
 // The sequence parameter set `payload` (without its header and emulation prevention) of the
-// picture `made`, under what its container says: the colours of its VUI (`coloured`), the depth,
+// picture `made`, under what its container says: the colours of its VUI (`put_colours`), the depth,
 // the frames of reference and the scan where nothing says them yet.
-void sequence_under(std::span<const std::byte> payload, Stream& made) {
+void read_sequence_under(std::span<const std::byte> payload, Stream& made) {
     Stream seen;
 
     seen.codec = made.codec;
 
-    if (made.codec == "h264") avc_sequence(payload, seen);
-    else hevc_sequence(payload, seen);
+    if (made.codec == "h264") read_avc_sequence(payload, seen);
+    else read_hevc_sequence(payload, seen);
 
-    if (seen.colour) coloured(*seen.colour, made, false);
+    if (seen.colour) put_colours(*seen.colour, made, false);
 
     if (!made.depth) made.depth = seen.depth;
 
@@ -651,7 +651,7 @@ void sequence_under(std::span<const std::byte> payload, Stream& made) {
 
 // The picture parameter set `payload` of H.264 (7.3.2.2, without its header and emulation
 // prevention): whether the entropy coding is CABAC.
-void picture_read(std::span<const std::byte> payload, Stream& made) {
+void read_picture_set(std::span<const std::byte> payload, Stream& made) {
     Bits bits{payload};
 
     (void)bits.golomb();
@@ -664,20 +664,20 @@ void picture_read(std::span<const std::byte> payload, Stream& made) {
 
 }
 
-// What the SEI messages of the first frame of a picture tell (`sei_read`: H.264's NAL units of type
+// What the SEI messages of the first frame of a picture tell (`read_sei`: H.264's NAL units of type
 // 6, HEVC's of type 39), the NAL units after start codes or after lengths of `length_size` bytes.
-void encoded(std::span<const std::byte> frame, unsigned length_size, Stream& made) {
+void read_encoded(std::span<const std::byte> frame, unsigned length_size, Stream& made) {
     for (const std::span<const std::byte> one : nals_of(frame, length_size)) {
-        if (made.codec == "h264" && !one.empty() && (std::to_integer<unsigned>(one[0]) & 0x1Fu) == 6) sei_read(unescaped(one.subspan(1)), made);
-        else if (made.codec == "hevc" && one.size() > 2 && (std::to_integer<unsigned>(one[0]) >> 1 & 0x3Fu) == 39) sei_read(unescaped(one.subspan(2)), made);
+        if (made.codec == "h264" && !one.empty() && (std::to_integer<unsigned>(one[0]) & 0x1Fu) == 6) read_sei(unescaped(one.subspan(1)), made);
+        else if (made.codec == "hevc" && one.size() > 2 && (std::to_integer<unsigned>(one[0]) >> 1 & 0x3Fu) == 39) read_sei(unescaped(one.subspan(2)), made);
     }
 }
 
 // What a picture's decoder configuration tells beyond its profile: of HEVC (hvcC), the NAL units of
-// its arrays after its 22 bytes, each after its length in two bytes: the SPS (`sequence_under`) and
-// the SEI messages (`sei_read`), where ffmpeg and mkvmerge put x265's; of H.264 (avcC), its SPS
-// and its PPS after its 6 bytes (`picture_read`, whether it is CABAC).
-void configuration_read(std::span<const std::byte> record, Stream& made) {
+// its arrays after its 22 bytes, each after its length in two bytes: the SPS
+// (`read_sequence_under`) and the SEI messages (`read_sei`), where ffmpeg and mkvmerge put x265's;
+// of H.264 (avcC), its SPS and its PPS after its 6 bytes (`read_picture_set`, whether it is CABAC).
+void read_configuration(std::span<const std::byte> record, Stream& made) {
     const auto lengthed = [&record](std::size_t& at) -> std::optional<std::span<const std::byte>> {
         if (at + 2 > record.size()) return std::nullopt;
 
@@ -702,7 +702,7 @@ void configuration_read(std::span<const std::byte> record, Stream& made) {
 
             if (!unit) return;
 
-            if (!unit->empty()) sequence_under(unescaped(unit->subspan(1)), made);
+            if (!unit->empty()) read_sequence_under(unescaped(unit->subspan(1)), made);
         }
 
         if (at >= record.size()) return;
@@ -712,7 +712,7 @@ void configuration_read(std::span<const std::byte> record, Stream& made) {
 
             if (!unit) return;
 
-            if (!unit->empty() && !made.cabac) picture_read(unescaped(unit->subspan(1)), made);
+            if (!unit->empty() && !made.cabac) read_picture_set(unescaped(unit->subspan(1)), made);
         }
 
         return;
@@ -735,8 +735,8 @@ void configuration_read(std::span<const std::byte> record, Stream& made) {
 
             if (unit->size() <= 2) continue;
 
-            if (type == 39) sei_read(unescaped(unit->subspan(2)), made);
-            else if (type == 33) sequence_under(unescaped(unit->subspan(2)), made);
+            if (type == 39) read_sei(unescaped(unit->subspan(2)), made);
+            else if (type == 33) read_sequence_under(unescaped(unit->subspan(2)), made);
         }
     }
 }
@@ -765,11 +765,11 @@ std::optional<DolbyVision> dolby_vision_of(std::span<const std::byte> record) {
 // What the parameter sets in the byte stream `elementary` tell of a picture, by its codec: the
 // first SPS of H.264 (and of its first PPS, whether it is CABAC) or HEVC, the first sequence header
 // of MPEG-2 or MPEG-1.
-void sequenced(std::span<const std::byte> elementary, Stream& made) {
+void read_sequence(std::span<const std::byte> elementary, Stream& made) {
     const std::vector<std::span<const std::byte>> units = units_of(elementary);
 
     if (made.codec == "mpeg2" || made.codec == "mpeg1") {
-        mpeg_sequence(units, made);
+        read_mpeg_sequence(units, made);
 
         return;
     }
@@ -777,12 +777,12 @@ void sequenced(std::span<const std::byte> elementary, Stream& made) {
     bool sequence = false;
 
     for (const std::span<const std::byte> one : units) {
-        if (made.codec == "h264" && !one.empty() && (std::to_integer<unsigned>(one[0]) & 0x1Fu) == 8 && !made.cabac) picture_read(unescaped(one.subspan(1)), made);
+        if (made.codec == "h264" && !one.empty() && (std::to_integer<unsigned>(one[0]) & 0x1Fu) == 8 && !made.cabac) read_picture_set(unescaped(one.subspan(1)), made);
 
         if (made.codec == "h264" && !one.empty() && (std::to_integer<unsigned>(one[0]) & 0x1Fu) == 7 && !sequence) {
             const Bytes payload = unescaped(one.subspan(1));
 
-            avc_sequence(payload, made);
+            read_avc_sequence(payload, made);
             sequence = true;
         }
 
@@ -791,7 +791,7 @@ void sequenced(std::span<const std::byte> elementary, Stream& made) {
         if (made.codec == "hevc" && one.size() > 2 && (std::to_integer<unsigned>(one[0]) >> 1 & 0x3Fu) == 33) {
             const Bytes payload = unescaped(one.subspan(2));
 
-            hevc_sequence(payload, made);
+            read_hevc_sequence(payload, made);
 
             return;
         }

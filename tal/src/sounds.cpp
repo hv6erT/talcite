@@ -197,7 +197,7 @@ constexpr std::uint64_t joc_payload = 14;
 }
 
 // AC-3 (bsid up to 10): the layout, the rate and the bitrate of syncinfo and bsi.
-void ac3(std::span<const std::byte> frame, Stream& made) {
+void read_ac3(std::span<const std::byte> frame, Stream& made) {
     Bits bits{frame};
 
     bits.skip(16 + 16);
@@ -232,7 +232,7 @@ void ac3(std::span<const std::byte> frame, Stream& made) {
 // E-AC-3 (bsid 11 to 16): the layout of the independent substream with the channels its dependent
 // substreams add (chanmap), the bitrate of all of them, and Dolby Atmos when the frame carries
 // joint object coding.
-void eac3(std::span<const std::byte> frame, Stream& made) {
+void read_eac3(std::span<const std::byte> frame, Stream& made) {
     std::string layout;
     std::uint64_t bytes = 0;
     std::uint32_t rate = 0;
@@ -304,7 +304,7 @@ void eac3(std::span<const std::byte> frame, Stream& made) {
 // unit with one, as AC-3 frames may come first on Blu-ray) gives the rate, the channels of the
 // 8-channel presentation (of the 6-channel one without it), the peak data rate and the 16-channel
 // presentation of Dolby Atmos. Lossless at a varying bitrate.
-void truehd(std::span<const std::byte> whole, Stream& made) {
+void read_truehd(std::span<const std::byte> whole, Stream& made) {
     std::size_t sync = 4;
 
     while (sync + 4 <= whole.size() && word_at(whole, sync) != 0xF8726FBA) ++sync;
@@ -391,7 +391,7 @@ void truehd(std::span<const std::byte> whole, Stream& made) {
 // alone, which names the profile: MA with XLL (lossless, varying), HRA with XBR, X96 or XXCH,
 // Express with LBR; DTS:X joins the name. The core's layout counts only when the container gives
 // as many channels, or none: a 7.1 MA keeps a 5.1 core.
-void dts(std::span<const std::byte> frame, Stream& made) {
+void read_dts(std::span<const std::byte> frame, Stream& made) {
     std::size_t extension = 0;
     std::string layout;
     std::optional<std::uint32_t> bitrate;
@@ -455,7 +455,7 @@ void dts(std::span<const std::byte> frame, Stream& made) {
 
 // AAC in an ADTS header (MPEG-TS): the profile and the layout of its object type and channel
 // configuration.
-void adts(std::span<const std::byte> frame, Stream& made) {
+void read_adts(std::span<const std::byte> frame, Stream& made) {
     Bits bits{frame};
 
     if (bits.read(12) != 0xFFF) return;
@@ -491,7 +491,7 @@ void adts(std::span<const std::byte> frame, Stream& made) {
 // profile, the bitrate and its mode, whether it is lossless, the peak bitrate. What the container
 // said of the channels, the rate and the bitrate stays; a frame that is not what the codec says
 // tells nothing.
-void sounded(std::span<const std::byte> frame, Stream& made) {
+void read_sound(std::span<const std::byte> frame, Stream& made) {
     const std::string& codec = made.codec;
 
     if (codec == "ac3" || codec == "eac3") {
@@ -499,21 +499,21 @@ void sounded(std::span<const std::byte> frame, Stream& made) {
 
         const unsigned bsid = std::to_integer<unsigned>(frame[5]) >> 3;
 
-        if (bsid <= 10) ac3(frame, made);
-        else if (bsid <= 16) eac3(frame, made);
+        if (bsid <= 10) read_ac3(frame, made);
+        else if (bsid <= 16) read_eac3(frame, made);
     } else if (codec == "truehd") {
-        truehd(frame, made);
+        read_truehd(frame, made);
     } else if (codec == "dts") {
-        dts(frame, made);
+        read_dts(frame, made);
     } else if (codec == "aac") {
-        adts(frame, made);
+        read_adts(frame, made);
     }
 }
 
 // AAC's AudioSpecificConfig (in Matroska's CodecPrivate, in MP4's esds): the profile of its
 // object type (HE-AAC with SBR, HE-AACv2 with PS as well), the rate of its index and the layout
 // of its channel configuration.
-void aac_configured(std::span<const std::byte> config, Stream& made) {
+void read_aac_config(std::span<const std::byte> config, Stream& made) {
     Bits bits{config};
     auto object = static_cast<unsigned>(bits.read(5));
 
@@ -549,7 +549,7 @@ void aac_configured(std::span<const std::byte> config, Stream& made) {
 
 // Opus by its channels and its mapping family: family 0 is mono or stereo, family 1 the layouts
 // of Vorbis up to eight channels; others are not named.
-void opus_configured(unsigned channels, unsigned family, Stream& made) {
+void read_opus_config(unsigned channels, unsigned family, Stream& made) {
     made.lossless = false;
 
     if ((family == 0 && channels >= 1 && channels <= 2) || (family == 1 && channels >= 1 && channels < opus_layouts.size()))

@@ -176,7 +176,7 @@ std::span<const std::byte> Reading::bytes(std::size_t much) { return taken(much)
 std::span<const std::byte> Reading::rest() { return taken(from_.size() - at_); }
 
 // Throws `Trouble` malformed when anything is left.
-void Reading::ended() const {
+void Reading::check_ended() const {
     if (at_ != from_.size()) throw Trouble{Kind::malformed, "The renderer broke the protocol: a frame longer than what it says."};
 }
 
@@ -188,7 +188,7 @@ Hello greeting(std::span<const std::byte> payload) {
     made.version = from.u32();
     made.engine = from.text();
     made.abilities = from.u8();
-    from.ended();
+    from.check_ended();
 
     return made;
 }
@@ -203,7 +203,7 @@ Trouble failure(std::span<const std::byte> payload) {
     const std::uint8_t kind = from.u8();
     std::string said = from.text();
 
-    from.ended();
+    from.check_ended();
 
     if (kind > static_cast<std::uint8_t>(Kind::other)) throw Trouble{Kind::malformed, "The renderer broke the protocol: a trouble of no kind."};
 
@@ -254,7 +254,7 @@ std::vector<docs::Page> paged(std::span<const std::byte> payload) {
         if (one.width <= 0 || one.height <= 0) throw Trouble{Kind::malformed, "The renderer broke the protocol: a page of no area."};
     }
 
-    from.ended();
+    from.check_ended();
 
     return made;
 }
@@ -289,7 +289,7 @@ std::vector<docs::Letter> lettered(std::span<const std::byte> payload) {
             throw Trouble{Kind::malformed, "The renderer broke the protocol: a letter not within its page."};
     }
 
-    from.ended();
+    from.check_ended();
 
     return made;
 }
@@ -340,7 +340,7 @@ Changed changing(std::span<const std::byte> payload) {
     made.loading = flag();
     made.back = flag();
     made.forward = flag();
-    from.ended();
+    from.check_ended();
 
     return made;
 }
@@ -367,7 +367,7 @@ Refused refusing(std::span<const std::byte> payload) {
     made.view = from.u32();
     made.reason = from.u8();
     made.address = said(from);
-    from.ended();
+    from.check_ended();
 
     if (made.reason > last_refusal) throw Trouble{Kind::malformed, "The renderer broke the protocol: a refusal of no reason."};
 
@@ -383,7 +383,7 @@ std::uint32_t losing(std::span<const std::byte> payload) {
     Reading from{payload};
     const std::uint32_t made = from.u32();
 
-    from.ended();
+    from.check_ended();
 
     return made;
 }

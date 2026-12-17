@@ -140,31 +140,31 @@ class Writer {
 public:
     // The lowest `much` bits of `value`.
     void put(std::uint64_t value, unsigned much) {
-        for (unsigned bit = much; bit > 0; --bit) pushed(((value >> (bit - 1)) & 1u) != 0);
+        for (unsigned bit = much; bit > 0; --bit) put_bit(((value >> (bit - 1)) & 1u) != 0);
     }
 
     // `value` in two's complement of `much` bits.
     void put_signed(std::int64_t value, unsigned much) { put(static_cast<std::uint64_t>(value), much); }
 
     // `zeros` zero bits and a one.
-    void unary(std::uint64_t zeros) {
-        for (std::uint64_t one = 0; one < zeros; ++one) pushed(false);
+    void put_unary(std::uint64_t zeros) {
+        for (std::uint64_t one = 0; one < zeros; ++one) put_bit(false);
 
-        pushed(true);
+        put_bit(true);
     }
 
     // `value` in Rice code with `parameter`: folded to unsigned, the high part in unary, the low
     // bits as they are.
-    void rice(std::int64_t value, unsigned parameter) {
+    void put_rice(std::int64_t value, unsigned parameter) {
         const std::uint64_t folded = value >= 0 ? 2 * static_cast<std::uint64_t>(value) : 2 * static_cast<std::uint64_t>(-value) - 1;
 
-        unary(folded >> parameter);
+        put_unary(folded >> parameter);
         put(folded, parameter);
     }
 
     // Zeros up to a whole byte.
     void align() {
-        while (filled_ % 8 != 0) pushed(false);
+        while (filled_ % 8 != 0) put_bit(false);
     }
 
     // The bytes so far.
@@ -172,7 +172,7 @@ public:
 
 private:
     // One bit.
-    void pushed(bool one) {
+    void put_bit(bool one) {
         if (filled_ % 8 == 0) bytes_.push_back(std::byte{0});
 
         if (one) bytes_.back() |= static_cast<std::byte>(0x80u >> (filled_ % 8));
@@ -229,7 +229,7 @@ struct Header {
 }
 
 // A verbatim subframe of `samples` of `depth` bits.
-void verbatim(Writer& out, const std::vector<std::int64_t>& samples, unsigned depth) {
+void put_verbatim(Writer& out, const std::vector<std::int64_t>& samples, unsigned depth) {
     out.put(0, 1);
     out.put(1, 6);
     out.put(0, 1);
@@ -240,7 +240,7 @@ void verbatim(Writer& out, const std::vector<std::int64_t>& samples, unsigned de
 // A residual in Rice partitions: method 0 (4-bit parameters) or 1 (5-bit), one parameter per
 // partition, an escaped one taking `raw` bits a sample; the first partition is short by `order`
 // warm-up samples.
-void residual(Writer& out, unsigned method, const std::vector<std::optional<unsigned>>& parameters, unsigned raw, std::size_t order,
+void put_residual(Writer& out, unsigned method, const std::vector<std::optional<unsigned>>& parameters, unsigned raw, std::size_t order,
               const std::vector<std::int64_t>& values) {
     const auto split = static_cast<unsigned>(std::countr_zero(parameters.size()));
     const std::size_t per = (values.size() + order) >> split;
@@ -260,7 +260,7 @@ void residual(Writer& out, unsigned method, const std::vector<std::optional<unsi
         } else {
             out.put(*parameters[part], method == 0 ? 4 : 5);
 
-            for (std::size_t one = 0; one < count; ++one) out.rice(values[at++], *parameters[part]);
+            for (std::size_t one = 0; one < count; ++one) out.put_rice(values[at++], *parameters[part]);
         }
     }
 }
@@ -410,7 +410,7 @@ TRIAL("Sound check: a FLAC frame larger than first asked for is asked for again 
 
     const std::vector<std::int64_t> samples = ramp(32768, 16);
     Bytes raw = info.bytes();
-    const Bytes frame = flac_frame(Header{.block = 15, .depth = 4}, [&samples](Writer& out) { verbatim(out, samples, 16); });
+    const Bytes frame = flac_frame(Header{.block = 15, .depth = 4}, [&samples](Writer& out) { put_verbatim(out, samples, 16); });
 
     raw.insert(raw.end(), frame.begin(), frame.end());
 
@@ -443,7 +443,7 @@ TRIAL("Sound check: samples of 12 and 20 bits go into MD5 in two and three bytes
 
         const std::vector<std::int64_t> samples = ramp(192, depth);
         Bytes raw = info.bytes();
-        const Bytes frame = flac_frame(Header{.depth = code}, [&samples, depth](Writer& out) { verbatim(out, samples, depth); });
+        const Bytes frame = flac_frame(Header{.depth = code}, [&samples, depth](Writer& out) { put_verbatim(out, samples, depth); });
 
         raw.insert(raw.end(), frame.begin(), frame.end());
 
@@ -800,7 +800,7 @@ TRIAL("FLAC frames: every code of the block size, the explicit ones as one less"
 
     for (const auto& [code, more, size] : codes) {
         const std::vector<std::int64_t> samples = ramp(size, 8);
-        const Bytes frame = flac_frame(Header{.block = code, .block_more = more, .depth = 1}, [&samples](Writer& out) { verbatim(out, samples, 8); });
+        const Bytes frame = flac_frame(Header{.block = code, .block_more = more, .depth = 1}, [&samples](Writer& out) { put_verbatim(out, samples, 8); });
 
         OUGHT(decoded(frame, {44100, 1, 8}) == std::vector<std::vector<std::int64_t>>{samples});
     }
@@ -814,7 +814,7 @@ TRIAL("FLAC frames: every code of the rate, and a rate other than the stream's i
         {8, 0, 32000}, {9, 0, 44100},  {10, 0, 48000}, {11, 0, 96000}, {12, 44, 44000}, {13, 22050, 22050}, {14, 4410, 44100}};
     const std::vector<std::int64_t> samples = ramp(192, 8);
     const auto frame = [&samples](unsigned code, std::uint64_t more) {
-        return flac_frame(Header{.rate = code, .rate_more = more, .depth = 1}, [&samples](Writer& out) { verbatim(out, samples, 8); });
+        return flac_frame(Header{.rate = code, .rate_more = more, .depth = 1}, [&samples](Writer& out) { put_verbatim(out, samples, 8); });
     };
 
     for (const auto& [code, more, rate] : codes) {
@@ -829,8 +829,8 @@ TRIAL("FLAC frames: every code of the rate, and a rate other than the stream's i
 TRIAL("FLAC frames: every code of the depth, the extremes of each, and a depth other than the stream's is broken") {
     for (const auto& [code, depth] : std::vector<std::pair<unsigned, std::uint16_t>>{{1, 8}, {2, 12}, {4, 16}, {5, 20}, {6, 24}, {7, 32}}) {
         const std::vector<std::int64_t> samples{-(std::int64_t{1} << (depth - 1)), (std::int64_t{1} << (depth - 1)) - 1, 0, -1, 1};
-        const Bytes frame = flac_frame(Header{.depth = code}, [&samples, depth](Writer& out) { verbatim(out, std::vector<std::int64_t>(192, samples[0]), depth); });
-        const Bytes varied = flac_frame(Header{.block = 6, .block_more = 4, .depth = code}, [&samples, depth](Writer& out) { verbatim(out, samples, depth); });
+        const Bytes frame = flac_frame(Header{.depth = code}, [&samples, depth](Writer& out) { put_verbatim(out, std::vector<std::int64_t>(192, samples[0]), depth); });
+        const Bytes varied = flac_frame(Header{.block = 6, .block_more = 4, .depth = code}, [&samples, depth](Writer& out) { put_verbatim(out, samples, depth); });
 
         OUGHT(decoded(frame, {44100, 1, depth}).has_value());
         OUGHT(decoded(varied, {44100, 1, depth}) == std::vector<std::vector<std::int64_t>>{samples});
@@ -839,13 +839,13 @@ TRIAL("FLAC frames: every code of the depth, the extremes of each, and a depth o
 
     const std::vector<std::int64_t> samples = ramp(192, 16);
 
-    OUGHT(decoded(flac_frame(Header{.depth = 0}, [&samples](Writer& out) { verbatim(out, samples, 16); }), {44100, 1, 16}).has_value());
-    OUGHT(state_of(flac_frame(Header{.depth = 3}, [&samples](Writer& out) { verbatim(out, samples, 16); }), {44100, 1, 16}) == checking::Frame::State::broken);
+    OUGHT(decoded(flac_frame(Header{.depth = 0}, [&samples](Writer& out) { put_verbatim(out, samples, 16); }), {44100, 1, 16}).has_value());
+    OUGHT(state_of(flac_frame(Header{.depth = 3}, [&samples](Writer& out) { put_verbatim(out, samples, 16); }), {44100, 1, 16}) == checking::Frame::State::broken);
 }
 
 TRIAL("FLAC frames: the coded number of one to seven bytes; a stray or a missing continuation is broken") {
     const std::vector<std::int64_t> samples = ramp(192, 8);
-    const auto frame = [&samples](std::vector<std::uint8_t> number) { return flac_frame(Header{.depth = 1, .number = std::move(number)}, [&samples](Writer& out) { verbatim(out, samples, 8); }); };
+    const auto frame = [&samples](std::vector<std::uint8_t> number) { return flac_frame(Header{.depth = 1, .number = std::move(number)}, [&samples](Writer& out) { put_verbatim(out, samples, 8); }); };
 
     for (const std::vector<std::uint8_t>& number : std::vector<std::vector<std::uint8_t>>{
              {0x7F}, {0xC2, 0x80}, {0xE0, 0xA0, 0x80}, {0xF0, 0x90, 0x80, 0x80}, {0xF8, 0x88, 0x80, 0x80, 0x80}, {0xFC, 0x84, 0x80, 0x80, 0x80, 0x80},
@@ -858,7 +858,7 @@ TRIAL("FLAC frames: the coded number of one to seven bytes; a stray or a missing
 
 TRIAL("FLAC frames: a wrong sync, reserved bit, CRC or channel count is broken, a short frame cut") {
     const std::vector<std::int64_t> samples = ramp(192, 8);
-    const auto write = [&samples](Writer& out) { verbatim(out, samples, 8); };
+    const auto write = [&samples](Writer& out) { put_verbatim(out, samples, 8); };
     const checking::Format format{44100, 1, 8};
     const Bytes whole = flac_frame(Header{.depth = 1}, write);
 
@@ -882,7 +882,7 @@ TRIAL("FLAC frames: a wrong sync, reserved bit, CRC or channel count is broken, 
         out.put(0, 4);
         out.put(0, 5);
 
-        for (int one = 0; one < 192; ++one) out.unary(0);
+        for (int one = 0; one < 192; ++one) out.put_unary(0);
     });
 
     OUGHT(state_of(reserved, format) == checking::Frame::State::broken);
@@ -914,7 +914,7 @@ TRIAL("FLAC frames: constant, fixed of each order, LPC, escaped and 5-bit partit
 
             for (unsigned one = 0; one < order; ++one) out.put_signed(warm[one], 16);
 
-            residual(out, 0, {2u, 3u}, 0, order, values);
+            put_residual(out, 0, {2u, 3u}, 0, order, values);
         });
 
         OUGHT(decoded(frame, format) == std::vector<std::vector<std::int64_t>>{wanted});
@@ -950,7 +950,7 @@ TRIAL("FLAC frames: constant, fixed of each order, LPC, escaped and 5-bit partit
 
             for (const std::int64_t one : coefficients) out.put_signed(one, 12);
 
-            residual(out, method, {std::nullopt, 0u, method == 0 ? 3u : 17u, 2u}, 6, 3, values);
+            put_residual(out, method, {std::nullopt, 0u, method == 0 ? 3u : 17u, 2u}, 6, 3, values);
         });
 
         OUGHT(decoded(frame, format) == std::vector<std::vector<std::int64_t>>{wanted});
@@ -970,7 +970,7 @@ TRIAL("FLAC frames: constant, fixed of each order, LPC, escaped and 5-bit partit
         out.put(0, 1);
         out.put(1, 6);
         out.put(1, 1);
-        out.unary(2);
+        out.put_unary(2);
 
         for (const std::int64_t one : small) out.put_signed(one, 13);
     });
@@ -995,8 +995,8 @@ TRIAL("FLAC frames: left and side, side and right, mid and side, the side one bi
 
     for (const auto& [assignment, first, first_depth, second, second_depth] : stereo) {
         const Bytes frame = flac_frame(Header{.block = 6, .block_more = 5, .assignment = assignment, .depth = 4}, [&](Writer& out) {
-            verbatim(out, first, first_depth);
-            verbatim(out, second, second_depth);
+            put_verbatim(out, first, first_depth);
+            put_verbatim(out, second, second_depth);
         });
 
         OUGHT(decoded(frame, {44100, 2, 16}) == (std::vector<std::vector<std::int64_t>>{left, right}));

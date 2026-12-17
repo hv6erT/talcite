@@ -182,7 +182,7 @@ struct Frame {
 
 // A picture: only its header (type, role, description) is parsed from the piece; the bytes are read
 // when someone asks for them.
-Task<void> picture(Walk& body, const Frame& frame, Gathered& out) {
+Task<void> read_picture(Walk& body, const Frame& frame, Gathered& out) {
     const std::uint64_t size = body.left();
     const Bytes head = co_await body.take(static_cast<std::size_t>(std::min<std::uint64_t>(size, picture_head)));
 
@@ -193,14 +193,14 @@ Task<void> picture(Walk& body, const Frame& frame, Gathered& out) {
     std::string type;
 
     if (frame.version == 2) {
-        if (head.size() < 5) co_return out.damaged();
+        if (head.size() < 5) co_return out.damage();
 
         type = latin1(std::span{head}.subspan(1, 3));
         at = 4;
     } else {
         const Cut cut = terminated(std::span{head}.subspan(1), 0);
 
-        if (cut.taken == head.size() - 1 && cut.text == cut.taken) co_return out.damaged();
+        if (cut.taken == head.size() - 1 && cut.text == cut.taken) co_return out.damage();
 
         type = latin1(std::span{head}.subspan(1, cut.text));
         at = 1 + cut.taken;
@@ -209,12 +209,12 @@ Task<void> picture(Walk& body, const Frame& frame, Gathered& out) {
     // A picture given as a link instead of bytes: there is nothing to hand out.
     if (type == "-->") co_return;
 
-    if (at >= head.size()) co_return out.damaged();
+    if (at >= head.size()) co_return out.damage();
 
     const std::uint32_t kind = sample(head[at++]);
     const Cut said = terminated(std::span{head}.subspan(at), encoding);
 
-    if (said.text == said.taken && at + said.taken == head.size() && head.size() < size) co_return out.damaged();
+    if (said.text == said.taken && at + said.taken == head.size() && head.size() < size) co_return out.damage();
 
     bool big = false;
     std::string described = decoded(std::span{head}.subspan(at, said.text), encoding, big);
@@ -239,17 +239,17 @@ Task<void> picture(Walk& body, const Frame& frame, Gathered& out) {
 
     Bytes taken = co_await body.take(static_cast<std::size_t>(data));
 
-    out.took(std::move(taken));
+    out.hand_over(std::move(taken));
 }
 
 // Parses the content of one frame: APIC goes to the picture list; URL frames, UFID, TXXX and WXXX,
 // COMM and USLT, and text frames become fields; any other frame is ignored. Content over
 // `most_text` is skipped, and while the bytes of a picture are wanted only pictures are looked at.
-Task<void> frame_read(Walk& body, const Frame& frame, Gathered& out) {
+Task<void> read_frame(Walk& body, const Frame& frame, Gathered& out) {
     const std::string& id = frame.id;
 
     if (id == "APIC") {
-        co_await picture(body, frame, out);
+        co_await read_picture(body, frame, out);
 
         co_return;
     }
@@ -266,7 +266,7 @@ Task<void> frame_read(Walk& body, const Frame& frame, Gathered& out) {
 
     // URL frames: just the address, in Latin-1, without an encoding byte.
     if (id[0] == 'W' && id != "WXXX") {
-        if (std::string url = latin1(all); !url.empty()) out.field(Scheme::id3v2, id, std::move(url));
+        if (std::string url = latin1(all); !url.empty()) out.add_field(Scheme::id3v2, id, std::move(url));
 
         co_return;
     }
@@ -277,12 +277,12 @@ Task<void> frame_read(Walk& body, const Frame& frame, Gathered& out) {
     if (id == "UFID") {
         const Cut owner = terminated(all, 0);
 
-        out.field(Scheme::id3v2, "UFID:" + latin1(all.first(owner.text)), latin1(all.subspan(owner.taken)));
+        out.add_field(Scheme::id3v2, "UFID:" + latin1(all.first(owner.text)), latin1(all.subspan(owner.taken)));
 
         co_return;
     }
 
-    if (encoding > 3) co_return out.damaged();
+    if (encoding > 3) co_return out.damage();
 
     if (id == "TXXX" || id == "WXXX") {
         const Cut cut = terminated(rest, encoding);
@@ -291,19 +291,19 @@ Task<void> frame_read(Walk& body, const Frame& frame, Gathered& out) {
 
         if (id == "WXXX") {
             if (std::string url = latin1(rest.subspan(cut.taken)); !url.empty())
-                out.field(Scheme::id3v2, key, std::move(url));
+                out.add_field(Scheme::id3v2, key, std::move(url));
 
             co_return;
         }
 
         for (std::string& one : values(rest.subspan(cut.taken), encoding))
-            out.field(Scheme::id3v2, key, std::move(one));
+            out.add_field(Scheme::id3v2, key, std::move(one));
 
         co_return;
     }
 
     if (id == "COMM" || id == "USLT") {
-        if (rest.size() < 3) co_return out.damaged();
+        if (rest.size() < 3) co_return out.damage();
 
         const std::span<const std::byte> text = rest.subspan(3);
         const Cut cut = terminated(text, encoding);
@@ -311,13 +311,13 @@ Task<void> frame_read(Walk& body, const Frame& frame, Gathered& out) {
         const std::string said = decoded(text.first(cut.text), encoding, big);
         std::string body_text = decoded(text.subspan(cut.taken), encoding, big);
 
-        if (!body_text.empty()) out.field(Scheme::id3v2, said.empty() ? id : id + ":" + said, std::move(body_text));
+        if (!body_text.empty()) out.add_field(Scheme::id3v2, said.empty() ? id : id + ":" + said, std::move(body_text));
 
         co_return;
     }
 
     if (id[0] == 'T')
-        for (std::string& one : values(rest, encoding)) out.field(Scheme::id3v2, id, std::move(one));
+        for (std::string& one : values(rest, encoding)) out.add_field(Scheme::id3v2, id, std::move(one));
 }
 
 // Whether a frame header, padding or the end lies at `at` in the content. It recognizes 2.4 sizes
@@ -338,21 +338,21 @@ Task<bool> framed_at(Reader& from, std::uint64_t at, std::uint64_t end) {
 
 // The frames of a tag, from the current position to the end of the cursor. The content of a frame
 // is unsynchronized first and inflated after, as 2.4 orders it.
-Task<void> frames(Walk& body, std::uint8_t version, bool resync_all, Gathered& out) {
+Task<void> read_frames(Walk& body, std::uint8_t version, bool resync_all, Gathered& out) {
     const std::size_t named = version == 2 ? 3 : 4;
     const std::size_t headed = version == 2 ? 6 : 10;
 
     while (body.left() >= headed && !out.done()) {
         const std::uint64_t began = body.at();
 
-        co_await body.need(headed);
+        co_await body.load(headed);
 
         if (body.ahead(std::string_view{"\0", 1})) co_return;
 
         const std::string raw_id = body.chars(named);
 
         if (!std::all_of(raw_id.begin(), raw_id.end(), [](char one) { return frame_char(static_cast<unsigned char>(one)); }))
-            co_return out.damaged();
+            co_return out.damage();
 
         std::uint32_t size = 0;
         std::uint16_t flags = 0;
@@ -385,7 +385,7 @@ Task<void> frames(Walk& body, std::uint8_t version, bool resync_all, Gathered& o
             flags = body.be16();
         }
 
-        if (size > body.left()) out.damaged();
+        if (size > body.left()) out.damage();
 
         Walk part = body.part(size);
         Frame frame{spelled(raw_id), version, false};
@@ -408,7 +408,7 @@ Task<void> frames(Walk& body, std::uint8_t version, bool resync_all, Gathered& o
 
             // A compressed frame has to state its size after inflating (the data length indicator).
             if (compressed && (flags & 0x0001) == 0) {
-                out.damaged();
+                out.damage();
 
                 continue;
             }
@@ -422,7 +422,7 @@ Task<void> frames(Walk& body, std::uint8_t version, bool resync_all, Gathered& o
 
         if (frame.resync || compressed) {
             if (part.left() > most_block) {
-                if (compressed) out.damaged();
+                if (compressed) out.damage();
 
                 continue;
             }
@@ -435,7 +435,7 @@ Task<void> frames(Walk& body, std::uint8_t version, bool resync_all, Gathered& o
                 std::optional<Bytes> made = inflated(content, most_block, out);
 
                 if (!made) {
-                    out.damaged();
+                    out.damage();
 
                     continue;
                 }
@@ -446,12 +446,12 @@ Task<void> frames(Walk& body, std::uint8_t version, bool resync_all, Gathered& o
             Held held{std::move(content)};
             Walk inner = co_await Walk::over(held);
 
-            co_await frame_read(inner, frame, out);
+            co_await read_frame(inner, frame, out);
 
             continue;
         }
 
-        co_await frame_read(part, frame, out);
+        co_await read_frame(part, frame, out);
     }
 }
 
@@ -484,7 +484,7 @@ Task<std::uint64_t> id3v2(Walk& walk, Gathered& out) {
 
         if (!tagged) break;
 
-        co_await walk.need(10);
+        co_await walk.load(10);
 
         const Bytes head = walk.bytes(10);
         const std::uint8_t version = static_cast<std::uint8_t>(sample(head[3]));
@@ -492,7 +492,7 @@ Task<std::uint64_t> id3v2(Walk& walk, Gathered& out) {
         const std::uint32_t size = synchsafe_value(std::span{head}.subspan(6, 4));
         const std::uint64_t ending = walk.at() + size + (version == 4 && (flags & 0x10) != 0 ? 10 : 0);
 
-        if (size > walk.left()) out.damaged();
+        if (size > walk.left()) out.damage();
 
         Walk body = walk.part(size);
 
@@ -507,7 +507,7 @@ Task<std::uint64_t> id3v2(Walk& walk, Gathered& out) {
         // its own flags as well.
         if (version < 4 && (flags & 0x80) != 0) {
             if (body.left() > most_block) {
-                out.damaged();
+                out.damage();
 
                 continue;
             }
@@ -517,24 +517,24 @@ Task<std::uint64_t> id3v2(Walk& walk, Gathered& out) {
             Walk inner = co_await Walk::over(held);
 
             if (version == 3 && (flags & 0x40) != 0) {
-                co_await inner.need(4);
+                co_await inner.load(4);
 
                 inner.skip(inner.be32());
             }
 
-            co_await frames(inner, version, false, out);
+            co_await read_frames(inner, version, false, out);
 
             continue;
         }
 
         if (version == 3 && (flags & 0x40) != 0) {
-            co_await body.need(4);
+            co_await body.load(4);
 
             body.skip(body.be32());
         }
 
         if (version == 4 && (flags & 0x40) != 0) {
-            co_await body.need(4);
+            co_await body.load(4);
 
             const Bytes four = body.bytes(4);
 
@@ -543,7 +543,7 @@ Task<std::uint64_t> id3v2(Walk& walk, Gathered& out) {
 
         const bool resync_all = version == 4 && (flags & 0x80) != 0;
 
-        co_await frames(body, version, resync_all, out);
+        co_await read_frames(body, version, resync_all, out);
     }
 
     co_return walk.at();
@@ -559,7 +559,7 @@ Task<std::uint64_t> id3v1(Reader& from, std::uint64_t size, std::uint64_t end, G
 
     Walk walk{from, size, end - 128, end};
 
-    co_await walk.need(128);
+    co_await walk.load(128);
 
     const Bytes tag = walk.bytes(128);
 
@@ -580,7 +580,7 @@ Task<std::uint64_t> id3v1(Reader& from, std::uint64_t size, std::uint64_t end, G
     };
 
     const auto put = [&](std::string_view key, std::string value) {
-        if (!value.empty()) out.field(Scheme::id3v1, key, std::move(value));
+        if (!value.empty()) out.add_field(Scheme::id3v1, key, std::move(value));
     };
 
     put("title", text(3, 30));
@@ -594,9 +594,9 @@ Task<std::uint64_t> id3v1(Reader& from, std::uint64_t size, std::uint64_t end, G
 
     put("comment", text(97, tracked ? 28 : 30));
 
-    if (tracked) out.field(Scheme::id3v1, "track", static_cast<std::int64_t>(sample(all[126])));
+    if (tracked) out.add_field(Scheme::id3v1, "track", static_cast<std::int64_t>(sample(all[126])));
 
-    if (sample(all[127]) != 0xFF) out.field(Scheme::id3v1, "genre", static_cast<std::int64_t>(sample(all[127])));
+    if (sample(all[127]) != 0xFF) out.add_field(Scheme::id3v1, "genre", static_cast<std::int64_t>(sample(all[127])));
 
     co_return end - 128;
 }

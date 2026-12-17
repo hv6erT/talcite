@@ -521,7 +521,7 @@ public:
 
                 alone.text.clear();
                 text::append_utf8(alone.text, accent_spacing(mark));
-                placed_(std::move(alone));
+                place(std::move(alone));
             }
         }
 
@@ -530,7 +530,7 @@ public:
 
             unknown_.reset();
 
-            if (!over(held, one)) placed_(std::move(held));
+            if (!over(held, one)) place(std::move(held));
         }
 
         if (one.text == replacement) {
@@ -539,12 +539,12 @@ public:
             return;
         }
 
-        placed_(std::move(one));
+        place(std::move(one));
     }
 
     // The last glyph added, the one held back included, made to end at (`x`, `y`): the glyphs that
     // the text of marked content (its ActualText) stands for are covered by its first one.
-    void widened(double x, double y) {
+    void widen(double x, double y) {
         Placed* held = accent_ ? &accent_->second : unknown_ ? &*unknown_ : last_ ? &*last_ : nullptr;
 
         if (held == nullptr) return;
@@ -561,7 +561,7 @@ public:
     // The page's paragraphs, the text gathered so far ended.
     [[nodiscard]] std::vector<Paragraph> ended() {
         if (unknown_) {
-            placed_(std::move(*unknown_));
+            place(std::move(*unknown_));
             unknown_.reset();
         }
 
@@ -571,10 +571,10 @@ public:
             alone.text.clear();
             text::append_utf8(alone.text, accent_spacing(accent_->first));
             accent_.reset();
-            placed_(std::move(alone));
+            place(std::move(alone));
         }
 
-        closed();
+        end_paragraph();
 
         return std::move(blocks_);
     }
@@ -647,7 +647,7 @@ private:
     }
 
     // The glyph `one` put on the line it belongs to.
-    void placed_(Placed one) {
+    void place(Placed one) {
         const double tall = std::max({one.height, line_ ? line_->height : 0.0, 1e-6});
 
         if (line_) {
@@ -660,12 +660,12 @@ private:
             if (dot > 0.95 && std::abs(across) <= 0.5 * tall && along >= -tall) {
                 if (along > 0.2 * tall && !line_->text.empty() && line_->text.back() != ' ' && one.text.front() != ' ') line_->text += ' ';
 
-                appended(*line_, one);
+                append_glyph(*line_, one);
             } else {
-                newline(one);
+                new_line(one);
             }
         } else {
-            started(one);
+            start_line(one);
         }
 
         last_ = std::move(one);
@@ -673,7 +673,7 @@ private:
 
     // `one` appended to `line`, a space after a space dropped; in a link, the stretch of the link
     // before it goes on over it (and over a space between them), or a new one starts.
-    static void appended(Line& line, const Placed& one) {
+    static void append_glyph(Line& line, const Placed& one) {
         if (one.text == " " && (line.text.empty() || line.text.back() == ' ')) {
             line.end_x = one.end_x;
             line.end_y = one.end_y;
@@ -699,25 +699,25 @@ private:
 
     // A new line for `one`: in the same paragraph when it is below the last line by less than one
     // and a half times the step between lines, else in a new one.
-    void newline(const Placed& one) {
+    void new_line(const Placed& one) {
         const double down = (one.x - line_->x) * line_->along_y + (one.y - line_->y) * -line_->along_x;
         const double pitch = step_ > 0 ? step_ : 1.2 * std::max(line_->height, 1e-6);
         const bool same = down > 0.25 * line_->height && down <= 1.5 * pitch;
 
-        lined();
+        end_line();
 
         if (same) {
             step_ = step_ > 0 ? std::min(step_, down) : down;
             paragraph_ += '\n';
         } else {
-            closed();
+            end_paragraph();
         }
 
-        started(one);
+        start_line(one);
     }
 
     // A line started with `one`.
-    void started(const Placed& one) {
+    void start_line(const Placed& one) {
         Line made;
 
         made.x = one.x;
@@ -728,12 +728,12 @@ private:
         made.end_x = one.x;
         made.end_y = one.y;
         line_ = std::move(made);
-        appended(*line_, one);
+        append_glyph(*line_, one);
     }
 
     // The line being gathered added to the paragraph, its spaces at the ends trimmed, its stretches
     // in links with it.
-    void lined() {
+    void end_line() {
         if (!line_) return;
 
         std::string_view text = line_->text;
@@ -756,8 +756,8 @@ private:
     }
 
     // The paragraph being gathered ended.
-    void closed() {
-        lined();
+    void end_paragraph() {
+        end_line();
 
         while (!paragraph_.empty() && paragraph_.back() == '\n') paragraph_.pop_back();
 
@@ -785,7 +785,7 @@ private:
 // one read only for its codespace), at most `most_mapped` codes: begincodespacerange,
 // beginbfchar and beginbfrange, whose destination is UTF-16BE, its last unit counted up through
 // the range, or an array of one destination a code.
-void mapped(std::span<const std::byte> data, Font& into, bool characters) {
+void read_cmap(std::span<const std::byte> data, Font& into, bool characters) {
     Tokens tokens{data};
     std::vector<Object> operands;
     std::size_t count = 0;
@@ -1104,7 +1104,7 @@ Task<void> read_composite(Session& session, const Dict& dict, Font& made) {
     } else if (pdf::stream_of(*encoding) != nullptr && made.codespace.empty()) {
         const std::optional<Bytes> embedded = co_await stream_data(session, encoding);
 
-        if (embedded && embedded->size() <= most_cmap) mapped(std::span<const std::byte>{*embedded}, made, false);
+        if (embedded && embedded->size() <= most_cmap) read_cmap(std::span<const std::byte>{*embedded}, made, false);
     }
 
     if (made.codespace.empty()) made.codespace.push_back(Codespace{2, 0, 0xFFFF});
@@ -1275,7 +1275,7 @@ Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
 
     const std::optional<Bytes> cmap = co_await stream_data(session, dict.find("ToUnicode"));
 
-    if (cmap && cmap->size() <= most_cmap) mapped(std::span<const std::byte>{*cmap}, *made, true);
+    if (cmap && cmap->size() <= most_cmap) read_cmap(std::span<const std::byte>{*cmap}, *made, true);
 
     if (composite) {
         co_await read_composite(session, dict, *made);
@@ -1403,14 +1403,14 @@ public:
                 text = line;
 
                 if (word != "T*" && !operands.empty())
-                    if (const std::string* shown = pdf::string_of(operands.back())) showed(*shown, state, text, marked);
+                    if (const std::string* shown = pdf::string_of(operands.back())) show_glyphs(*shown, state, text, marked);
             } else if (word == "Tj" && !operands.empty()) {
-                if (const std::string* shown = pdf::string_of(operands.back())) showed(*shown, state, text, marked);
+                if (const std::string* shown = pdf::string_of(operands.back())) show_glyphs(*shown, state, text, marked);
             } else if (word == "TJ" && !operands.empty()) {
                 if (const Array* parts = pdf::array_of(operands.back())) {
                     for (const Object& part : *parts) {
                         if (const std::string* shown = pdf::string_of(part)) {
-                            showed(*shown, state, text, marked);
+                            show_glyphs(*shown, state, text, marked);
                         } else if (const std::optional<double> shift = pdf::number_of(part); shift && std::isfinite(*shift)) {
                             const double by = -*shift / 1000 * state.size;
 
@@ -1419,7 +1419,7 @@ public:
                     }
                 }
             } else if (word == "Do" && !operands.empty() && depth < form_depth) {
-                if (const Name* name = pdf::name_of(operands[0])) co_await formed(resources, name->text, state.ctm, depth);
+                if (const Name* name = pdf::name_of(operands[0])) co_await run_form(resources, name->text, state.ctm, depth);
             } else if ((word == "BMC" || word == "BDC") && marked.size() >= most_marked) {
                 ++beyond;
             } else if (word == "BMC") {
@@ -1434,7 +1434,7 @@ public:
             } else if (word == "EMC") {
                 if (!marked.empty()) marked.pop_back();
             } else if (word == "BI") {
-                pictured(tokens);
+                skip_inline_picture(tokens);
             }
 
             operands.clear();
@@ -1455,7 +1455,7 @@ private:
     // that text and the others widen it to the end of the last of them, so that what follows the
     // marked content is spaced from all it covers; when the ActualText is empty, the glyphs within
     // it give no text at all.
-    void showed(std::string_view shown, const State& state, Matrix& text, std::vector<Span>& marked) {
+    void show_glyphs(std::string_view shown, const State& state, Matrix& text, std::vector<Span>& marked) {
         if (state.font == nullptr) return;
 
         const Font& font = *state.font;
@@ -1506,7 +1506,7 @@ private:
                                  (placed.y + placed.end_y) / 2 + 0.3 * placed.height * placed.along_x);
 
             if (actual != nullptr && actual->placed) {
-                if (!actual->text->empty()) layout_.widened(placed.end_x, placed.end_y);
+                if (!actual->text->empty()) layout_.widen(placed.end_x, placed.end_y);
 
                 continue;
             }
@@ -1557,7 +1557,7 @@ private:
     // The form that the resources `resources` name `name` run, from `ctm` times its matrix, with
     // its own resources or else these; its data decoded once for the page. Past `most_forms` forms
     // drawn the page is cut.
-    Task<void> formed(const Dict* resources, std::string_view name, Matrix ctm, std::size_t depth) {
+    Task<void> run_form(const Dict* resources, std::string_view name, Matrix ctm, std::size_t depth) {
         if (resources == nullptr) co_return;
 
         const Dict* objects = pdf::dict_of(*co_await session_.file.resolved(resources->find("XObject")));
@@ -1632,7 +1632,7 @@ private:
     }
 
     // Past an inline picture: its dictionary up to ID, then its data up to EI.
-    static void pictured(Tokens& tokens) {
+    static void skip_inline_picture(Tokens& tokens) {
         for (;;) {
             const Token token = tokens.next();
 
@@ -1660,7 +1660,7 @@ public:
 
     // The file opened and its pages listed. Throws `Trouble`: denied for an encrypted file,
     // malformed for one without a catalog.
-    Task<void> opened() {
+    Task<void> open() {
         auto session = std::make_unique<Session>(*from_, size_);
         const Dict* catalog = co_await session->file.opened();
 
@@ -1691,7 +1691,7 @@ public:
 
         busy_ = true;
 
-        if (!session_) co_await opened();
+        if (!session_) co_await open();
 
         if (which >= session_->leaves.size()) throw Trouble{Kind::other, "No such page."};
 
@@ -1831,7 +1831,7 @@ Task<std::shared_ptr<Prose>> prose(std::shared_ptr<meta::Reader> from) {
 
     auto made = std::make_shared<Read>(std::move(from), size);
 
-    co_await made->opened();
+    co_await made->open();
 
     co_return made;
 }

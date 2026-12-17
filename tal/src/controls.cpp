@@ -215,7 +215,7 @@ Sides boxed(const Style& style) {
 
 // The default of `told`, which `from` told: when nobody took it, the document of `from` opens its
 // address (`Document::follow`).
-void unheeded(const Node& from, const Followed& told) {
+void follow_unheeded(const Node& from, const Followed& told) {
     if (!told.taken() && from.document() != nullptr) from.document()->follow(told.address);
 }
 
@@ -232,7 +232,7 @@ namespace {
 // `wide` columns; a line `cut` short (the last a label shows of more) ends in `dots` right after
 // its text, the text cut at its end to leave room for them, the two standing together as
 // `justify` says.
-void written(Canvas& onto, int y, int wide, std::string_view whole, std::size_t from, std::size_t upto, const std::vector<Mark>& marks,
+void write_line(Canvas& onto, int y, int wide, std::string_view whole, std::size_t from, std::size_t upto, const std::vector<Mark>& marks,
              const std::vector<Look>& marked, Elide elide, Edge justify, const Look& plain, std::string_view dots, text::Rendering how, bool cut) {
     if (!cut) {
         (void)controlling::line(onto, {0, y}, wide, whole, from, upto, marks, marked, elide, justify, plain, dots, how);
@@ -268,7 +268,7 @@ Label::Label(std::string said) : text(*this, Effect::layout, std::move(said)) {
 
         what.take();
         notify(one);
-        controlling::unheeded(*this, one);
+        controlling::follow_unheeded(*this, one);
     }));
 }
 
@@ -287,7 +287,7 @@ std::string Label::linked(Spot at) const {
     const bool cut = *most_lines > 0 && std::cmp_equal(y + 1, *most_lines) && std::cmp_greater(shown.size(), *most_lines);
 
     return controlling::addressed(wide, at.x - in.left, rendering(), [&](Canvas& onto) {
-        written(onto, 0, wide, *text, shown[static_cast<std::size_t>(y)].from, shown[static_cast<std::size_t>(y)].upto, *marks, marked, *elide, *justify,
+        write_line(onto, 0, wide, *text, shown[static_cast<std::size_t>(y)].from, shown[static_cast<std::size_t>(y)].upto, *marks, marked, *elide, *justify,
                 look(), glyph("elide"), rendering(), cut);
     });
 }
@@ -367,7 +367,7 @@ void Label::paint(Canvas& onto) const {
     const std::size_t most = *most_lines > 0 ? std::min(shown.size(), static_cast<std::size_t>(*most_lines)) : shown.size();
 
     for (std::size_t y = 0; y < most && static_cast<int>(y) < onto.size().high; ++y)
-        written(onto, static_cast<int>(y), onto.size().wide, said, shown[y].from, shown[y].upto, all, marked, *elide, *justify, look(), glyph("elide"),
+        write_line(onto, static_cast<int>(y), onto.size().wide, said, shown[y].from, shown[y].upto, all, marked, *elide, *justify, look(), glyph("elide"),
                 rendering(), y + 1 == most && most < shown.size());
 }
 
@@ -605,7 +605,7 @@ public:
 
 protected:
     // Chooses the option `row`.
-    void taken(Node& owner, std::size_t row) override { static_cast<Select&>(owner).chosen = row; }
+    void take_row(Node& owner, std::size_t row) override { static_cast<Select&>(owner).chosen = row; }
 };
 
 // A selection of one of `options`, the option `which` chosen (the last when it is past the end), in

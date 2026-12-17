@@ -67,7 +67,7 @@ public:
     void grab() { capture(); }
 
     // Gives up wanting the focus, or wants it again.
-    void takes(bool on) { set_focusable(on); }
+    void set_takes_focus(bool on) { set_focusable(on); }
 
 protected:
     // As wide as given, one row.
@@ -340,7 +340,7 @@ TRIAL("Focus: an inactive node takes none, and making it inactive passes the foc
     stage.document.deliver_key(Key{Code::tab});
     OUGHT(stage.first->focused());
 
-    stage.first->takes(false);
+    stage.first->set_takes_focus(false);
     OUGHT(stage.last->focused());
 }
 

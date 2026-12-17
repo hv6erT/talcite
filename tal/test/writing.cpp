@@ -127,7 +127,7 @@ struct Written {
     }
 
     // What the mouse did at `at`, with the left button.
-    void mouse(Press press, Spot at, Mods mods = {}) {
+    void use_mouse(Press press, Spot at, Mods mods = {}) {
         document.mouse(press, MouseButton::left, at, mods);
         scene.wait(0ms);
     }
@@ -448,8 +448,8 @@ TRIAL("Editor: the mouse puts the cursor, selects and moves the view") {
     Editor& editor = *shown.editor;
 
     shown.document.focus();
-    shown.mouse(Press::down, {5, 0});
-    shown.mouse(Press::up, {5, 0});
+    shown.use_mouse(Press::down, {5, 0});
+    shown.use_mouse(Press::up, {5, 0});
 
     OUGHT(editor.focused());
     OUGHT(*editor.cursor == (Place{0, 5}));
@@ -462,16 +462,16 @@ TRIAL("Editor: the mouse puts the cursor, selects and moves the view") {
     OUGHT(*editor.cursor == (Place{0, 5}));
     OUGHT(!editor.selected().has_value());
 
-    shown.mouse(Press::down, {1, 0});
-    shown.mouse(Press::move, {3, 1});
-    shown.mouse(Press::up, {3, 1});
+    shown.use_mouse(Press::down, {1, 0});
+    shown.use_mouse(Press::move, {3, 1});
+    shown.use_mouse(Press::up, {3, 1});
 
     OUGHT(editor.selected() == (Range{Place{0, 1}, Place{1, 3}}));
 
-    shown.mouse(Press::down, {1, 1});
-    shown.mouse(Press::move, {3, 1});
-    shown.mouse(Press::move, {1, 1});
-    shown.mouse(Press::up, {1, 1});
+    shown.use_mouse(Press::down, {1, 1});
+    shown.use_mouse(Press::move, {3, 1});
+    shown.use_mouse(Press::move, {1, 1});
+    shown.use_mouse(Press::up, {1, 1});
 
     OUGHT(!editor.anchor->has_value());
 
@@ -480,8 +480,8 @@ TRIAL("Editor: the mouse puts the cursor, selects and moves the view") {
     OUGHT(!editor.selected().has_value());
 
     editor.anchor = Place{0, 1};
-    shown.mouse(Press::down, {7, 1}, shift);
-    shown.mouse(Press::up, {7, 1}, shift);
+    shown.use_mouse(Press::down, {7, 1}, shift);
+    shown.use_mouse(Press::up, {7, 1}, shift);
 
     OUGHT(editor.selected() == (Range{Place{0, 1}, Place{1, 5}}));
 
@@ -504,14 +504,14 @@ TRIAL("Editor: the mouse puts the cursor, selects and moves the view") {
 
     Written tall{"0\n1\n2\n3\n4\n5\n6", {4, 3}};
 
-    tall.mouse(Press::down, {0, 0});
-    tall.mouse(Press::move, {0, 5});
+    tall.use_mouse(Press::down, {0, 0});
+    tall.use_mouse(Press::move, {0, 5});
 
     OUGHT(*tall.editor->cursor == (Place{3, 0}));
     SAME(tall.editor->first(), std::size_t{1});
 
-    tall.mouse(Press::move, {0, 5});
-    tall.mouse(Press::up, {0, 5});
+    tall.use_mouse(Press::move, {0, 5});
+    tall.use_mouse(Press::up, {0, 5});
 
     OUGHT(*tall.editor->cursor == (Place{4, 0}));
     OUGHT(tall.editor->selected() == (Range{Place{0, 0}, Place{4, 0}}));
@@ -890,7 +890,7 @@ private:
 };
 
 // Runs `work` into `into`, for a scope.
-tal::Task<void> into(tal::Task<bool> work, std::optional<bool>& made) { made = co_await std::move(work); }
+tal::Task<void> run_into(tal::Task<bool> work, std::optional<bool>& made) { made = co_await std::move(work); }
 
 // A clipboard that answers later: a cut takes nothing when the selection changed meanwhile, and
 // neither a cut nor a paste touches the text when its editor went meanwhile.
@@ -908,7 +908,7 @@ TRIAL("Editor: the clipboard answers later") {
     editor->focus();
     editor->anchor = Place{0, 4};
     editor->cursor = Place{0, 7};
-    scope.run(into(editor->cut(), made));
+    scope.run(run_into(editor->cut(), made));
     QUIETED(loop);
     scene.type("X");
     slow->release();
@@ -920,7 +920,7 @@ TRIAL("Editor: the clipboard answers later") {
 
     editor->anchor = Place{0, 0};
     made.reset();
-    scope.run(into(editor->cut(), made));
+    scope.run(run_into(editor->cut(), made));
     QUIETED(loop);
     (void)document.children().remove(*editor);
     slow->release();
@@ -932,7 +932,7 @@ TRIAL("Editor: the clipboard answers later") {
     editor = &document.children().add<Editor>(text, std::make_shared<Undo>(), tal::Port<tal::Clipboard>{slow});
     slow->held = "new";
     made.reset();
-    scope.run(into(editor->paste(), made));
+    scope.run(run_into(editor->paste(), made));
     QUIETED(loop);
     (void)document.children().remove(*editor);
     slow->release();
@@ -945,7 +945,7 @@ TRIAL("Editor: the clipboard answers later") {
     editor->anchor = Place{0, 0};
     editor->cursor = Place{0, 3};
     made.reset();
-    scope.run(into(editor->cut(), made));
+    scope.run(run_into(editor->cut(), made));
     QUIETED(loop);
     editor->anchor = Place{0, 4};
     editor->cursor = Place{0, 1};
@@ -958,7 +958,7 @@ TRIAL("Editor: the clipboard answers later") {
     editor->anchor = Place{0, 0};
     editor->cursor = Place{0, 3};
     made.reset();
-    scope.run(into(editor->cut(), made));
+    scope.run(run_into(editor->cut(), made));
     QUIETED(loop);
     editor->readonly = true;
     slow->release();
@@ -968,7 +968,7 @@ TRIAL("Editor: the clipboard answers later") {
     SAME(text->whole(), std::string{"one X"});
 
     made.reset();
-    scope.run(into(editor->paste(), made));
+    scope.run(run_into(editor->paste(), made));
     QUIETED(loop);
 
     SAME(made, std::optional<bool>{false});
@@ -978,7 +978,7 @@ TRIAL("Editor: the clipboard answers later") {
     editor->anchor = std::nullopt;
     editor->cursor = Place{0, 0};
     made.reset();
-    scope.run(into(editor->paste(), made));
+    scope.run(run_into(editor->paste(), made));
     QUIETED(loop);
     editor->readonly = true;
     slow->release();
@@ -989,7 +989,7 @@ TRIAL("Editor: the clipboard answers later") {
 
     editor->readonly = false;
     made.reset();
-    scope.run(into(editor->paste(), made));
+    scope.run(run_into(editor->paste(), made));
     QUIETED(loop);
     slow->release();
     QUIETED(loop);
@@ -1218,13 +1218,13 @@ TRIAL("Editor: framed") {
     OUGHT(*editor.cursor == (Place{3, 0}));
     OUGHT(shown.caret() == (std::optional<Spot>{Spot{1, 3}}));
 
-    shown.mouse(Press::down, {0, 0});
-    shown.mouse(Press::up, {0, 0});
+    shown.use_mouse(Press::down, {0, 0});
+    shown.use_mouse(Press::up, {0, 0});
 
     OUGHT(*editor.cursor == (Place{editor.first(), 0}));
 
-    shown.mouse(Press::down, {5, 4});
-    shown.mouse(Press::up, {5, 4});
+    shown.use_mouse(Press::down, {5, 4});
+    shown.use_mouse(Press::up, {5, 4});
 
     OUGHT(*editor.cursor == (Place{editor.first() + 2, 1}));
 }
@@ -1377,8 +1377,8 @@ TRIAL("Editor: a long line edited") {
     top.editor->wrap = true;
     top.scene.wait(0ms);
     top.scene.wheel({0, 0}, -1);
-    top.mouse(Press::down, {0, 0});
-    top.mouse(Press::up, {0, 0});
+    top.use_mouse(Press::down, {0, 0});
+    top.use_mouse(Press::up, {0, 0});
 
     OUGHT(*top.editor->cursor == (Place{0, 12}));
 

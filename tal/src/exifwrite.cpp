@@ -126,7 +126,7 @@ private:
 
     [[nodiscard]] std::optional<std::vector<std::uint32_t>> numbers(const Raw& one) const;
 
-    void seen(const Directory& one, int which);
+    void note_seen(const Directory& one, int which);
 
     [[nodiscard]] bool free_for(std::uint64_t from, std::uint64_t much, const Owner& owner) const;
 
@@ -236,27 +236,27 @@ Structure::Structure(std::span<const std::byte> given) : bytes_(given.begin(), g
         }
     }
 
-    seen(zero_, 0);
+    note_seen(zero_, 0);
 
     if (photo_) {
-        seen(*photo_, 1);
+        note_seen(*photo_, 1);
 
         for (const Raw& one : photo_->entries) {
             if (one.tag != 0xA005 || one.count != 1) continue;
 
             const std::optional<Directory> interoperability = directory(pointed(one));
 
-            if (interoperability) seen(*interoperability, 4);
+            if (interoperability) note_seen(*interoperability, 4);
             else whole_ = false;
         }
     }
 
-    if (gps_) seen(*gps_, 2);
+    if (gps_) note_seen(*gps_, 2);
 
     if (zero_.next != 0) {
         const std::optional<Directory> one = directory(zero_.next);
 
-        if (one) seen(*one, 3);
+        if (one) note_seen(*one, 3);
         else whole_ = false;
     }
 }
@@ -315,7 +315,7 @@ std::optional<std::vector<std::uint32_t>> Structure::numbers(const Raw& one) con
 // Notes where a directory and what it points to lie: itself, each value that does not fit in its
 // entry, and the strips, tiles or thumbnail its pairs of offsets and lengths name. A type of
 // unknown width or a pair that cannot be read leaves the structure not seen whole.
-void Structure::seen(const Directory& one, int which) {
+void Structure::note_seen(const Directory& one, int which) {
     spans_.push_back({one.offset, 2 + 12 * one.room + 4, {which, std::nullopt}});
 
     for (const Raw& entry : one.entries) {

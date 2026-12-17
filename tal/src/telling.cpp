@@ -170,7 +170,7 @@ struct Terminal::Shared {
         : console(std::move(with)), how(given), otherwise(std::move(other)), loop(&on) {}
 
     // Writes what waits, on the loop, unless the terminal is another program's now.
-    void written() {
+    void write_waiting() {
         std::deque<std::string> now;
 
         {
@@ -201,7 +201,7 @@ Task<void> Terminal::tell(Notice notice) {
             const std::string id = shared_->marked + "-" + std::to_string(++shared_->told);
 
             shared_->waiting.push_back(sequence(notice, shared_->how, id));
-            shared_->loop->post([shared = shared_]() { shared->written(); });
+            shared_->loop->post([shared = shared_]() { shared->write_waiting(); });
 
             co_return;
         }
@@ -215,26 +215,26 @@ Task<void> Terminal::tell(Notice notice) {
 // Called by the application on its loop as it ends: writes what waits, and from now on hands every
 // notice on. An application that ends while it stands aside (which `App::Pause`, holding it, does
 // not let happen) leaves the terminal to the other program, and what waits is not written.
-void Terminal::closed() {
+void Terminal::close() {
     {
         const std::lock_guard<std::mutex> kept{shared_->guard};
 
         shared_->loop = nullptr;
     }
 
-    shared_->written();
+    shared_->write_waiting();
 }
 
 // Called by the application on its loop as it steps aside for another program (`aside`), which
 // holds what is told, and as it comes back, which writes what waited.
-void Terminal::away(bool aside) {
+void Terminal::set_away(bool aside) {
     {
         const std::lock_guard<std::mutex> kept{shared_->guard};
 
         shared_->aside = aside;
     }
 
-    shared_->written();
+    shared_->write_waiting();
 }
 
 // The notifier a notice goes to when the terminal shows none.

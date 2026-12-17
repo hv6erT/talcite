@@ -278,7 +278,7 @@ const Surface& Document::make_frame() {
 }
 
 // Notes that `part` of the screen must be painted again.
-void Document::damage(Area part) { damage::added(damage_, part, most_damaged); }
+void Document::damage(Area part) { damage::add_area(damage_, part, most_damaged); }
 
 // Styles `one` and everything under it that waits for a style. A new box lays the node out again,
 // a new look (or a veil coming or going) only paints it again.
@@ -425,10 +425,10 @@ void Document::deliver_key(Key one) {
 // captured it, or else to the deepest active node under the pointer, which with the nodes above it
 // is hovered. A press ends any capture before it is aimed and a release after it is delivered. A
 // release where the press was, with the same button, adds a click, or a double click when it is the
-// second one there within the double-click time; the back and forward buttons make no clicks.
-// While a drop is checked it waits for it (`queue_after_drop`), and comes after it at the moment it came.
-// `pixel`, where the terminal tells it, is the pixel of the screen under the pointer, and goes
-// with every event the action makes.
+// second one there within the double-click time; the back and forward buttons make no clicks. While
+// a drop is checked it waits for it (`queue_after_drop`), and comes after it at the moment it came.
+// `pixel`, where the terminal tells it, is the pixel of the screen under the pointer, and goes with
+// every event the action makes.
 void Document::mouse(Press press, MouseButton button, Spot screen, Mods mods, int steps, Axis axis, std::optional<Spot> pixel) {
     const auto now = time_->now();
 
@@ -528,8 +528,8 @@ void Document::follow_shift() {
     if (carrying_) carry_over(pointer_);
 }
 
-// Begins carrying `carried` (`Node::start_carrying`), at once over what lies under the pointer; the mouse
-// is no longer captured.
+// Begins carrying `carried` (`Node::start_carrying`), at once over what lies under the pointer; the
+// mouse is no longer captured.
 void Document::begin_carrying(std::shared_ptr<Carried> carried) {
     carrying_ = Carrying{std::move(carried), {}};
     captured_ = nullptr;
@@ -672,9 +672,9 @@ void Document::deliver_paste(std::string text) {
 }
 
 // Asks whether every one of `paths` is there, for at most `checked_within`, and hands the answer
-// back on the loop it was started on as work of its own (`deliver_drop`), so that no handler runs inside
-// this task and a handler may even destroy the document; the work does nothing when the document
-// is gone or gave the check up (`ticket`). Any failure of the files is an answer: no.
+// back on the loop it was started on as work of its own (`deliver_drop`), so that no handler runs
+// inside this task and a handler may even destroy the document; the work does nothing when the
+// document is gone or gave the check up (`ticket`). Any failure of the files is an answer: no.
 Task<void> Document::check_drop(std::vector<Path> paths, std::string text, std::weak_ptr<int> ticket) {
     Executor& back = co_await detail::Here{};
     bool there = false;
@@ -1100,8 +1100,8 @@ void Document::forget_node(Node& gone) {
 }
 
 // Makes `now` and the nodes above it, short of the document, the hovered ones, all but those that
-// take no hover (`Node::set_hoverable`): the state `hover` goes from the nodes that leave the set and
-// comes to those that join it.
+// take no hover (`Node::set_hoverable`): the state `hover` goes from the nodes that leave the set
+// and comes to those that join it.
 void Document::set_hovered(Node* now) {
     std::vector<Node*> made;
 

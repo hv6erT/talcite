@@ -143,7 +143,7 @@ struct Shown {
     void show() { scene.show(document); }
 
     // Lays out what changed, lets the pool finish and draws the frames.
-    void settled() {
+    void settle() {
         scene.wait(0ms);
         UNTIL(loop, !image.busy());
         scene.wait(0ms);
@@ -211,7 +211,7 @@ TRIAL("Image: bytes give the format and size at once, the frames once decoded") 
     OUGHT(shown.image.busy());
     SAME(shown.image.frames(), std::size_t{0});
 
-    shown.settled();
+    shown.settle();
 
     OUGHT(!shown.image.busy());
     SAME(shown.image.frames(), std::size_t{4});
@@ -231,7 +231,7 @@ TRIAL("Image: a JPEG decodes by our own decoder, with no decoder set") {
 
     shown.image.hold(lump(jpeg));
     shown.show();
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.image.held());
     SAME(shown.image.frames(), std::size_t{1});
@@ -248,7 +248,7 @@ TRIAL("Image: a format no decoder takes ends empty, with a decoder it decodes, a
 
         shown.image.hold(lump("424d3a0000000000000036000000280000000100000001000000"));
         shown.show();
-        shown.settled();
+        shown.settle();
 
         OUGHT(!shown.image.held());
         OUGHT(shown.image.failed());
@@ -262,7 +262,7 @@ TRIAL("Image: a format no decoder takes ends empty, with a decoder it decodes, a
 
         shown.image.hold(lump(png));
         shown.show();
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.image.held());
         OUGHT(!shown.image.failed());
@@ -280,7 +280,7 @@ TRIAL("Image: a format no decoder takes ends empty, with a decoder it decodes, a
         OUGHT(!shown.image.failed());
 
         shown.show();
-        shown.settled();
+        shown.settle();
 
         OUGHT(!shown.image.held());
         OUGHT(shown.image.failed());
@@ -329,7 +329,7 @@ TRIAL("Image: a format tal does not know is sized and decoded by its adapter") {
 
         shown.image.hold(image);
         shown.show();
-        shown.settled();
+        shown.settle();
 
         OUGHT(!shown.image.held());
         SAME(static_cast<int>(shown.image.format()), static_cast<int>(Format::none));
@@ -345,7 +345,7 @@ TRIAL("Image: a format tal does not know is sized and decoded by its adapter") {
         OUGHT(shown.image.held());
 
         shown.show();
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.image.held());
         SAME(shown.image.frames(), std::size_t{1});
@@ -415,7 +415,7 @@ TRIAL("Image: a room of nothing orders nothing, a new room orders anew and takes
 
         none.image.hold(lump(leaving));
         none.show();
-        none.settled();
+        none.settle();
 
         OUGHT(!none.image.busy());
         SAME(none.image.frames(), std::size_t{0});
@@ -426,7 +426,7 @@ TRIAL("Image: a room of nothing orders nothing, a new room orders anew and takes
     moved.image.hold(lump(leaving));
     moved.show();
     moved.scene.resize({10, 6});
-    moved.settled();
+    moved.settle();
 
     SAME(moved.image.frames(), std::size_t{4});
     SAME(moved.drawn(2), columns(0, 10));
@@ -443,7 +443,7 @@ TRIAL("Image: frames step on the clock, pausing freezes, seeking sets the frame"
 
     shown.image.hold(lump(leaving));
     shown.show();
-    shown.settled();
+    shown.settle();
 
     SAME(shown.image.still(), std::size_t{0});
 
@@ -537,7 +537,7 @@ TRIAL("Image: with sixel the picture marks its cells once encoded, a new one und
     OUGHT(shown.marks(0).empty());
     SAME(shown.drawn(0), columns(4, 16));
 
-    shown.settled();
+    shown.settle();
 
     const std::set<std::uint32_t> first = shown.marks(0);
 
@@ -551,7 +551,7 @@ TRIAL("Image: with sixel the picture marks its cells once encoded, a new one und
     SAME(shown.scene.at({15, 5}).picture, *first.begin());
 
     shown.image.hold(square(40, 40, 90));
-    shown.settled();
+    shown.settle();
 
     SAME(shown.marks(0).size(), std::size_t{1});
     OUGHT(*shown.marks(0).begin() != *first.begin());
@@ -566,7 +566,7 @@ TRIAL("Image: a late sixel of the image or the room before is dropped") {
         shown.image.hold(square(40, 40, 255));
         shown.show();
         shown.image.hold(square(40, 40, 51));
-        shown.settled();
+        shown.settle();
 
         const std::set<std::uint32_t> marks = shown.marks(0);
 
@@ -579,7 +579,7 @@ TRIAL("Image: a late sixel of the image or the room before is dropped") {
     changed.image.hold(square(40, 40, 200));
     changed.show();
     changed.scene.display(shown_as(Graphics::sixel, {10, 20}));
-    changed.settled();
+    changed.settle();
 
     const std::set<std::uint32_t> now = changed.marks(0);
 
@@ -595,24 +595,24 @@ TRIAL("Image: characters without graphics or a cell's size; a switch of the term
 
     shown.image.hold(square(40, 40, 200));
     shown.show();
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.marks(0).empty());
     SAME(shown.drawn(0), columns(4, 16));
 
     shown.scene.display(shown_as(Graphics::sixel, {10, 20}));
-    shown.settled();
+    shown.settle();
 
     SAME(shown.marks(0).size(), std::size_t{1});
 
     shown.scene.display(shown_as(Graphics::sixel, {10, 10}));
-    shown.settled();
+    shown.settle();
 
     SAME(shown.drawn(0), columns(7, 13));
     SAME(shown.marks(0).size(), std::size_t{1});
 
     shown.scene.display(shown_as(Graphics::none, {10, 20}));
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.marks(0).empty());
 
@@ -621,7 +621,7 @@ TRIAL("Image: characters without graphics or a cell's size; a switch of the term
 
         blind.image.hold(square(40, 40, 200));
         blind.show();
-        blind.settled();
+        blind.settle();
 
         OUGHT(blind.marks(0).empty());
         OUGHT(!blind.drawn(2).empty());
@@ -635,7 +635,7 @@ TRIAL("Image: with kitty a picture for every frame at once, on the room's pixels
 
     shown.image.hold(lump(leaving));
     shown.show();
-    shown.settled();
+    shown.settle();
 
     const std::set<std::uint32_t> first = shown.marks(2);
 

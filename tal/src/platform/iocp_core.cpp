@@ -22,8 +22,8 @@
 // a completion port. Windows says not that a socket is ready but that an operation is over, so
 // every request starts its operation at once (`began`), and the thread finishes it when the system
 // reports it (`finish_operation`): a write goes on until all of it is out, an accept and a connect
-// tell the system what the socket became. `Doing::done` wakes the task on its own executor; no code
-// of a task runs on this thread.
+// tell the system what the socket became. `Doing::finish` wakes the task on its own executor; no
+// code of a task runs on this thread.
 namespace tal::net::netting {
 
 namespace {
@@ -138,12 +138,12 @@ void await_local_connect(std::shared_ptr<Doing> one) {
         const int ready = ::select(0, nullptr, &writing, &failing, nullptr);
         const int why = ready < 0 ? ::WSAGetLastError() : settling(one->held);
 
-        one->done(0, why == WSAECONNREFUSED ? refusal(one->where) : why);
+        one->finish(0, why == WSAECONNREFUSED ? refusal(one->where) : why);
     });
 }
 
 // Starts the operation of `fly`; true when it is under way and its end comes through the port,
-// false when it is over already, `done` told.
+// false when it is over already, `finish` told.
 bool began(const std::shared_ptr<Flying>& fly) {
     Doing& one = *fly->one;
     const auto socket = static_cast<SOCKET>(one.held);
@@ -155,7 +155,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
                 const int wide = filling(one.where, &told);
 
                 if (::connect(socket, reinterpret_cast<sockaddr*>(&told), wide) == 0) {
-                    one.done(0, 0);
+                    one.finish(0, 0);
 
                     return false;
                 }
@@ -163,7 +163,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
                 const int why = ::WSAGetLastError();
 
                 if (why != WSAEWOULDBLOCK) {
-                    one.done(0, why == WSAECONNREFUSED ? refusal(one.where) : why);
+                    one.finish(0, why == WSAECONNREFUSED ? refusal(one.where) : why);
 
                     return false;
                 }
@@ -176,13 +176,13 @@ bool began(const std::shared_ptr<Flying>& fly) {
             load_extensions();
 
             if (connecting == nullptr) {
-                one.done(0, WSAEOPNOTSUPP);
+                one.finish(0, WSAEOPNOTSUPP);
 
                 return false;
             }
 
             if (!bound(one.held, Address::any(one.where.family(), 0))) {
-                one.done(0, amiss());
+                one.finish(0, amiss());
 
                 return false;
             }
@@ -191,7 +191,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
 
             if (!connecting(socket, reinterpret_cast<sockaddr*>(&fly->told), wide, nullptr, 0, &fly->much, &fly->over) &&
                 ::WSAGetLastError() != ERROR_IO_PENDING) {
-                one.done(0, ::WSAGetLastError());
+                one.finish(0, ::WSAGetLastError());
 
                 return false;
             }
@@ -203,7 +203,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
             load_extensions();
 
             if (accepting == nullptr) {
-                one.done(0, WSAEOPNOTSUPP);
+                one.finish(0, WSAEOPNOTSUPP);
 
                 return false;
             }
@@ -213,7 +213,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
             one.made = family == Family::none ? nothing : opened(family, true);
 
             if (one.made == nothing) {
-                one.done(0, amiss());
+                one.finish(0, amiss());
 
                 return false;
             }
@@ -224,7 +224,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
                 const int why = ::WSAGetLastError();
 
                 close_socket(std::exchange(one.made, nothing));
-                one.done(0, why);
+                one.finish(0, why);
 
                 return false;
             }
@@ -247,12 +247,12 @@ bool began(const std::shared_ptr<Flying>& fly) {
                 if (one.kind == Step::fetching && why == WSAEMSGSIZE) {
                     one.where = facing(&fly->told);
                     one.cut = true;
-                    one.done(one.buffer.size(), 0);
+                    one.finish(one.buffer.size(), 0);
 
                     return false;
                 }
 
-                one.done(0, why);
+                one.finish(0, why);
 
                 return false;
             }
@@ -276,7 +276,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
             }
 
             if (made != 0 && ::WSAGetLastError() != WSA_IO_PENDING) {
-                one.done(one.much, ::WSAGetLastError());
+                one.finish(one.much, ::WSAGetLastError());
 
                 return false;
             }
@@ -318,7 +318,7 @@ void launch(Reactor& held, const std::shared_ptr<Flying>& fly) {
         }
     }
 
-    fly->one->done(0, why);
+    fly->one->finish(0, why);
 }
 
 // The operation of `fly` ended with `much` bytes and the code `code`, as Winsock says it. A cut
@@ -334,14 +334,14 @@ void finish_operation(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD m
         if (one.kind == Step::fetching && code == WSAEMSGSIZE) {
             one.cut = true;
             one.where = facing(&fly->told);
-            one.done(much, 0);
+            one.finish(much, 0);
 
             return;
         }
 
         if (one.kind == Step::meeting) close_socket(std::exchange(one.made, nothing));
 
-        one.done(one.kind == Step::putting ? one.much : 0, code);
+        one.finish(one.kind == Step::putting ? one.much : 0, code);
 
         return;
     }
@@ -349,7 +349,7 @@ void finish_operation(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD m
     switch (one.kind) {
         case Step::joining:
             (void)::setsockopt(static_cast<SOCKET>(one.held), SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, nullptr, 0);
-            one.done(0, 0);
+            one.finish(0, 0);
 
             return;
 
@@ -359,20 +359,20 @@ void finish_operation(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD m
             (void)::setsockopt(static_cast<SOCKET>(one.made), SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT, reinterpret_cast<const char*>(&which),
                                sizeof which);
             one.where = named(one.made, true);
-            one.done(0, 0);
+            one.finish(0, 0);
 
             return;
         }
 
         case Step::fetching: one.where = facing(&fly->told); [[fallthrough]];
         case Step::getting:
-        case Step::sending: one.done(much, 0); return;
+        case Step::sending: one.finish(much, 0); return;
 
         case Step::putting: {
             one.much += much;
 
             if (one.much >= one.buffer.size()) {
-                one.done(one.much, 0);
+                one.finish(one.much, 0);
 
                 return;
             }
@@ -512,7 +512,7 @@ void submit(std::shared_ptr<Doing> one) {
     Reactor* held = running();
 
     if (held == nullptr || one->held == nothing) {
-        one->done(0, aborted());
+        one->finish(0, aborted());
 
         return;
     }

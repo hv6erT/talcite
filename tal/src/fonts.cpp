@@ -120,7 +120,7 @@ struct Font::Data {
     [[nodiscard]] std::vector<Contour> contours(std::uint32_t glyph) const;
 
 private:
-    void gathered(std::uint32_t glyph, int depth, std::vector<Contour>& into, std::size_t& points) const;
+    void gather(std::uint32_t glyph, int depth, std::vector<Contour>& into, std::size_t& points) const;
 
     void gather_simple(std::size_t at, std::size_t end, int contours, std::vector<Contour>& into, std::size_t& points) const;
 
@@ -394,7 +394,7 @@ std::pair<std::size_t, std::uint32_t> mapped(const Reading& read, const Table& t
 }
 
 // `contour` as pieces of `path`, mapped by `place` (font units to the path's).
-void traced(const Contour& contour, const Matrix& place, Path& path) {
+void trace(const Contour& contour, const Matrix& place, Path& path) {
     const std::size_t count = contour.size();
 
     if (count < 2) return;
@@ -601,7 +601,7 @@ std::vector<Contour> Font::Data::contours(std::uint32_t glyph) const {
     std::size_t points = 0;
 
     try {
-        gathered(glyph, 0, made, points);
+        gather(glyph, 0, made, points);
     } catch (const Trouble&) {
         return {};
     }
@@ -612,7 +612,7 @@ std::vector<Contour> Font::Data::contours(std::uint32_t glyph) const {
 // The contours of `glyph` added to `into`, a composite's parts `depth` deep (`gather_simple`,
 // `gather_composite`). Throws Trouble malformed for a glyph out of its table, too deep, of too many
 // points or cut short.
-void Font::Data::gathered(std::uint32_t glyph, int depth, std::vector<Contour>& into, std::size_t& points) const {
+void Font::Data::gather(std::uint32_t glyph, int depth, std::vector<Contour>& into, std::size_t& points) const {
     if (depth > most_depth) throw Trouble{Kind::malformed, "A glyph of parts nested too deep."};
 
     if (glyph >= glyphs) throw Trouble{Kind::malformed, "A glyph the font does not have."};
@@ -723,7 +723,7 @@ void Font::Data::gather_simple(std::size_t at, std::size_t end, int contours, st
 }
 
 // The contours of the composite glyph at `at` (to `end`) added to `into`, its parts `depth` deep:
-// each part's contours (`gathered`) transformed by its matrix and moved by its offsets, or so that
+// each part's contours (`gather`) transformed by its matrix and moved by its offsets, or so that
 // a point of it lies on a point of those before. Throws Trouble malformed for a composite cut
 // short or matching points it does not have.
 void Font::Data::gather_composite(std::size_t at, std::size_t end, int depth, std::vector<Contour>& into, std::size_t& points) const {
@@ -776,7 +776,7 @@ void Font::Data::gather_composite(std::size_t at, std::size_t end, int depth, st
 
         std::vector<Contour> parts;
 
-        gathered(part, depth + 1, parts, points);
+        gather(part, depth + 1, parts, points);
 
         for (Contour& contour : parts)
             for (Dot& dot : contour) dot = Dot{a * dot.x + c * dot.y, b * dot.x + d * dot.y, dot.on};
@@ -955,7 +955,7 @@ std::pair<std::vector<double>, double> laid(const Font::Data& data, const std::v
 }
 
 // Throws Trouble malformed when `size` is negative or any number is not finite.
-void checked(double size, std::initializer_list<double> numbers) {
+void check_numbers(double size, std::initializer_list<double> numbers) {
     for (const double one : numbers)
         if (!std::isfinite(one)) throw Trouble{Kind::malformed, "A size or point of text that is not a finite number."};
 
@@ -967,7 +967,7 @@ void checked(double size, std::initializer_list<double> numbers) {
 // The outline of `text` at `size` (the path's units per em), its start, middle or end at `at` by
 // `align`, its baseline or the top, middle or bottom of its line there by `baseline`.
 Path Font::outlined(std::string_view text, double size, Point at, Align align, Baseline baseline) const {
-    checked(size, {size, at.x, at.y});
+    check_numbers(size, {size, at.x, at.y});
 
     const Data& data = *data_;
     const std::vector<std::uint32_t> glyphs = glyphed(data, text);
@@ -991,7 +991,7 @@ Path Font::outlined(std::string_view text, double size, Point at, Align align, B
     for (std::size_t one = 0; one < glyphs.size(); ++one) {
         const Matrix place{scale, 0, 0, -scale, x + places[one] * scale, y};
 
-        for (const Contour& contour : data.contours(glyphs[one])) traced(contour, place, path);
+        for (const Contour& contour : data.contours(glyphs[one])) trace(contour, place, path);
     }
 
     return path;
@@ -999,7 +999,7 @@ Path Font::outlined(std::string_view text, double size, Point at, Align align, B
 
 // The width of `text` at `size` and the font's ascent and descent there.
 Measure Font::measured(std::string_view text, double size) const {
-    checked(size, {size});
+    check_numbers(size, {size});
 
     const Data& data = *data_;
     const double scale = size / data.units;

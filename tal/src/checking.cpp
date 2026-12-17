@@ -89,7 +89,7 @@ constexpr std::size_t widest = std::size_t{8} << 20;
 
 // The sum of the samples, as libFLAC feeds MD5: each sample little-endian in `depth` rounded up to
 // bytes, the channels interleaved.
-void summed(checksums::Checksums& sum, std::span<const std::vector<std::int64_t>> channels, std::size_t count, std::uint16_t depth, Bytes& buffer) {
+void sum_samples(checksums::Checksums& sum, std::span<const std::vector<std::int64_t>> channels, std::size_t count, std::uint16_t depth, Bytes& buffer) {
     const std::size_t width = (depth + 7u) / 8u;
 
     buffer.resize(count * channels.size() * width);
@@ -172,7 +172,7 @@ public:
 
         if (made.state != Frame::State::whole) return made;
 
-        summed(sum_, frames_.channels(), made.samples, info_.format.depth, buffer_);
+        sum_samples(sum_, frames_.channels(), made.samples, info_.format.depth, buffer_);
         meter_.feed(frames_.channels(), made.samples, info_.format.depth);
         samples_ += made.samples;
 
@@ -186,7 +186,7 @@ public:
     [[nodiscard]] std::uint64_t samples() const { return samples_; }
 
     // The verdict on top of `check`: damaged frames, then the MD5 against STREAMINFO.
-    void judged(Check& check) {
+    void judge(Check& check) {
         const Bytes summed = sum_.done().front();
         std::array<std::byte, 16> made{};
 
@@ -213,7 +213,7 @@ private:
 }
 
 // Notes damage at the source's position, the first one with its place and time.
-void harmed(Check& check, std::uint64_t at, std::uint64_t samples, std::uint32_t rate) {
+void note_damage(Check& check, std::uint64_t at, std::uint64_t samples, std::uint32_t rate) {
     ++check.damaged;
 
     if (check.damaged_at) return;
@@ -363,7 +363,7 @@ Task<Check> flac_checked(Source& source) {
     const std::optional<Info> info = co_await flac_opened(source);
 
     if (!info) {
-        harmed(check, source.at(), 0, 0);
+        note_damage(check, source.at(), 0, 0);
         check.verdict = Check::Verdict::damaged;
 
         co_return check;
@@ -396,7 +396,7 @@ Task<Check> flac_checked(Source& source) {
             continue;
         }
 
-        harmed(check, source.at(), decoding.samples(), info->format.rate);
+        note_damage(check, source.at(), decoding.samples(), info->format.rate);
 
         if (frame.state == Frame::State::cut && ending) break;
 
@@ -418,7 +418,7 @@ Task<Check> flac_checked(Source& source) {
         window = opening;
     }
 
-    decoding.judged(check);
+    decoding.judge(check);
 
     co_return check;
 }
@@ -571,7 +571,7 @@ struct OggWalk {
 
     // The damage at `at`, counted once while the walk is lost.
     void harm(std::uint64_t at) {
-        if (!lost) harmed(check, at, played(), rate);
+        if (!lost) note_damage(check, at, played(), rate);
     }
 
     // The first packet of the first stream: FLAC (decoded from here on), Vorbis or Opus, by which
@@ -620,7 +620,7 @@ struct OggWalk {
 
             if (!flac || packet.empty() || std::to_integer<unsigned>(packet[0]) != 0xFFu) continue;
 
-            if (decoding->decoded(packet).state != Frame::State::whole) harmed(check, at, decoding->samples(), rate);
+            if (decoding->decoded(packet).state != Frame::State::whole) note_damage(check, at, decoding->samples(), rate);
         }
     }
 };
@@ -715,7 +715,7 @@ Task<Check> ogg_checked(Source& source) {
         bool gap = false;
 
         if (known != walk.numbers.end() && number != known->second + 1) {
-            harmed(walk.check, source.at(), walk.played(), walk.rate);
+            note_damage(walk.check, source.at(), walk.played(), walk.rate);
             gap = true;
         }
 
@@ -735,7 +735,7 @@ Task<Check> ogg_checked(Source& source) {
     }
 
     if (walk.decoding) {
-        walk.decoding->judged(walk.check);
+        walk.decoding->judge(walk.check);
 
         co_return walk.check;
     }

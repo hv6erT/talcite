@@ -2379,7 +2379,7 @@ bool saved(Loop& loop, Promise<void> made, std::source_location where = std::sou
                                 .then([&went] { went = true; })
                                 .recover([&went](const std::exception&) { went = false; });
 
-    tal::testing::waited(where.file_name(), static_cast<int>(where.line()), "the write never settled", loop, [&went] { return went.has_value(); });
+    tal::testing::wait_until(where.file_name(), static_cast<int>(where.line()), "the write never settled", loop, [&went] { return went.has_value(); });
 
     return *went;
 }

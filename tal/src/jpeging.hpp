@@ -7,6 +7,6 @@
 
 namespace tal::media::jpeging {
 
-void jpeged(std::span<const std::byte> what, const Taking& each, Size most = {});
+void decode_jpeg(std::span<const std::byte> what, const Taking& each, Size most = {});
 
 }

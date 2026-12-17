@@ -49,7 +49,7 @@ public:
     }
 
     // `plain` added after what the transcript holds, an empty line between, its links marked.
-    void added(const docs::Plain& plain) {
+    void add_plain(const docs::Plain& plain) {
         Written made = written(plain);
 
         if (made.text.empty()) return;
@@ -71,13 +71,13 @@ public:
 
     // The pages of `prose` read in order on the program's loop and added, each after the line of
     // its number; a page that cannot be read is the sentence of its trouble.
-    void reading(std::shared_ptr<docs::Prose> prose) {
+    void read_pages(std::shared_ptr<docs::Prose> prose) {
         scope_.emplace();
         scope_->run(read(std::move(prose)));
     }
 
 private:
-    // The work of `reading`.
+    // The work of `read_pages`.
     Task<void> read(std::shared_ptr<docs::Prose> prose) {
         for (std::size_t which = 0; which < prose->pages(); ++which) {
             std::optional<Trouble> failed;
@@ -99,7 +99,7 @@ private:
                 page.blocks = {std::move(number), std::move(said)};
             }
 
-            added(page);
+            add_plain(page);
         }
     }
 
@@ -117,7 +117,7 @@ private:
 std::shared_ptr<Node> transcript(const docs::Plain& plain, std::string why) {
     auto made = std::make_shared<Transcript>(std::move(why));
 
-    made->added(plain);
+    made->add_plain(plain);
 
     return made;
 }
@@ -154,7 +154,7 @@ Task<std::shared_ptr<Node>> previewed(std::shared_ptr<docs::Renderer> renderer, 
 
     auto made = std::make_shared<Transcript>(refused->what());
 
-    made->reading(std::move(prose));
+    made->read_pages(std::move(prose));
 
     co_return made;
 }

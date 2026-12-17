@@ -120,17 +120,17 @@ Inflater::Inflater(Wrapping how, Rest rest)
 // What `given` decodes to, after what came before. Throws `Trouble` (malformed) for damage and for
 // anything after the end, where only gzip may go on with another member, unless the rest is to be
 // left; the inflater is of no use then.
-Bytes Inflater::fed(std::span<const std::byte> given) {
+Bytes Inflater::feed(std::span<const std::byte> given) {
     Bytes out;
 
-    fed(given, out);
+    feed(given, out);
 
     return out;
 }
 
-// As `fed`, appending to `out`, which keeps what was decoded before a damage when it throws: a
+// As `feed`, appending to `out`, which keeps what was decoded before a damage when it throws: a
 // reader that takes what there is of a damaged stream (PDF) loses nothing of it.
-void Inflater::fed(std::span<const std::byte> given, Bytes& out) {
+void Inflater::feed(std::span<const std::byte> given, Bytes& out) {
     in_.insert(in_.end(), given.begin(), given.end());
 
     for (;;) {
@@ -174,11 +174,11 @@ bool Inflater::ended() const { return stage_ == Stage::done; }
 // One step of the stage the inflater is in.
 void Inflater::step(Bytes& out) {
     switch (stage_) {
-        case Stage::header: headed(); break;
-        case Stage::block: blocked(); break;
-        case Stage::stored: stored(out); break;
-        case Stage::coded: coded(out); break;
-        case Stage::trailer: trailed(); break;
+        case Stage::header: read_header(); break;
+        case Stage::block: read_block_header(); break;
+        case Stage::stored: copy_stored(out); break;
+        case Stage::coded: decode_symbol(out); break;
+        case Stage::trailer: read_trailer(); break;
         case Stage::done: break;
     }
 }
@@ -232,7 +232,7 @@ int Inflater::decoded(const Table& table) {
 // field, the name, the comment and the header's CRC skipped when there. A zlib stream's two bytes
 // (RFC 1950): deflate with a window of at most 32 KiB, a check that divides by 31, and no preset
 // dictionary, which nobody gives us.
-void Inflater::headed() {
+void Inflater::read_header() {
     const auto byte = [this] { return bits(8); };
 
     history_.clear();
@@ -288,7 +288,7 @@ void Inflater::headed() {
 
 // A block's header: stored with its length checked, or the fixed code, or the dynamic code read
 // and checked.
-void Inflater::blocked() {
+void Inflater::read_block_header() {
     const bool last = bits(1) == 1;
     const std::uint32_t type = bits(2);
 
@@ -385,7 +385,7 @@ void Inflater::blocked() {
 }
 
 // The bytes of a stored block that the input holds, or its end.
-void Inflater::stored(Bytes& out) {
+void Inflater::copy_stored(Bytes& out) {
     if (left_ == 0) {
         stage_ = last_ ? (how_ == Wrapping::raw ? Stage::done : Stage::trailer) : Stage::block;
 
@@ -400,16 +400,16 @@ void Inflater::stored(Bytes& out) {
 
     at_ += much;
     left_ -= static_cast<std::uint32_t>(much);
-    kept(out);
+    keep_history(out);
 }
 
 // One symbol of a coded block: a byte, the end of the block, or a length and a distance back.
-void Inflater::coded(Bytes& out) {
+void Inflater::decode_symbol(Bytes& out) {
     const int symbol = decoded(lengths_);
 
     if (symbol < 256) {
         history_.push_back(static_cast<std::byte>(symbol));
-        kept(out);
+        keep_history(out);
 
         return;
     }
@@ -435,12 +435,12 @@ void Inflater::coded(Bytes& out) {
 
     for (std::uint32_t one = 0; one < length; ++one) history_.push_back(history_[history_.size() - distance]);
 
-    kept(out);
+    keep_history(out);
 }
 
 // A gzip member's trailer, from the next whole byte: its CRC-32 and size must be what came. A zlib
 // stream's: its Adler-32, high byte first.
-void Inflater::trailed() {
+void Inflater::read_trailer() {
     if (bit_ != 0) {
         bit_ = 0;
         ++at_;
@@ -475,7 +475,7 @@ void Inflater::trailed() {
 // Moves what the last step added to the history into `out`, counts it into the CRC-32 and the
 // size of gzip or the Adler-32 of zlib, and keeps of the history the window alone, cut when it is
 // twice that.
-void Inflater::kept(Bytes& out) {
+void Inflater::keep_history(Bytes& out) {
     const std::span<const std::byte> fresh = std::span<const std::byte>{history_}.subspan(emitted_);
 
     out.insert(out.end(), fresh.begin(), fresh.end());

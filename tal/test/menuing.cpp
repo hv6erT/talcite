@@ -76,7 +76,7 @@ Spot spot(const Node& one) {
 class Ground : public Node {
 public:
     // Takes no hover, or takes it again.
-    void ground(bool on) { set_hoverable(!on); }
+    void set_grounded(bool on) { set_hoverable(!on); }
 
 protected:
     // Three cells of one row.
@@ -172,7 +172,7 @@ struct Program {
     [[nodiscard]] int focused() const { return document.focused() != nullptr ? spot(*document.focused()).y : -1; }
 
     // Opens the menu `which` and lets the scene lay it out.
-    void opened(std::size_t which) {
+    void open_menu(std::size_t which) {
         bar->open(which);
         scene.wait(0ms);
     }
@@ -188,7 +188,7 @@ TRIAL("MenuBar: a menu opens under its title with the focus in it, and Esc close
     OUGHT(begins(program.scene.row(0), " File  Edit  Help "));
     OUGHT(program.bar->measured(tal::Limits{{0, 0}, {40, 1}}) == (Size{18, 1}));
 
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(program.bar->opened());
     OUGHT(program.document.confined() != nullptr);
@@ -215,7 +215,7 @@ TRIAL("MenuBar: a menu opens under its title with the focus in it, and Esc close
 TRIAL("Menu: a frame, hints on the right, a line between groups and a shadow") {
     Program program;
 
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(begins(program.scene.row(1), "┌───────────────┐ "));
     OUGHT(begins(program.scene.row(2), "│  Open     F3  │"));
@@ -238,7 +238,7 @@ TRIAL("Menu: the arrows go round the enabled positions, Home and End to the ends
     Program program;
 
     program.save->enable(false);
-    program.opened(0);
+    program.open_menu(0);
 
     const std::vector<std::pair<Key, int>> steps{{Key{Code::down}, 5}, {Key{Code::down}, 6}, {Key{Code::down}, 2}, {Key{Code::up}, 6},
                                                  {Key{Code::up}, 5},   {Key{Code::home}, 2}, {Key{Code::end}, 6}, {Key{Code::up}, 5}};
@@ -266,16 +266,16 @@ TRIAL("Menu: the arrows go round the enabled positions, Home and End to the ends
 TRIAL("Menu: Enter, the space bar and a letter pick, the menu closed before the action runs") {
     Program program;
 
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{Code::enter});
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{Code::down});
     program.scene.press(Key{U' '});
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{U'q'});
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{U'S'});
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{U'q', Mods{true, false, false}});
     program.scene.press(Key{U'q', Mods{false, true, false}});
 
@@ -297,7 +297,7 @@ TRIAL("Menu: a window opened by the picked action stands on top") {
         opened = &program.layers->open(std::make_shared<tal::Message>("About", "A program.", std::vector<std::shared_ptr<Action>>{}));
     }));
 
-    program.opened(2);
+    program.open_menu(2);
     program.scene.press(Key{Code::enter});
     program.scene.wait(0ms);
 
@@ -316,7 +316,7 @@ TRIAL("Menu: a window opened by the picked action stands on top") {
 TRIAL("Menu: a submenu opens beside its position, and closes alone") {
     Program program;
 
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{U'r'});
     program.scene.wait(0ms);
 
@@ -357,7 +357,7 @@ TRIAL("Menu: a submenu opens beside its position, and closes alone") {
 TRIAL("MenuBar: the side arrows step through the menus of the bar") {
     Program program;
 
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{Code::right, Mods{false, false, true}});
     program.scene.wait(0ms);
 
@@ -462,7 +462,7 @@ TRIAL("MenuBar: the mouse opens, moves, picks and closes") {
 TRIAL("Menu: the mouse in a menu under an open submenu closes the submenu") {
     Program program;
 
-    program.opened(0);
+    program.open_menu(0);
     program.scene.click({3, 5});
     program.scene.wait(0ms);
 
@@ -488,7 +488,7 @@ TRIAL("Menu: the mouse in a menu under an open submenu closes the submenu") {
 TRIAL("MenuBar: a bar taken away closes its open menus") {
     Program program;
 
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{U'r'});
     program.scene.wait(0ms);
 
@@ -528,7 +528,7 @@ TRIAL("MenuBar: the bar takes no hover, its title does") {
     OUGHT(!first.states().has(State::hover));
     OUGHT(!program.bar->states().has(State::hover));
 
-    program.opened(0);
+    program.open_menu(0);
     program.scene.point({5, 3});
 
     const Node* save = program.document.focused();
@@ -550,13 +550,13 @@ TRIAL("MenuBar: a menu moves back onto the screen at the edges, and opening wron
 
     SAME((*help).area().size.wide, 5);
 
-    program.opened(2);
+    program.open_menu(2);
 
     OUGHT(begins(program.scene.row(1).substr(program.scene.row(1).find("┌")), "┌─────────┐"));
     SAME(spot(*program.document.focused()).x, 7);
 
     program.scene.press(Key{Code::escape});
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(begins(program.scene.row(0), "┌───────────────┐"));
     SAME(program.focused(), 1);
@@ -587,7 +587,7 @@ TRIAL("Menu: the frame and the lines in the looks of their parts, and lines with
 
     program.document.set_sheet(
         tal::StyleSheet::parsed(R"({"rules": [{"select": "menu::frame", "style": {"ink": "#ff0000"}}, {"select": "menu::line", "style": {"ink": "#00ff00"}}], "glyphs": {}})"));
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(program.scene.at({0, 1}).look.ink == red);
     OUGHT(program.scene.at({0, 2}).look.ink == red);
@@ -599,7 +599,7 @@ TRIAL("Menu: the frame and the lines in the looks of their parts, and lines with
 
     program.scene.press(Key{Code::escape});
     program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu.box", "style": {"border": "none"}}], "glyphs": {}})"));
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(begins(program.scene.row(1), "  Open     F3  "));
     OUGHT(begins(program.scene.row(3), " ───────────── "));
@@ -641,7 +641,7 @@ TRIAL("Menu: actions on and off show a dot before the text, the others making ro
 
     program.one->set_checked(true);
     program.two->set_checked(false);
-    program.opened(0);
+    program.open_menu(0);
     program.scene.press(Key{U'r'});
     program.scene.wait(0ms);
 
@@ -688,7 +688,7 @@ TRIAL("Menu: icons before the text, the dangerous ones apart, the dot over an ic
     program.open->set_icon("icon.open");
     program.quit->set_icon("icon.quit");
     program.quit->set_destructive(true);
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(begins(program.scene.row(2), "│  ↵   Open"));
     OUGHT(begins(program.scene.row(3), "│      Save"));
@@ -747,7 +747,7 @@ TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and 
 
     file.set_strip({program.cut, program.paste, program.undo});
     file.add(program.about);
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(begins(program.scene.row(6), "│  Quit    F10  │"));
     OUGHT(begins(program.scene.row(7), "│  About        │"));
@@ -786,7 +786,7 @@ TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and 
     OUGHT(!program.bar->opened());
     SAME(program.ran, (std::vector<std::string>{"Undo"}));
 
-    program.opened(0);
+    program.open_menu(0);
     program.scene.point({8, 9});
 
     SAME(program.focused(), 2);
@@ -801,7 +801,7 @@ TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and 
     SAME(program.ran, (std::vector<std::string>{"Undo", "Cut"}));
 
     file.set_strip({});
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(begins(program.scene.row(8), "└───────────────┘"));
     OUGHT(throws<std::invalid_argument>([&file] { file.set_strip({nullptr}); }));
@@ -811,7 +811,7 @@ TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and 
 TRIAL("Menu: positions past the room get no row") {
     Program program{Size{20, 5}};
 
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(begins(program.scene.row(0), "┌───────────────┐"));
     OUGHT(begins(program.scene.row(4), "└───────────────┘"));
@@ -832,7 +832,7 @@ TRIAL("MenuBar: layers gone under an open menu, and the bar in new layers") {
     Program program;
     const std::shared_ptr<Window> screen = std::static_pointer_cast<Window>(program.screen->shared_from_this());
 
-    program.opened(1);
+    program.open_menu(1);
 
     std::shared_ptr<Node> gone = program.document.children().remove(*program.layers);
 
@@ -845,7 +845,7 @@ TRIAL("MenuBar: layers gone under an open menu, and the bar in new layers") {
 
     (void)fresh.open(screen);
     program.scene.wait(0ms);
-    program.opened(0);
+    program.open_menu(0);
 
     OUGHT(program.bar->opened());
     OUGHT(program.scene.at({2, 0}).look.reverse);
@@ -864,7 +864,7 @@ TRIAL("Node: a node that takes no hover loses it at once") {
 
     OUGHT(ground.states().has(State::hover));
 
-    ground.ground(true);
+    ground.set_grounded(true);
 
     OUGHT(!ground.states().has(State::hover));
 
@@ -872,7 +872,7 @@ TRIAL("Node: a node that takes no hover loses it at once") {
 
     OUGHT(!ground.states().has(State::hover));
 
-    ground.ground(false);
+    ground.set_grounded(false);
 
     OUGHT(!ground.states().has(State::hover));
 

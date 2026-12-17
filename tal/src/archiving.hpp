@@ -43,7 +43,7 @@ struct Laid {
 
 [[nodiscard]] std::string from_latin1(std::string_view raw);
 
-void fits(const fs::Volume& volume, std::uint64_t bytes, std::uint64_t largest, const Path& to);
+void check_fits(const fs::Volume& volume, std::uint64_t bytes, std::uint64_t largest, const Path& to);
 
 class Source {
 public:
@@ -53,9 +53,9 @@ public:
 
     [[nodiscard]] Task<std::size_t> read(std::span<std::byte> into);
 
-    [[nodiscard]] Task<void> taken(std::span<std::byte> into);
+    [[nodiscard]] Task<void> take(std::span<std::byte> into);
 
-    [[nodiscard]] Task<void> skipped(std::uint64_t much);
+    [[nodiscard]] Task<void> skip(std::uint64_t much);
 
 private:
     fs::File file_;
@@ -81,7 +81,7 @@ namespace archiving {
 
 [[nodiscard]] Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size);
 
-[[nodiscard]] Task<void> tar_read(Archive::Held& held, Source& source);
+[[nodiscard]] Task<void> read_tar(Archive::Held& held, Source& source);
 
 }
 

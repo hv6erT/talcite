@@ -196,7 +196,7 @@ public:
     }
 
     // Row `y` of a frame of the same size, as it now stands on the screen.
-    void took(const Frame& made, int y) {
+    void note_shown_row(const Frame& made, int y) {
         if (y < 0 || y >= size_.high) return;
 
         for (int x = 0; x < size_.wide; ++x) {
@@ -271,7 +271,7 @@ int shortened(Color one) {
 
 // Appends the SGR parameters for an ink or paper color at the terminal's color level: 24-bit,
 // 256-color, or the sixteen basic ones. Nothing for no color or a mono terminal.
-void tinted(const std::optional<Color>& one, bool ink, Colors how, std::string& into) {
+void append_tint(const std::optional<Color>& one, bool ink, Colors how, std::string& into) {
     if (!one || how == Colors::mono) return;
 
     if (how == Colors::rgb) {
@@ -297,7 +297,7 @@ void tinted(const std::optional<Color>& one, bool ink, Colors how, std::string& 
 // Appends the SGR sequence for a look, always written from a reset. Computing the difference
 // between two looks would save a few bytes but cost remembering which attribute turns off what;
 // the cursor jumps are the expensive part anyway, not those few characters.
-void painted(const Look& what, Colors how, std::string& into) {
+void append_look(const Look& what, Colors how, std::string& into) {
     into += "\x1b[0";
 
     if (what.bold) into += ";1";
@@ -307,14 +307,14 @@ void painted(const Look& what, Colors how, std::string& into) {
     if (what.reverse) into += ";7";
     if (what.crossed) into += ";9";
 
-    tinted(what.ink, true, how, into);
-    tinted(what.paper, false, how, into);
+    append_tint(what.ink, true, how, into);
+    append_tint(what.paper, false, how, into);
 
     into += "m";
 }
 
 // Appends a cursor jump to `where` (zero-based).
-void placed(Spot where, std::string& into) {
+void append_jump(Spot where, std::string& into) {
     into += "\x1b[" + std::to_string(where.y + 1) + ";" + std::to_string(where.x + 1) + "H";
 }
 
@@ -324,7 +324,7 @@ void placed(Spot where, std::string& into) {
 // and q; q=2 silences the answers that would otherwise come as keys. A picture that comes coded
 // already (a drawing codes its bands on the pool) goes as it is, zlib in base64 (o=z); any other
 // goes raw.
-void kitty(const Picture& one, std::string& into) {
+void append_kitty_frame(const Picture& one, std::string& into) {
     const media::Pixels& pixels = *one.pixels;
     const std::string coded = one.coded ? std::string{} : crypto::base64(pixels.stills()[one.still].rgba);
     const std::string& sent = one.coded ? *one.coded : coded;
@@ -349,8 +349,8 @@ void kitty(const Picture& one, std::string& into) {
 // Appends the placing of a picture sent before, over its rectangle of cells: in columns and rows
 // (c, r), so that the terminal fits it into them even where we know the cell's size wrong, and C=1
 // leaves the cursor where it is, which is why with kitty the last row may hold a picture.
-void stood(const Placement& one, std::string& into) {
-    placed(one.at, into);
+void append_placement(const Placement& one, std::string& into) {
+    append_jump(one.at, into);
 
     into += "\x1b_Ga=p,i=" + std::to_string(one.picture.mark) + ",c=" + std::to_string(one.picture.size.wide) + ",r=" +
             std::to_string(one.picture.size.high) + ",C=1,q=2\x1b\\";
@@ -358,7 +358,7 @@ void stood(const Placement& one, std::string& into) {
 
 // Appends the taking away of the picture `mark` from the screen (d=i, the terminal keeps its
 // pixels) or its forgetting (d=I, the pixels go too).
-void unstood(std::uint32_t mark, bool forget, std::string& into) {
+void append_removal(std::uint32_t mark, bool forget, std::string& into) {
     into += "\x1b_Ga=d,d=";
     into += forget ? 'I' : 'i';
     into += ",i=" + std::to_string(mark) + ",q=2\x1b\\";
@@ -384,7 +384,7 @@ std::optional<std::string> addressed(std::string_view address) {
         if (one > 0x20 && one < 0x7F) {
             made += letter;
         } else {
-            hex::escaped(one, made);
+            hex::append_escaped(one, made);
         }
     }
 
@@ -423,7 +423,7 @@ private:
 // Appends the switch to the hyperlink `mark` (OSC 8 with the number as its id), or its end for
 // zero. A link is a state of the terminal like the look: it covers every character written until
 // the next switch, wherever the cursor jumps in between.
-void linking(std::uint32_t mark, const Addresses& known, std::string& into) {
+void append_link(std::uint32_t mark, const Addresses& known, std::string& into) {
     if (mark == 0) {
         into += "\x1b]8;;\x1b\\";
 
@@ -600,14 +600,14 @@ Abilities effective(const Capabilities& compat, const Setup& wish, Size size, Si
 
 // Turns mouse reporting on. ?1003 is added to tracking that is already on, and only when it is on:
 // without mouse reporting at all nobody would send that motion. It is turned off first (in
-// `unmoused`), because it covers what ?1002 does; turned off last, it would leave the terminal with
-// the wider tracking for a moment.
+// `disable_mouse`), because it covers what ?1002 does; turned off last, it would leave the terminal
+// with the wider tracking for a moment.
 //
 // A terminal without SGR (1006) gets drags (1002) too, or selecting with the mouse would not work
 // at all, and the urxvt encoding (1015), which writes cells in decimal: one that knows it reports
 // past the 223rd column, where X10 cannot, and one that does not ignores the request. Pixels
 // (1016) are SGR whose numbers count pixels instead of cells.
-void mousing(Console& out, Mouse given, bool hover) {
+void enable_mouse(Console& out, Mouse given, bool hover) {
     if (given == Mouse::pixels) out.write("\x1b[?1000h\x1b[?1002h\x1b[?1016h");
     else if (given == Mouse::sgr) out.write("\x1b[?1000h\x1b[?1002h\x1b[?1006h");
     else if (given == Mouse::basic) out.write("\x1b[?1000h\x1b[?1002h\x1b[?1015h");
@@ -615,8 +615,8 @@ void mousing(Console& out, Mouse given, bool hover) {
     if (given != Mouse::none && hover) out.write("\x1b[?1003h");
 }
 
-// Turns mouse reporting off, in the reverse order of `mousing`.
-void unmoused(Console& out, Mouse given, bool hover) {
+// Turns mouse reporting off, in the reverse order of `enable_mouse`.
+void disable_mouse(Console& out, Mouse given, bool hover) {
     if (given != Mouse::none && hover) out.write("\x1b[?1003l");
 
     if (given == Mouse::pixels) out.write("\x1b[?1016l\x1b[?1002l\x1b[?1000l");
@@ -625,13 +625,13 @@ void unmoused(Console& out, Mouse given, bool hover) {
 }
 
 // Switches to the alternate screen (1049, or the older 47).
-void screened(Console& out, Screen given) {
+void enter_alternate(Console& out, Screen given) {
     if (given == Screen::apart) out.write("\x1b[?1049h");
     else if (given == Screen::older) out.write("\x1b[?47h");
 }
 
 // Switches back from the alternate screen.
-void unscreened(Console& out, Screen given) {
+void leave_alternate(Console& out, Screen given) {
     if (given == Screen::apart) out.write("\x1b[?1049l");
     else if (given == Screen::older) out.write("\x1b[?47l");
 }
@@ -659,7 +659,7 @@ std::string shaping(const Caret& shape) {
 
 // The terminal's usual cursor back, when it was asked for another one; afterwards the shape is
 // not known, since whoever takes the terminal may change it.
-void unshaped(Console& out, std::optional<Caret>& shaped) {
+void restore_caret(Console& out, std::optional<Caret>& shaped) {
     if (!shaped || !alike(*shaped, usual)) out.write(shaping(usual));
 
     shaped.reset();
@@ -670,12 +670,12 @@ void unshaped(Console& out, std::optional<Caret>& shaped) {
 // of one thing, so they stand side by side and have one place: the constructor, the destructor and
 // stepping aside for another program all use them. Written out in three places, they would drift
 // apart at the first change.
-void dressed(Console& out, const Sending& now) {
-    screened(out, now.screen);
+void dress_terminal(Console& out, const Sending& now) {
+    enter_alternate(out, now.screen);
 
     out.write("\x1b[?25l\x1b[?7l\x1b[2J\x1b[H");
 
-    mousing(out, now.mouse, now.hover);
+    enable_mouse(out, now.mouse, now.hover);
 
     if (now.bracketed_paste) out.write("\x1b[?2004h");
 
@@ -684,37 +684,37 @@ void dressed(Console& out, const Sending& now) {
     if (now.measuring) out.write("\x1b[?2048h");
 }
 
-// Undressing the terminal, in the reverse order of `dressed`.
-void undressed(Console& out, const Sending& now) {
+// Undressing the terminal, in the reverse order of `dress_terminal`.
+void undress_terminal(Console& out, const Sending& now) {
     if (now.measuring) out.write("\x1b[?2048l");
 
     if (now.focus) out.write("\x1b[?1004l");
 
     if (now.bracketed_paste) out.write("\x1b[?2004l");
 
-    unmoused(out, now.mouse, now.hover);
+    disable_mouse(out, now.mouse, now.hover);
 
     out.write("\x1b[?7h\x1b[?25h");
 
-    unscreened(out, now.screen);
+    leave_alternate(out, now.screen);
 }
 
 // Sends only the difference between two sets of settings, not the whole: repeating ?1049h
 // unconditionally on a terminal already on the alternate screen would cost a flicker, and for the
 // mouse it would lose the intermediate state.
-void shifting(Console& out, const Sending& was, const Sending& now) {
+void send_changes(Console& out, const Sending& was, const Sending& now) {
     if (was.measuring != now.measuring) out.write(now.measuring ? "\x1b[?2048h" : "\x1b[?2048l");
 
     if (was.bracketed_paste != now.bracketed_paste) out.write(now.bracketed_paste ? "\x1b[?2004h" : "\x1b[?2004l");
 
     if (was.mouse != now.mouse || was.hover != now.hover) {
-        unmoused(out, was.mouse, was.hover);
-        mousing(out, now.mouse, now.hover);
+        disable_mouse(out, was.mouse, was.hover);
+        enable_mouse(out, now.mouse, now.hover);
     }
 
     if (was.screen != now.screen) {
-        unscreened(out, was.screen);
-        screened(out, now.screen);
+        leave_alternate(out, was.screen);
+        enter_alternate(out, now.screen);
 
         out.write("\x1b[?25l\x1b[?7l\x1b[2J\x1b[H");
     }
@@ -768,32 +768,32 @@ struct Pen {
 
     // Brings the cursor to (x, y): rewriting a short stretch of cells when that is cheaper than a
     // jump, otherwise a jump.
-    void reached(int x, int y) {
+    void move_cursor_to(int x, int y) {
         if (at == Spot{x, y}) return;
 
-        if (at.y != y || at.x < 0 || at.x > x || !bridged(y, at.x, x)) placed({x, y}, into);
+        if (at.y != y || at.x < 0 || at.x > x || !bridged(y, at.x, x)) append_jump({x, y}, into);
 
         at = Spot{x, y};
     }
 
     // Switches the terminal to the look, unless it has it already.
-    void dressed(const Look& look) {
+    void switch_look(const Look& look) {
         if (look == now) return;
 
-        painted(look, palette, into);
+        append_look(look, palette, into);
 
         now = look;
     }
 
     // Writes the cell at (x, y), where the cursor stands, after switching the look and the link
     // where they differ from the terminal's.
-    void lettered(int x, int y) {
+    void write_cell(int x, int y) {
         const Cell& one = made.at({x, y});
 
-        dressed(one.look);
+        switch_look(one.look);
 
         if (const std::uint32_t link = known.of(one); link != linked) {
-            linking(link, known, into);
+            append_link(link, known, into);
 
             linked = link;
         }
@@ -817,7 +817,7 @@ struct Pen {
     // it wider covered the cells after it, so once such a word went out, the rest of the row goes
     // out again too, and `covered` says from which column. Elsewhere only the cells that differ
     // from what stands go.
-    void rowed(int y, const Standing& standing, int& covered) {
+    void write_row(int y, const Standing& standing, int& covered) {
         bool covering = false;
 
         for (int x = 0; x < made.size().wide;) {
@@ -825,16 +825,16 @@ struct Pen {
 
             if (unsure(made, y, x, end)) {
                 if (covering || altered(made, standing, y, x, end)) {
-                    reached(x, y);
+                    move_cursor_to(x, y);
 
                     // ECH erases in the background of the current look, so the word's own goes
                     // first.
-                    dressed(made.at({x, y}).look);
+                    switch_look(made.at({x, y}).look);
 
                     into += "\x1b[" + std::to_string(end - x) + "X";
 
                     for (int on = x; on < end; ++on)
-                        if (!made.at({on, y}).cluster.empty()) lettered(on, y);
+                        if (!made.at({on, y}).cluster.empty()) write_cell(on, y);
 
                     if (!covering) covered = x;
 
@@ -857,8 +857,8 @@ struct Pen {
 
                 if (!covering && standing.shows(made, {x, y})) continue;
 
-                reached(x, y);
-                lettered(x, y);
+                move_cursor_to(x, y);
+                write_cell(x, y);
             }
         }
     }
@@ -957,51 +957,51 @@ struct App::Held {
     [[nodiscard]] Sending dressing() const { return sending(compat, wish, cell); }
 
     // Tells the decoder the cell its pixel reports count by, and whether it follows measurements.
-    void tuned() {
-        decoder.pixels(pixelled(compat, wish, cell));
-        decoder.following(dressing().measuring);
+    void tune_decoder() {
+        decoder.set_pixel_cell(pixelled(compat, wish, cell));
+        decoder.set_following(dressing().measuring);
     }
 
     // Asks the terminal for its cell in pixels again, when the cell is measured anew: after a
     // change of the size and after the terminal was someone else's. A terminal in mode 2048 tells
     // it by itself too, and the second answer, the same, changes nothing.
-    void asked() {
+    void ask_cell_size() {
         if (dressing().measuring) console->write("\x1b[16t");
     }
 
     // Takes a new measurement of the cell: the mouse in pixels, the abilities and the document
     // follow it, and the screen is drawn whole again, because the pictures on it stand in the old
     // pixels. The application's own cell (`Setup::cell`) leaves measurements nothing to change.
-    void remeasured(const Measured& one) {
+    void take_measurement(const Measured& one) {
         if (!dressing().measuring || one.cell == cell) return;
 
         cell = one.cell;
 
-        tuned();
+        tune_decoder();
 
         able = effective(compat, wish, size, cell);
         shifted = true;
 
-        displayed();
+        tell_display();
     }
 
     // Hands what the decoder heard to its place: measurements to the application, the rest to the
     // document shown, which a handler may switch on the way, or let go (then the rest go nowhere).
-    void heard(const std::vector<Heard>& given) {
+    void hand_heard(const std::vector<Heard>& given) {
         for (const Heard& one : given) {
-            if (const auto* measurement = std::get_if<Measured>(&one)) remeasured(*measurement);
-            else if (onto != nullptr) dispatched(one, *onto);
+            if (const auto* measurement = std::get_if<Measured>(&one)) take_measurement(*measurement);
+            else if (onto != nullptr) dispatch(one, *onto);
         }
     }
 
     // Tells the document shown what the terminal is.
-    void displayed() const {
+    void tell_display() const {
         if (onto != nullptr) onto->set_display(Display{able.size, able.colors, able.unicode, able.rendering, able.graphics, able.blocks, able.cell});
     }
 
     // Takes away and forgets every kitty picture, on leaving and when handing the terminal over:
     // the other program gets a clean screen, and our marks could meet its own.
-    void forgotten() {
+    void forget_pictures() {
         if (placed.empty() && sent.empty()) return;
 
         console->write("\x1b_Ga=d,d=A,q=2\x1b\\");
@@ -1011,7 +1011,7 @@ struct App::Held {
     }
 
     // Writes the frame in a single write, held whole by the terminal if it can (mode 2026).
-    void delivered(const std::string& into) {
+    void deliver_frame(const std::string& into) {
         if (into.empty()) return;
 
         if (able.synchronized) console->write("\x1b[?2026h");
@@ -1042,8 +1042,8 @@ App::App(Setup wish, Port<Console> console, Port<Clock> time) : held_(std::make_
     held.spare = held.compat.rest();
     held.cell = held.compat.cell();
 
-    dressed(out, held.dressing());
-    held.tuned();
+    dress_terminal(out, held.dressing());
+    held.tune_decoder();
 
     held.entered = true;
 
@@ -1067,7 +1067,7 @@ App::App(Setup wish, Port<Console> console, Port<Clock> time) : held_(std::make_
 App::~App() {
     Held& held = *held_;
 
-    held.notifier->closed();
+    held.notifier->close();
 
     if (defaults().held<Notifier>() == held.notifier) {
         if (held.before != nullptr) defaults().set<Notifier>(held.before);
@@ -1081,17 +1081,17 @@ App::~App() {
 
     if (held.away > 0) return;
 
-    held.forgotten();
+    held.forget_pictures();
 
     if (held.entered) {
-        unshaped(*held.console, held.shaped);
+        restore_caret(*held.console, held.shaped);
 
-        undressed(*held.console, held.dressing());
+        undress_terminal(*held.console, held.dressing());
     }
 
     held.console->set_raw(false);
 
-    detail::ended_again();
+    detail::end_again();
 }
 
 // The loop the application turns.
@@ -1105,8 +1105,8 @@ void App::reconfigure(Setup wish) {
 
         held->wish = std::move(wish);
 
-        shifting(*held->console, was, held->dressing());
-        held->tuned();
+        send_changes(*held->console, was, held->dressing());
+        held->tune_decoder();
 
         // Another screen hides the cursor; the next frame shows and places it again.
         held->showing = false;
@@ -1114,7 +1114,7 @@ void App::reconfigure(Setup wish) {
         held->able = effective(held->compat, held->wish, held->size, held->cell);
         held->shifted = true;
 
-        held->displayed();
+        held->tell_display();
     });
 }
 
@@ -1142,7 +1142,7 @@ void App::show(Document& one) {
 
     one.set_double_click(held.console->double_click());
 
-    held.displayed();
+    held.tell_display();
 
     held.shifted = true;
 }
@@ -1244,18 +1244,18 @@ void App::draw() {
     }
 
     for (const Placement& one : held.placed)
-        if (std::none_of(kitties.begin(), kitties.end(), [&one](const Placement& kept) { return same_place(one, kept); })) unstood(one.picture.mark, false, into);
+        if (std::none_of(kitties.begin(), kitties.end(), [&one](const Placement& kept) { return same_place(one, kept); })) append_removal(one.picture.mark, false, into);
 
     Addresses known{made, held.able.links};
     Pen pen{made, known, held.able.colors, into, held.now, held.at, held.linked};
     std::vector<int> covered(static_cast<std::size_t>(std::max(size.high, 0)), size.wide);
 
-    for (const int y : rows) pen.rowed(y, held.standing, covered[static_cast<std::size_t>(y)]);
+    for (const int y : rows) pen.write_row(y, held.standing, covered[static_cast<std::size_t>(y)]);
 
     // No link stays open past the frame: whatever reaches the terminal outside a frame must not
     // land inside one.
     if (held.linked != 0) {
-        linking(0, known, into);
+        append_link(0, known, into);
 
         held.linked = 0;
     }
@@ -1271,7 +1271,7 @@ void App::draw() {
     for (const Placement& one : sixels) {
         if (!one.picture.sixel) continue;
 
-        placed(one.at, into);
+        append_jump(one.at, into);
 
         into += *one.picture.sixel;
         held.at = Spot{-1, -1};
@@ -1281,12 +1281,12 @@ void App::draw() {
         if (std::any_of(held.placed.begin(), held.placed.end(), [&one](const Placement& was) { return same_place(was, one); })) continue;
 
         if (std::none_of(held.sent.begin(), held.sent.end(), [&one](const auto& was) { return was.first == one.picture.mark; })) {
-            kitty(one.picture, into);
+            append_kitty_frame(one.picture, into);
 
             held.sent.emplace_back(one.picture.mark, one.picture.pixels);
         }
 
-        stood(one, into);
+        append_placement(one, into);
 
         held.at = Spot{-1, -1};
     }
@@ -1296,7 +1296,7 @@ void App::draw() {
     // The cursor comes from the document: where the node with the focus wants it, in its shape,
     // shown; hidden when there is none. The shape goes before the cursor shows.
     if (const std::optional<Caret> caret = held.onto->caret()) {
-        placed(caret->at, into);
+        append_jump(caret->at, into);
 
         held.at = caret->at;
 
@@ -1317,19 +1317,19 @@ void App::draw() {
         held.showing = false;
     }
 
-    for (const int y : rows) held.standing.took(made, y);
+    for (const int y : rows) held.standing.note_shown_row(made, y);
 
     // The terminal forgets a frame whose pixels nobody here holds any more: last, once the memory
     // of this frame (`placed`) holds what stands.
     std::erase_if(held.sent, [&into](const auto& one) {
         if (!one.second.expired()) return false;
 
-        unstood(one.first, true, into);
+        append_removal(one.first, true, into);
 
         return true;
     });
 
-    held.delivered(into);
+    held.deliver_frame(into);
 }
 
 // Asks `run` to end after the current turn, with `code`; from any thread.
@@ -1390,7 +1390,7 @@ bool App::turn() {
 
         held.spare.clear();
 
-        held.heard(held.decoder.fed(given, clock.now()));
+        held.hand_heard(held.decoder.fed(given, clock.now()));
     }
 
     // The first frame is drawn before waiting, because the wait may have no limit.
@@ -1431,9 +1431,9 @@ bool App::turn() {
     // dressing and wrote on the screen. We dress it again and redraw everything, cursor included;
     // the cell may have changed meanwhile.
     if (console.resumed()) {
-        if (held.entered) dressed(console, held.dressing());
+        if (held.entered) dress_terminal(console, held.dressing());
 
-        held.asked();
+        held.ask_cell_size();
 
         held.shifted = true;
         held.showing = false;
@@ -1443,19 +1443,19 @@ bool App::turn() {
 
     const auto now = clock.now();
 
-    if (!given.empty()) held.heard(held.decoder.fed(given, now));
+    if (!given.empty()) held.hand_heard(held.decoder.fed(given, now));
 
     // The size is checked at every turn: the window may have changed just now, and with it the
     // cell, when the terminal zoomed.
     if (measured(console, held.size)) {
         held.able.size = held.size;
 
-        held.asked();
-        held.displayed();
+        held.ask_cell_size();
+        held.tell_display();
     }
 
     // The decoder's time has come: the Esc was alone, or the paste lost its end.
-    if (const auto settling = held.decoder.due(); settling && now >= *settling) held.heard(held.decoder.lapsed(now));
+    if (const auto settling = held.decoder.due(); settling && now >= *settling) held.hand_heard(held.decoder.lapsed(now));
 
     if (held.onto == nullptr) return held.running;
 
@@ -1476,13 +1476,13 @@ App::Pause::Pause(App& one) : app_(one) {
 
     if (held.away++ > 0) return;
 
-    held.notifier->away(true);
-    held.forgotten();
+    held.notifier->set_away(true);
+    held.forget_pictures();
 
     if (held.entered) {
-        unshaped(*held.console, held.shaped);
+        restore_caret(*held.console, held.shaped);
 
-        undressed(*held.console, held.dressing());
+        undress_terminal(*held.console, held.dressing());
     }
 
     held.console->set_raw(false);
@@ -1500,9 +1500,9 @@ App::Pause::~Pause() {
 
     console.set_raw(true);
 
-    if (held.entered) dressed(console, held.dressing());
+    if (held.entered) dress_terminal(console, held.dressing());
 
-    held.asked();
+    held.ask_cell_size();
 
     held.shifted = true;
     held.fresh = true;
@@ -1512,10 +1512,10 @@ App::Pause::~Pause() {
     if (measured(console, held.size)) {
         held.able.size = held.size;
 
-        held.displayed();
+        held.tell_display();
     }
 
-    held.notifier->away(false);
+    held.notifier->set_away(false);
 }
 
 }

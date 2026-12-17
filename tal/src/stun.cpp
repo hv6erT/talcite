@@ -33,7 +33,7 @@ std::uint16_t whole(const Bytes& what, std::size_t at) {
 std::uint32_t wider(const Bytes& what, std::size_t at) { return (static_cast<std::uint32_t>(whole(what, at)) << 16) | whole(what, at + 2); }
 
 // Appends the big-endian 16-bit `what` to `into`.
-void pushed(Bytes& into, std::uint16_t what) {
+void put16(Bytes& into, std::uint16_t what) {
     into.push_back(static_cast<std::byte>(what >> 8));
     into.push_back(static_cast<std::byte>(what & 0xFF));
 }
@@ -42,10 +42,10 @@ void pushed(Bytes& into, std::uint16_t what) {
 Bytes begun(std::uint16_t type, std::uint16_t much, const Number& number) {
     Bytes made;
 
-    pushed(made, type);
-    pushed(made, much);
-    pushed(made, static_cast<std::uint16_t>(cookie >> 16));
-    pushed(made, static_cast<std::uint16_t>(cookie & 0xFFFF));
+    put16(made, type);
+    put16(made, much);
+    put16(made, static_cast<std::uint16_t>(cookie >> 16));
+    put16(made, static_cast<std::uint16_t>(cookie & 0xFFFF));
     made.insert(made.end(), number.begin(), number.end());
 
     return made;
@@ -123,14 +123,14 @@ Bytes told(const Number& number, const Address& seen, bool xored) {
     const std::array<std::byte, 16> mask = masked(number);
     Bytes value{std::byte{0}, static_cast<std::byte>(four ? 1 : 2)};
 
-    pushed(value, xored ? static_cast<std::uint16_t>(seen.port() ^ (cookie >> 16)) : seen.port());
+    put16(value, xored ? static_cast<std::uint16_t>(seen.port() ^ (cookie >> 16)) : seen.port());
 
     for (std::size_t one = 0; one < wide; ++one) value.push_back(xored ? seen.bytes()[one] ^ mask[one] : seen.bytes()[one]);
 
     Bytes made = begun(0x0101, static_cast<std::uint16_t>(4 + value.size()), number);
 
-    pushed(made, xored ? 0x0020 : 0x0001);
-    pushed(made, static_cast<std::uint16_t>(value.size()));
+    put16(made, xored ? 0x0020 : 0x0001);
+    put16(made, static_cast<std::uint16_t>(value.size()));
     made.insert(made.end(), value.begin(), value.end());
 
     return made;
@@ -145,8 +145,8 @@ Bytes refused(const Number& number, int code, std::string_view said) {
     const std::size_t padded = (value.size() + 3) / 4 * 4;
     Bytes made = begun(0x0111, static_cast<std::uint16_t>(4 + padded), number);
 
-    pushed(made, 0x0009);
-    pushed(made, static_cast<std::uint16_t>(value.size()));
+    put16(made, 0x0009);
+    put16(made, static_cast<std::uint16_t>(value.size()));
     made.insert(made.end(), value.begin(), value.end());
     made.resize(20 + 4 + padded, std::byte{0});
 

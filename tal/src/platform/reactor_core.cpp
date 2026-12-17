@@ -29,7 +29,7 @@
 // started with the first request, which waits until the system says a socket is ready and then
 // runs the request's step on the spot. A step is one call of the system that does not block, so
 // the thread never waits on anyone's work; what the request was for goes on in its task, which
-// `Doing::done` wakes on the task's own executor. Linux waits through epoll, macOS and the BSDs
+// `Doing::finish` wakes on the task's own executor. Linux waits through epoll, macOS and the BSDs
 // through kqueue, both armed for one report at a time, and other systems through poll.
 namespace tal::net::netting {
 
@@ -371,12 +371,12 @@ void drop_socket(Reactor& held, std::unordered_map<Handle, Reactor::Watching>::i
 }
 
 // One step of the request `one` on a socket the system said is ready; true when the request is
-// over, with `done` told, false when the system could not do it yet and it waits again. A write
+// over, with `finish` told, false when the system could not do it yet and it waits again. A write
 // goes on until all of it is out, remembering between turns how much was sent. A connection that
 // gave up before it was accepted is no failure of the listener, so it too waits again.
 bool stepped(Doing& one) {
     switch (one.kind) {
-        case Step::joining: one.done(0, settling(one.held)); return true;
+        case Step::joining: one.finish(0, settling(one.held)); return true;
 
         case Step::meeting: {
             Handle made = nothing;
@@ -387,14 +387,14 @@ bool stepped(Doing& one) {
 
                 if (again() || why == ECONNABORTED) return false;
 
-                one.done(0, why);
+                one.finish(0, why);
 
                 return true;
             }
 
             one.made = made;
             one.where = from;
-            one.done(0, 0);
+            one.finish(0, 0);
 
             return true;
         }
@@ -405,12 +405,12 @@ bool stepped(Doing& one) {
             if (much < 0) {
                 if (again()) return false;
 
-                one.done(0, amiss());
+                one.finish(0, amiss());
 
                 return true;
             }
 
-            one.done(static_cast<std::size_t>(much), 0);
+            one.finish(static_cast<std::size_t>(much), 0);
 
             return true;
         }
@@ -422,7 +422,7 @@ bool stepped(Doing& one) {
                 if (much < 0) {
                     if (again()) return false;
 
-                    one.done(one.much, amiss());
+                    one.finish(one.much, amiss());
 
                     return true;
                 }
@@ -430,7 +430,7 @@ bool stepped(Doing& one) {
                 one.much += static_cast<std::size_t>(much);
             }
 
-            one.done(one.much, 0);
+            one.finish(one.much, 0);
 
             return true;
         }
@@ -442,13 +442,13 @@ bool stepped(Doing& one) {
             if (much < 0) {
                 if (again()) return false;
 
-                one.done(0, amiss());
+                one.finish(0, amiss());
 
                 return true;
             }
 
             one.cut = cut;
-            one.done(static_cast<std::size_t>(much), 0);
+            one.finish(static_cast<std::size_t>(much), 0);
 
             return true;
         }
@@ -459,12 +459,12 @@ bool stepped(Doing& one) {
             if (much < 0) {
                 if (again()) return false;
 
-                one.done(0, amiss());
+                one.finish(0, amiss());
 
                 return true;
             }
 
-            one.done(static_cast<std::size_t>(much), 0);
+            one.finish(static_cast<std::size_t>(much), 0);
 
             return true;
         }
@@ -540,14 +540,14 @@ bool turned(Reactor& held) {
 
     for (Given& one : giving) {
         if (one.code != 0 || (one.told != 0 && one.what->kind == Step::joining)) {
-            one.what->done(0, one.code != 0 ? one.code : one.told);
+            one.what->finish(0, one.code != 0 ? one.code : one.told);
 
             continue;
         }
 
         if (stepped(*one.what)) continue;
 
-        if (one.amiss) one.what->done(0, EPIPE);
+        if (one.amiss) one.what->finish(0, EPIPE);
         else submit(std::move(one.what));
     }
 
@@ -607,13 +607,13 @@ bool began(Doing& one) {
     if (one.kind != Step::joining) return true;
 
     if (joined(one.held, one.where)) {
-        one.done(0, 0);
+        one.finish(0, 0);
 
         return false;
     }
 
     if (!underway()) {
-        one.done(0, amiss());
+        one.finish(0, amiss());
 
         return false;
     }
@@ -631,7 +631,7 @@ void submit(std::shared_ptr<Doing> one) {
     Reactor* held = running();
 
     if (held == nullptr || one->held == nothing) {
-        one->done(0, aborted());
+        one->finish(0, aborted());
 
         return;
     }
@@ -664,7 +664,7 @@ void submit(std::shared_ptr<Doing> one) {
     }
 
     if (refused) {
-        refused->done(0, why);
+        refused->finish(0, why);
 
         return;
     }
@@ -673,7 +673,7 @@ void submit(std::shared_ptr<Doing> one) {
 }
 
 // Takes the request `one` back, when its awaiter goes before it ended; false when the reactor has
-// already taken it out to step it, and then `done` comes. Both happen under the reactor's lock,
+// already taken it out to step it, and then `finish` comes. Both happen under the reactor's lock,
 // so there is no third case.
 bool withdraw(const std::shared_ptr<Doing>& one) {
     Reactor* held = standing.load();
@@ -764,8 +764,8 @@ void forget(Handle one) {
     shut_down(one);
     held->waking.ring();
 
-    if (reading) reading->done(0, aborted());
-    if (writing) writing->done(0, aborted());
+    if (reading) reading->finish(0, aborted());
+    if (writing) writing->finish(0, aborted());
 }
 
 // How many sockets the reactor watches now.

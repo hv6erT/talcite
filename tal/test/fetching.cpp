@@ -78,7 +78,7 @@ public:
     // Listens on the loopback of `loop` and answers by `script`.
     Server(tal::Loop& loop, Script script, bool secure = false)
         : script_(std::move(script)), secure_(secure), listener_(tal::wait(loop, tal::net::Listener::opened(tal::net::Address::loopback(tal::net::Family::four, 0)))), scope_(loop) {
-        scope_.run(accepting());
+        scope_.run(accept_all());
     }
 
     // Stops listening; the scope ends the conversations.
@@ -100,20 +100,20 @@ public:
 
 private:
     // Takes the connections as they come.
-    tal::Task<void> accepting() {
+    tal::Task<void> accept_all() {
         try {
             for (;;) {
                 tal::net::Connection one = co_await listener_.accepted();
 
                 ++connections;
-                scope_.run(talking(one.stream));
+                scope_.run(talk(one.stream));
             }
         } catch (const tal::Trouble&) {
         }
     }
 
     // One connection: requests read whole, with a body of their Content-Length, and answered.
-    tal::Task<void> talking(tal::Stream plain) {
+    tal::Task<void> talk(tal::Stream plain) {
         try {
             tal::Stream stream = secure_ ? co_await tal::net::serving(plain, turned()) : plain;
             std::string buffer;

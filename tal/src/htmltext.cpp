@@ -569,11 +569,11 @@ public:
     [[nodiscard]] Plain read() {
         while (at_ < text_.size() && !made_.cut) step();
 
-        while (!stack_.empty()) popped();
+        while (!stack_.empty()) pop();
 
-        celled();
-        unrowed();
-        flushed();
+        end_cell();
+        emit_row();
+        flush();
 
         return std::move(made_);
     }
@@ -618,7 +618,7 @@ private:
         const char one = all[at_];
 
         if (one == '&') {
-            texted(referenced(all, at_, false));
+            add_text(referenced(all, at_, false));
 
             return;
         }
@@ -626,7 +626,7 @@ private:
         if (one != '<') {
             const std::size_t end = std::min(all.find_first_of("<&", at_), all.size());
 
-            texted(all.substr(at_, end - at_));
+            add_text(all.substr(at_, end - at_));
             at_ = end;
 
             return;
@@ -637,7 +637,7 @@ private:
         if (letter(next)) {
             ++at_;
 
-            if (std::optional<Tag> tag = tagged(all, at_, false, true)) started(*tag);
+            if (std::optional<Tag> tag = tagged(all, at_, false, true)) start_tag(*tag);
 
             return;
         }
@@ -645,13 +645,13 @@ private:
         if (next == '/' && at_ + 2 < all.size() && letter(all[at_ + 2])) {
             at_ += 2;
 
-            if (std::optional<Tag> tag = tagged(all, at_, true, false)) ended(tag->name);
+            if (std::optional<Tag> tag = tagged(all, at_, true, false)) end_tag(tag->name);
 
             return;
         }
 
         if (all.substr(at_, 4) == "<!--") {
-            skipped_comment();
+            skip_comment();
 
             return;
         }
@@ -659,7 +659,7 @@ private:
         if (next == '!' && foreign() && all.substr(at_, 9) == "<![CDATA[") {
             const std::size_t close = all.find("]]>", at_ + 9);
 
-            texted(all.substr(at_ + 9, std::min(close, all.size()) - at_ - 9));
+            add_text(all.substr(at_ + 9, std::min(close, all.size()) - at_ - 9));
             at_ = close == std::string_view::npos ? all.size() : close + 3;
 
             return;
@@ -673,13 +673,13 @@ private:
             return;
         }
 
-        texted("<");
+        add_text("<");
         ++at_;
     }
 
     // Past the comment at the cursor: up to "-->" or "--!>", "<!-->" and "<!--->" being empty
     // comments, or to the end.
-    void skipped_comment() {
+    void skip_comment() {
         const std::string_view all = text_;
         const std::size_t inside = at_ + 4;
 
@@ -760,18 +760,18 @@ private:
     }
 
     // The elements down to and with the one at `index` closed.
-    void closed_to(std::size_t index) {
-        while (stack_.size() > index) popped();
+    void close_to(std::size_t index) {
+        while (stack_.size() > index) pop();
     }
 
     // The top element closed.
-    void popped() {
-        closing(stack_.back());
+    void pop() {
+        close_frame(stack_.back());
         stack_.pop_back();
     }
 
     // The start tag `tag` read.
-    void started(const Tag& tag) {
+    void start_tag(const Tag& tag) {
         const std::string& name = tag.name;
 
         if (hidden_raw(name)) {
@@ -784,13 +784,13 @@ private:
             const std::string content = unreferenced(raw(name), false);
 
             if (name == "title" && made_.title.empty() && !foreign()) made_.title = collapsed(content);
-            else if (name == "textarea" && shown() && !headed()) bracketed(collapsed(content));
+            else if (name == "textarea" && shown() && !headed()) add_bracketed(collapsed(content));
 
             return;
         }
 
         if (name == "plaintext") {
-            flushed();
+            flush();
 
             const std::string_view rest = std::string_view{text_}.substr(at_);
 
@@ -798,7 +798,7 @@ private:
 
             if (shown()) {
                 gathering().text.append(rest);
-                emitted(Block::Kind::preformatted, 0, {});
+                emit(Block::Kind::preformatted, 0, {});
             }
 
             return;
@@ -813,23 +813,23 @@ private:
         }
 
         if (headed() && !of_head(name)) {
-            if (const auto at = open("head")) closed_to(*at);
+            if (const auto at = open("head")) close_to(*at);
         }
 
         if (name == "body") return;
 
-        implied(name);
+        close_implied(name);
 
         const bool muted = !shown() || tag.attribute("hidden") != nullptr;
         const bool shows = !muted;
 
-        if (shows) acted(tag);
+        if (shows) act(tag);
 
         if (empty_element(name) || (tag.selfclosing && foreign()) || !pushing()) return;
 
         Frame frame = framed(name, muted);
 
-        if (shows) prepared(frame, tag);
+        if (shows) prepare_frame(frame, tag);
 
         stack_.push_back(std::move(frame));
 
@@ -853,66 +853,66 @@ private:
     [[nodiscard]] bool headed() const { return !stack_.empty() && std::any_of(stack_.begin(), stack_.end(), [](const Frame& one) { return one.name == "head"; }); }
 
     // The elements that the start of `name` closes, as HTML closes them.
-    void implied(const std::string& name) {
+    void close_implied(const std::string& name) {
         if (blocking(name))
-            while (!stack_.empty() && stack_.back().name == "p") popped();
+            while (!stack_.empty() && stack_.back().name == "p") pop();
 
         if (name == "li") {
-            if (const auto at = open("li", {"ul", "ol", "menu", "dir"})) closed_to(*at);
+            if (const auto at = open("li", {"ul", "ol", "menu", "dir"})) close_to(*at);
         } else if (name == "dt" || name == "dd") {
-            if (const auto at = open("dd", {"dl"})) closed_to(*at);
-            if (const auto at = open("dt", {"dl"})) closed_to(*at);
+            if (const auto at = open("dd", {"dl"})) close_to(*at);
+            if (const auto at = open("dt", {"dl"})) close_to(*at);
         } else if (name == "tr") {
-            if (const auto at = open("tr", {"table"})) closed_to(*at);
+            if (const auto at = open("tr", {"table"})) close_to(*at);
         } else if (name == "td" || name == "th") {
-            if (const auto at = open("td", {"tr", "table"})) closed_to(*at);
-            if (const auto at = open("th", {"tr", "table"})) closed_to(*at);
+            if (const auto at = open("td", {"tr", "table"})) close_to(*at);
+            if (const auto at = open("th", {"tr", "table"})) close_to(*at);
         } else if (name == "option" || name == "optgroup") {
-            if (const auto at = open("option", {"select"})) closed_to(*at);
+            if (const auto at = open("option", {"select"})) close_to(*at);
         } else if (heading_of(name) > 0 && !stack_.empty() && heading_of(stack_.back().name) > 0) {
-            popped();
+            pop();
         } else if (name == "a") {
-            if (const auto at = open("a")) closed_to(*at);
+            if (const auto at = open("a")) close_to(*at);
         } else if (name == "select") {
-            if (const auto at = open("select")) closed_to(*at);
+            if (const auto at = open("select")) close_to(*at);
         }
     }
 
     // What the start of a shown element does at once.
-    void acted(const Tag& tag) {
+    void act(const Tag& tag) {
         const std::string& name = tag.name;
 
-        if (blocking(name) && name != "td" && name != "th" && name != "tr" && name != "caption") flushed();
+        if (blocking(name) && name != "td" && name != "th" && name != "tr" && name != "caption") flush();
 
         if (name == "br") {
-            broken();
+            break_line();
         } else if (name == "hr") {
-            flushed();
+            flush();
 
-            if (!in_cell()) emitted(Block::Kind::rule, 0, {});
+            if (!in_cell()) emit(Block::Kind::rule, 0, {});
         } else if (name == "img") {
-            if (const std::string* alt = tag.attribute("alt"); alt != nullptr && !trimmed(*alt).empty()) bracketed(collapsed(*alt));
+            if (const std::string* alt = tag.attribute("alt"); alt != nullptr && !trimmed(*alt).empty()) add_bracketed(collapsed(*alt));
         } else if (name == "input") {
-            inputted(tag);
+            show_input(tag);
         } else if (name == "base") {
             if (const std::string* href = tag.attribute("href"); href != nullptr && !based_) {
                 base_ = resolved(base_, *href);
                 based_ = true;
             }
         } else if (name == "tr" && outer()) {
-            rowed();
+            start_row();
         } else if ((name == "td" || name == "th") && outer()) {
-            celled();
+            end_cell();
 
-            if (!row_) rowed();
+            if (!row_) start_row();
 
-            emptied(cell_);
+            empty(cell_);
             in_cell_ = true;
         }
     }
 
     // The frame of a shown element filled before it goes on the stack.
-    void prepared(Frame& frame, const Tag& tag) {
+    void prepare_frame(Frame& frame, const Tag& tag) {
         if (frame.name == "ol") {
             frame.ordered = true;
 
@@ -940,7 +940,7 @@ private:
             Gathering& into = gathering();
             const bool spaced = into.spaced;
 
-            texted_raw("[");
+            add_raw_text("[");
             button_ = Button{&into, into.text.size(), spaced, emptied_};
         }
     }
@@ -962,13 +962,13 @@ private:
     }
 
     // An input field shown as its value in brackets.
-    void inputted(const Tag& tag) {
+    void show_input(const Tag& tag) {
         const std::string type = lowered(tag.attribute("type") != nullptr ? *tag.attribute("type") : "text");
 
         if (type == "hidden") return;
 
         if (type == "checkbox" || type == "radio") {
-            bracketed(tag.attribute("checked") != nullptr ? "x" : " ");
+            add_bracketed(tag.attribute("checked") != nullptr ? "x" : " ");
 
             return;
         }
@@ -980,14 +980,14 @@ private:
 
         if (type == "image" && (value == nullptr || trimmed(*value).empty())) value = tag.attribute("alt");
 
-        bracketed(value != nullptr && !trimmed(*value).empty() ? collapsed(*value) : " ");
+        add_bracketed(value != nullptr && !trimmed(*value).empty() ? collapsed(*value) : " ");
     }
 
     // The end tag of `name` read: the nearest open element of that name closed with all above it;
     // an end tag of nothing open is dropped, but </br> is a break and </p> ends a paragraph.
-    void ended(const std::string& name) {
+    void end_tag(const std::string& name) {
         if (name == "br") {
-            if (shown()) broken();
+            if (shown()) break_line();
 
             return;
         }
@@ -995,20 +995,20 @@ private:
         if (name == "body" || name == "html") return;
 
         if (const auto at = open(name)) {
-            closed_to(*at);
+            close_to(*at);
         } else if (name == "p" && shown()) {
-            flushed();
+            flush();
         }
     }
 
     // What closing the element `frame` (still on the stack) does.
-    void closing(Frame& frame) {
+    void close_frame(Frame& frame) {
         if (frame.muted) return;
 
         const std::string& name = frame.name;
 
         if (name == "a") {
-            anchored();
+            end_link();
             link_.reset();
         } else if (name == "option") {
             if (option_) options_.push_back(std::move(*option_));
@@ -1024,7 +1024,7 @@ private:
 
             options_.clear();
 
-            if (!trimmed(shown).empty()) bracketed(collapsed(shown));
+            if (!trimmed(shown).empty()) add_bracketed(collapsed(shown));
         } else if (name == "button") {
             Gathering& into = gathering();
             const bool whole = button_ && button_->into == &into && button_->emptied == emptied_ && button_->from >= 1 && button_->from <= into.text.size();
@@ -1038,21 +1038,21 @@ private:
             } else if (button_ && !whole && !made_.cut && into.text.empty() && !made_.blocks.empty() && holds_text(made_.blocks.back())) {
                 made_.blocks.back().text += ']';
             } else if (button_) {
-                texted_raw("]");
+                add_raw_text("]");
             }
 
             button_.reset();
         } else if ((name == "td" || name == "th") && outer_at(frame)) {
-            celled();
+            end_cell();
         } else if (name == "tr" && outer_at(frame)) {
-            celled();
-            unrowed();
+            end_cell();
+            emit_row();
         } else if (name == "table" && counted({"table"}) == 1) {
-            celled();
-            unrowed();
-            flushed();
+            end_cell();
+            emit_row();
+            flush();
         } else if (blocking(name) || heading_of(name) > 0) {
-            flushed();
+            flush();
         }
     }
 
@@ -1079,7 +1079,7 @@ private:
     [[nodiscard]] Gathering& gathering() { return in_cell() ? cell_ : block_; }
 
     // Text added, its whitespace collapsed outside preformatted text.
-    void texted(std::string_view given) {
+    void add_text(std::string_view given) {
         if (!shown() || headed() || made_.cut) return;
 
         if (open("select")) {
@@ -1089,7 +1089,7 @@ private:
         }
 
         if (open("pre") || open("listing")) {
-            texted_raw(given);
+            add_raw_text(given);
 
             return;
         }
@@ -1108,7 +1108,7 @@ private:
             if (into.spaced && !into.text.empty() && into.text.back() != '\n') into.text += ' ';
 
             into.spaced = false;
-            started_link(into);
+            start_link(into);
 
             const std::size_t from = at;
 
@@ -1119,7 +1119,7 @@ private:
     }
 
     // Text added as it is, a link that waits for its first character started.
-    void texted_raw(std::string_view given) {
+    void add_raw_text(std::string_view given) {
         if (given.empty()) return;
 
         Gathering& into = gathering();
@@ -1127,19 +1127,19 @@ private:
         if (into.spaced && !into.text.empty() && into.text.back() != '\n' && !open("pre") && !open("listing")) into.text += ' ';
 
         into.spaced = false;
-        started_link(into);
+        start_link(into);
         into.text += given;
     }
 
     // `content` shown in brackets, as a field or a picture is.
-    void bracketed(std::string_view content) {
+    void add_bracketed(std::string_view content) {
         if (!shown() || headed() || made_.cut) return;
 
-        texted_raw("[" + std::string{content} + "]");
+        add_raw_text("[" + std::string{content} + "]");
     }
 
     // A line break: a new line in a block, a space in a cell.
-    void broken() {
+    void break_line() {
         Gathering& into = gathering();
 
         if (in_cell()) {
@@ -1172,12 +1172,12 @@ private:
     }
 
     // The link that waits for its first character starts where the text now ends.
-    void started_link(Gathering& into) {
+    void start_link(Gathering& into) {
         if (link_ && !link_->from) link_->from = std::pair{&into, into.text.size()};
     }
 
     // The link ends where the text it started in now ends.
-    void anchored() {
+    void end_link() {
         if (!link_ || !link_->from) return;
 
         Gathering& into = *link_->from->first;
@@ -1193,14 +1193,14 @@ private:
 
     // The block gathered so far emitted, in the kind the open elements give it; in a cell it is a
     // space instead.
-    void flushed() {
+    void flush() {
         if (in_cell()) {
             cell_.spaced = true;
 
             return;
         }
 
-        if (link_ && link_->from && link_->from->first == &block_) anchored();
+        if (link_ && link_->from && link_->from->first == &block_) end_link();
 
         if (block_.text.empty()) {
             block_.spaced = false;
@@ -1252,7 +1252,7 @@ private:
             mark.clear();
         }
 
-        emitted(kind, level, std::move(mark));
+        emit(kind, level, std::move(mark));
     }
 
     // Whether `block` is text that a bracket can close: not a row, a rule or the start of a page.
@@ -1262,17 +1262,17 @@ private:
 
     // `one` emptied for what follows; a button whose bracket opened in it can no longer take its
     // bracket back.
-    void emptied(Gathering& one) {
+    void empty(Gathering& one) {
         one = Gathering{};
         ++emptied_;
     }
 
     // The block gathered so far emitted as `kind`, unless a bound is reached, which cuts the page.
-    void emitted(Block::Kind kind, int level, std::string mark) {
+    void emit(Block::Kind kind, int level, std::string mark) {
         std::string body = std::move(block_.text);
         std::vector<Anchor> anchors = std::move(block_.anchors);
 
-        emptied(block_);
+        empty(block_);
 
         if (kind == Block::Kind::preformatted) {
             while (!body.empty() && body.back() == '\n') body.pop_back();
@@ -1293,11 +1293,11 @@ private:
         made.mark = std::move(mark);
         made.text = std::move(body);
         made.anchors = std::move(anchors);
-        added(std::move(made));
+        add_block(std::move(made));
     }
 
     // `block` added to the page, unless a bound is reached, which cuts it.
-    void added(Block block) {
+    void add_block(Block block) {
         std::size_t size = block.text.size();
 
         for (const std::string& one : block.cells) size += one.size();
@@ -1313,24 +1313,24 @@ private:
     }
 
     // A row of the outermost table started, the one before it ended.
-    void rowed() {
-        celled();
-        unrowed();
-        flushed_before_table();
+    void start_row() {
+        end_cell();
+        emit_row();
+        flush_before_table();
         row_ = Block{};
         row_->kind = Block::Kind::row;
     }
 
     // The text before a table emitted before its first row.
-    void flushed_before_table() {
-        if (!in_cell_ && !block_.text.empty()) flushed();
+    void flush_before_table() {
+        if (!in_cell_ && !block_.text.empty()) flush();
     }
 
     // The open cell of the outermost table ended.
-    void celled() {
+    void end_cell() {
         if (!in_cell_) return;
 
-        if (link_ && link_->from && link_->from->first == &cell_) anchored();
+        if (link_ && link_->from && link_->from->first == &cell_) end_link();
 
         in_cell_ = false;
 
@@ -1351,11 +1351,11 @@ private:
         }
 
         row_->cells.push_back(std::move(body));
-        emptied(cell_);
+        empty(cell_);
     }
 
     // The open row of the outermost table emitted, if it has any text.
-    void unrowed() {
+    void emit_row() {
         if (!row_) return;
 
         Block made = std::move(*row_);
@@ -1364,7 +1364,7 @@ private:
 
         while (!made.cells.empty() && made.cells.back().empty()) made.cells.pop_back();
 
-        if (std::any_of(made.cells.begin(), made.cells.end(), [](const std::string& one) { return !one.empty(); })) added(std::move(made));
+        if (std::any_of(made.cells.begin(), made.cells.end(), [](const std::string& one) { return !one.empty(); })) add_block(std::move(made));
     }
 
     // A link being read: its address and where its text starts, once it has some.

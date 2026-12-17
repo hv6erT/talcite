@@ -119,7 +119,7 @@ std::string passed(net::Session& from, net::Session& to, std::string_view what) 
 }
 
 // Runs every trial of the port on the adapters `made` makes; a failure stops at the first.
-void handshaken(const Making& made) {
+void check_handshakes(const Making& made) {
     {
         Pair one = shook(made, trusting(), showing(given::identity_hex));
 

@@ -169,8 +169,8 @@ Screen::Screen(Size size, std::uint8_t ink, std::uint8_t paper, Palette palette)
 }
 
 // Interprets the bytes written by `Term`; a sequence cut between calls continues in the next one.
-void Screen::fed(std::string_view bytes) {
-    for (const char one : bytes) taken(static_cast<unsigned char>(one));
+void Screen::feed(std::string_view bytes) {
+    for (const char one : bytes) take_byte(static_cast<unsigned char>(one));
 }
 
 // A new grid with what fit from the old one. The alternate screen is cut together with the main
@@ -247,16 +247,16 @@ std::optional<std::string> Screen::title() {
 
 // Takes one byte in the current parser state: text and control characters on the ground,
 // otherwise the part of the sequence or string that is being read.
-void Screen::taken(unsigned char byte) {
+void Screen::take_byte(unsigned char byte) {
     switch (mode_) {
         case Mode::ground: break;
-        case Mode::escape: escaped(byte); return;
-        case Mode::csi: gathered(byte); return;
+        case Mode::escape: take_escape_byte(byte); return;
+        case Mode::csi: swallow_byte(byte); return;
         case Mode::text:
-        case Mode::swallowed: stringed(byte); return;
+        case Mode::swallowed: take_string_byte(byte); return;
         case Mode::ending:
             if (byte == '\\') {
-                if (lead_osc_) told();
+                if (lead_osc_) take_osc();
 
                 mode_ = Mode::ground;
 
@@ -265,7 +265,7 @@ void Screen::taken(unsigned char byte) {
 
             // Esc without a backslash breaks off the string and starts a new sequence.
             mode_ = Mode::escape;
-            escaped(byte);
+            take_escape_byte(byte);
 
             return;
     }
@@ -296,7 +296,7 @@ void Screen::taken(unsigned char byte) {
 
         put(0xFFFD);
 
-        if (broken) taken(byte);
+        if (broken) take_byte(byte);
 
         return;
     }
@@ -308,7 +308,7 @@ void Screen::taken(unsigned char byte) {
     }
 
     if (byte < 0x20 || byte == 0x7F) {
-        control(byte);
+        run_control(byte);
 
         return;
     }
@@ -318,7 +318,7 @@ void Screen::taken(unsigned char byte) {
 
 // The byte after Esc: it opens CSI, OSC or another control string that is swallowed; anything
 // else ends the sequence.
-void Screen::escaped(unsigned char byte) {
+void Screen::take_escape_byte(unsigned char byte) {
     switch (byte) {
         case '[':
             mode_ = Mode::csi;
@@ -349,7 +349,7 @@ void Screen::escaped(unsigned char byte) {
 
 // A sequence that is too long does not leak into the text: it is swallowed up to its final byte,
 // as xterm does.
-void Screen::gathered(unsigned char byte) {
+void Screen::swallow_byte(unsigned char byte) {
     if (++length_ > longest) {
         if (byte == 0x1B) mode_ = Mode::escape;
         else if (byte >= 0x40 && byte <= 0x7E) mode_ = Mode::ground;
@@ -386,7 +386,7 @@ void Screen::gathered(unsigned char byte) {
 
     if (byte >= 0x40 && byte <= 0x7E) {
         mode_ = Mode::ground;
-        dispatched(static_cast<char>(byte));
+        dispatch(static_cast<char>(byte));
 
         return;
     }
@@ -396,7 +396,7 @@ void Screen::gathered(unsigned char byte) {
 
 // The content of a control string. Only OSC is kept, up to `told_most` bytes, and BEL ends it;
 // the other strings are swallowed until ST.
-void Screen::stringed(unsigned char byte) {
+void Screen::take_string_byte(unsigned char byte) {
     if (byte == 0x1B) {
         mode_ = Mode::ending;
 
@@ -406,7 +406,7 @@ void Screen::stringed(unsigned char byte) {
     if (mode_ != Mode::text) return;
 
     if (byte == 0x07) {
-        told();
+        take_osc();
         mode_ = Mode::ground;
 
         return;
@@ -416,7 +416,7 @@ void Screen::stringed(unsigned char byte) {
 }
 
 // OSC: the title (0 and 2) and the question about the background (11). The rest is swallowed.
-void Screen::told() {
+void Screen::take_osc() {
     const std::size_t semi = string_.find(';');
 
     if (semi == std::string::npos) return;
@@ -440,10 +440,10 @@ int Screen::parameter(std::size_t which, int fallback) const {
 
 // Carries out a finished CSI sequence: cursor position, erasing, SGR, DSR, DA, the cell size in
 // pixels (16t, answered only when the console knows it), the cursor's shape and the private modes.
-void Screen::dispatched(char last) {
+void Screen::dispatch(char last) {
     if (marker_ == '?') {
-        if (intermediate_ == '$' && last == 'p') asked_mode();
-        else if (intermediate_ == 0 && (last == 'h' || last == 'l')) moded(last == 'h');
+        if (intermediate_ == '$' && last == 'p') report_mode();
+        else if (intermediate_ == 0 && (last == 'h' || last == 'l')) set_private_modes(last == 'h');
 
         return;
     }
@@ -468,10 +468,10 @@ void Screen::dispatched(char last) {
             pending_ = false;
 
             return;
-        case 'J': erased_screen(parameter(0, 0)); return;
-        case 'K': erased_line(parameter(0, 0)); return;
-        case 'X': cleared(cursor_.x, cursor_.y, parameter(0, 1)); return;
-        case 'm': styled(); return;
+        case 'J': erase_screen(parameter(0, 0)); return;
+        case 'K': erase_line(parameter(0, 0)); return;
+        case 'X': clear_cells(cursor_.x, cursor_.y, parameter(0, 1)); return;
+        case 'm': set_look(); return;
         case 'n':
             if (parameter(0, 0) == 6)
                 answers_ += "\x1b[" + std::to_string(cursor_.y + 1) + ";" + std::to_string(cursor_.x + 1) + "R";
@@ -493,15 +493,15 @@ void Screen::dispatched(char last) {
 
 // Sets or resets the private DEC modes: cursor visibility, autowrap, the alternate screen and
 // mouse tracking.
-void Screen::moded(bool on) {
+void Screen::set_private_modes(bool on) {
     for (const int one : parameters_) switch (one) {
             case 25: shown_ = on; break;
             case 7:
                 wrapping_ = on;
                 pending_ = false;
                 break;
-            case 47: switched(on, false); break;
-            case 1049: switched(on, true); break;
+            case 47: switch_screen(on, false); break;
+            case 1049: switch_screen(on, true); break;
             case 1000: tracking_.clicks = on; break;
             case 1002: tracking_.drags = on; break;
             case 1003: tracking_.moves = on; break;
@@ -514,7 +514,7 @@ void Screen::moded(bool on) {
 // reset); the rest answer zero, meaning "unknown". There is no bracketed paste, focus or
 // synchronization: a paste comes from the console as ordinary keys, and the frame is drawn whole
 // at once anyway.
-void Screen::asked_mode() {
+void Screen::report_mode() {
     const int which = parameter(0, 0);
 
     int state = 0;
@@ -538,7 +538,7 @@ void Screen::asked_mode() {
 // grid and asks for everything to be copied, and leaving gives back the main grid without marking
 // rows: the console's main buffer stands untouched, and the rows changed on the alternate one are
 // not its own.
-void Screen::switched(bool on, bool cursor) {
+void Screen::switch_screen(bool on, bool cursor) {
     if (on == apart_) return;
 
     if (on) {
@@ -566,7 +566,7 @@ void Screen::switched(bool on, bool cursor) {
 
 // SGR: bold, underline, reverse, the eight and sixteen ANSI colors and the extended colors, all
 // mapped to the console palette.
-void Screen::styled() {
+void Screen::set_look() {
     if (parameters_.empty()) parameters_.push_back(0);
 
     for (std::size_t at = 0; at < parameters_.size(); ++at) {
@@ -585,13 +585,13 @@ void Screen::styled() {
         else if (one == 49) pen_.paper = paper_;
         else if (one >= 90 && one <= 97) pen_.ink = console_of(one - 90 + 8);
         else if (one >= 100 && one <= 107) pen_.paper = console_of(one - 100 + 8);
-        else if (one == 38 || one == 48) colored(at, one == 38);
+        else if (one == 38 || one == 48) set_color(at, one == 38);
     }
 }
 
 // 38;5;n and 38;2;r;g;b. The first sixteen of the palette are the ANSI colors directly; the cube
 // and the grays go to the nearest console color.
-void Screen::colored(std::size_t& at, bool foreground) {
+void Screen::set_color(std::size_t& at, bool foreground) {
     if (at + 1 >= parameters_.size()) return;
 
     std::optional<std::uint8_t> made;
@@ -692,7 +692,7 @@ void Screen::put(char32_t one) {
         if (text::clusters(joined).size() == 1 && text::width(joined) == text::width(before.glyph)) {
             before.marks += one;
 
-            touched(last_.y);
+            touch_row(last_.y);
         }
 
         return;
@@ -702,17 +702,17 @@ void Screen::put(char32_t one) {
     if (pending_) {
         pending_ = false;
         cursor_.x = 0;
-        lined();
+        new_line();
     }
 
     if (much == 2 && cursor_.x >= size_.wide - 1) {
         if (!wrapping_ || size_.wide < 2) return;
 
         cursor_.x = 0;
-        lined();
+        new_line();
     }
 
-    written(cursor_.x, cursor_.y, inked(glyph));
+    write_cell(cursor_.x, cursor_.y, inked(glyph));
 
     last_ = cursor_;
 
@@ -720,7 +720,7 @@ void Screen::put(char32_t one) {
         Cell half = inked(U' ');
         half.trailing = true;
 
-        written(cursor_.x + 1, cursor_.y, half);
+        write_cell(cursor_.x + 1, cursor_.y, half);
     }
 
     cursor_.x += much;
@@ -735,7 +735,7 @@ void Screen::put(char32_t one) {
 
 // Writing to a cell breaks up a two-cell character whose half it covers: the other half becomes
 // empty.
-void Screen::written(int x, int y, const Cell& one) {
+void Screen::write_cell(int x, int y, const Cell& one) {
     Cell& here = cell(x, y);
 
     if (here.trailing && !one.trailing && x > 0) {
@@ -755,14 +755,14 @@ void Screen::written(int x, int y, const Cell& one) {
 
     here = one;
 
-    touched(y);
+    touch_row(y);
 }
 
 // Marks the row as changed, so that the glue copies it.
-void Screen::touched(int y) { dirty_[static_cast<std::size_t>(y)] = true; }
+void Screen::touch_row(int y) { dirty_[static_cast<std::size_t>(y)] = true; }
 
 // Carriage return, line feeds, backspace and tab; the other control characters are ignored.
-void Screen::control(unsigned char one) {
+void Screen::run_control(unsigned char one) {
     switch (one) {
         case '\r':
             cursor_.x = 0;
@@ -770,7 +770,7 @@ void Screen::control(unsigned char one) {
             break;
         case '\n':
         case 0x0B:
-        case 0x0C: lined(); break;
+        case 0x0C: new_line(); break;
         case '\b':
             if (cursor_.x > 0) --cursor_.x;
             pending_ = false;
@@ -784,7 +784,7 @@ void Screen::control(unsigned char one) {
 }
 
 // A new line; at the bottom the grid moves up by one.
-void Screen::lined() {
+void Screen::new_line() {
     pending_ = false;
     last_ = Spot{-1, -1};
 
@@ -800,33 +800,33 @@ void Screen::lined() {
 }
 
 // Blanks `much` cells of a row from `x`, up to the right edge.
-void Screen::cleared(int x, int y, int much) {
-    for (int at = x; at < x + much && at < size_.wide; ++at) written(at, y, blank());
+void Screen::clear_cells(int x, int y, int much) {
+    for (int at = x; at < x + much && at < size_.wide; ++at) write_cell(at, y, blank());
 }
 
 // EL: erases to the end of the line (0), to its start (1) or the whole line (2).
-void Screen::erased_line(int how) {
+void Screen::erase_line(int how) {
     pending_ = false;
 
-    if (how == 0) cleared(cursor_.x, cursor_.y, size_.wide - cursor_.x);
-    else if (how == 1) cleared(0, cursor_.y, cursor_.x + 1);
-    else if (how == 2) cleared(0, cursor_.y, size_.wide);
+    if (how == 0) clear_cells(cursor_.x, cursor_.y, size_.wide - cursor_.x);
+    else if (how == 1) clear_cells(0, cursor_.y, cursor_.x + 1);
+    else if (how == 2) clear_cells(0, cursor_.y, size_.wide);
 }
 
 // ED: erases to the end of the screen (0), to its start (1) or the whole screen (2).
-void Screen::erased_screen(int how) {
+void Screen::erase_screen(int how) {
     pending_ = false;
 
     if (how == 0) {
-        cleared(cursor_.x, cursor_.y, size_.wide - cursor_.x);
+        clear_cells(cursor_.x, cursor_.y, size_.wide - cursor_.x);
 
-        for (int y = cursor_.y + 1; y < size_.high; ++y) cleared(0, y, size_.wide);
+        for (int y = cursor_.y + 1; y < size_.high; ++y) clear_cells(0, y, size_.wide);
     } else if (how == 1) {
-        for (int y = 0; y < cursor_.y; ++y) cleared(0, y, size_.wide);
+        for (int y = 0; y < cursor_.y; ++y) clear_cells(0, y, size_.wide);
 
-        cleared(0, cursor_.y, cursor_.x + 1);
+        clear_cells(0, cursor_.y, cursor_.x + 1);
     } else if (how == 2) {
-        for (int y = 0; y < size_.high; ++y) cleared(0, y, size_.wide);
+        for (int y = 0; y < size_.high; ++y) clear_cells(0, y, size_.wide);
     }
 }
 

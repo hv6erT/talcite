@@ -77,7 +77,7 @@ struct Stage {
     explicit Stage(Size screen) : scene({.screen = screen}) { document.set_sheet(sheet()); }
 
     // Shows the document.
-    void shown() { scene.show(document); }
+    void show() { scene.show(document); }
 };
 
 // The ink of the cell at `where`.
@@ -87,7 +87,7 @@ TRIAL("Label: one row per line of the text, as wide as the widest") {
     Stage stage{Size{6, 3}};
     Label& label = stage.document.children().add<Label>("ab\ncde\n");
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.text(), std::string{"ab    \ncde   \n      \n"});
     OUGHT(label.measured(Limits{{0, 0}, {6, 3}}) == (Size{3, 3}));
@@ -102,7 +102,7 @@ TRIAL("Label: wrapping to the width") {
 
     label.wrap = true;
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.text(), std::string{"one two\nthree  \n       \nx      \n"});
     OUGHT(label.measured(Limits{{0, 0}, {7, 10}}) == (Size{7, 4}));
@@ -126,7 +126,7 @@ TRIAL("Label: at most so many lines, the last ending in the glyph") {
 
     label.wrap = true;
     label.most_lines = 2;
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{"one two"});
     SAME(stage.scene.row(1), std::string{"three\xe2\x80\xa6 "});
@@ -170,7 +170,7 @@ TRIAL("Label: lines stand at the start, in the middle or at the end") {
     Stage stage{Size{8, 2}};
     Label& label = stage.document.children().add<Label>("ab\nabc");
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{"ab      "});
 
@@ -192,7 +192,7 @@ TRIAL("Label: a long line cut at its end, its start or its middle") {
     Stage stage{Size{6, 1}};
     Label& label = stage.document.children().add<Label>("abcdefghij");
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{"abcdef"});
 
@@ -232,7 +232,7 @@ TRIAL("Label: marks give parts of the text their look and their links") {
 
     label.marks = std::vector<Mark>{Mark{3, 5, "link", "https://example.org/"}, Mark{6, 7, "", ""}};
 
-    stage.shown();
+    stage.show();
 
     const Scene& scene = stage.scene;
 
@@ -269,7 +269,7 @@ TRIAL("Status: one row, cut at its end") {
     Stage stage{Size{5, 2}};
     Status& status = stage.document.children().add<tal::Column>().children().add<Status>("abcdefgh\nsecond");
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.text(), std::string{"abcd\xe2\x80\xa6\n     \n"});
     OUGHT(status.measured(Limits{{0, 0}, {5, 2}}) == (Size{5, 1}));
@@ -282,7 +282,7 @@ TRIAL("Rule: the line in the sheet's glyphs, the title in the middle") {
     Stage stage{Size{12, 1}};
     Rule& rule = stage.document.children().add<Rule>(Axis::horizontal, "ab");
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{"\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80 ab \xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80"});
     OUGHT(stage.scene.at({5, 0}).look.bold);
@@ -300,7 +300,7 @@ TRIAL("Rule: the line in the sheet's glyphs, the title in the middle") {
     Stage down{Size{3, 2}};
     Rule& upright = down.document.children().add<Rule>(Axis::vertical);
 
-    down.shown();
+    down.show();
 
     SAME(down.scene.text(), std::string{"\xe2\x94\x82  \n\xe2\x94\x82  \n"});
     OUGHT(upright.measured(Limits{{0, 0}, {3, 2}}) == (Size{1, 1}));
@@ -319,7 +319,7 @@ TRIAL("Button: its action's text and letter, run by Enter, space and a click") {
 
     tal::Button& button = stage.document.children().add<tal::Button>(open);
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{"[ Open ]      "});
     OUGHT(ink(stage.scene, {2, 0}) == (std::optional<Color>{Color{255, 0, 0}}));
@@ -362,7 +362,7 @@ TRIAL("Button: its edges come from the sheet's glyphs, which may be empty") {
     tal::Button& primary = column.children().add<tal::Button>(keep);
 
     primary.primary = true;
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{" Open         "});
     SAME(stage.scene.row(1), std::string{" Keep         "});
@@ -391,7 +391,7 @@ TRIAL("Button: a key the program takes does not reach the default action") {
 
     hooks.add(button.on<KeyEvent>([](KeyEvent& what) { what.take(); }, Phase::capture));
 
-    stage.shown();
+    stage.show();
     button.focus();
     stage.scene.press(Key{Code::enter});
 
@@ -408,7 +408,7 @@ TRIAL("Button: it follows its action's text and availability") {
 
     (void)row.children().add<Label>("x");
 
-    stage.shown();
+    stage.show();
     button.focus();
 
     SAME(stage.scene.row(0), std::string{"[ Open ]x     "});
@@ -451,7 +451,7 @@ TRIAL("Tick: turned over by Enter, space and a click, then the action runs") {
 
     hooks.add(hidden->on<Run>([&seen, &tick](Run&) { seen.push_back(*tick.ticked); }));
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{"[ ] Hidden  "});
     OUGHT(ink(stage.scene, {4, 0}) == (std::optional<Color>{Color{255, 0, 0}}));
@@ -471,7 +471,7 @@ TRIAL("Tick: turned over by Enter, space and a click, then the action runs") {
 
     (void)twice.document.children().add<Tick>(std::make_shared<Action>("Hidden", U'd'));
 
-    twice.shown();
+    twice.show();
 
     OUGHT(ink(twice.scene, {6, 0}) == (std::optional<Color>{Color{255, 0, 0}}));
     OUGHT(!ink(twice.scene, {7, 0}).has_value());
@@ -484,7 +484,7 @@ TRIAL("Tick: turned over by Enter, space and a click, then the action runs") {
     Stage other{Size{12, 1}};
     Tick& on = other.document.children().add<Tick>(std::make_shared<Action>("On"), true);
 
-    other.shown();
+    other.show();
 
     OUGHT(*on.ticked);
     SAME(other.scene.row(0), std::string{"[x] On      "});
@@ -496,7 +496,7 @@ TRIAL("Choice: arrows, Home, End and a click choose at once") {
     Stage stage{Size{10, 3}};
     Choice& choice = stage.document.children().add<Choice>(std::vector<std::string>{"one", "two", "three"}, 7);
 
-    stage.shown();
+    stage.show();
 
     SAME(*choice.chosen, std::size_t{2});
     SAME(stage.scene.text(), std::string{"( ) one   \n( ) two   \n(\xe2\x80\xa2) three \n"});
@@ -531,7 +531,7 @@ TRIAL("Choice: arrows, Home, End and a click choose at once") {
     Stage tall{Size{10, 5}};
     Choice& short_one = tall.document.children().add<Choice>(std::vector<std::string>{"a", "b"});
 
-    tall.shown();
+    tall.show();
     tall.scene.click({1, 4});
 
     SAME(*short_one.chosen, std::size_t{0});
@@ -543,7 +543,7 @@ TRIAL("Choice: a choice past the end, and an empty group") {
     Stage stage{Size{10, 12}};
     Choice& choice = stage.document.children().add<Choice>(std::vector<std::string>{"a", "b"});
 
-    stage.shown();
+    stage.show();
 
     choice.chosen = 9;
     choice.focus();
@@ -560,7 +560,7 @@ TRIAL("Choice: a choice past the end, and an empty group") {
     Stage empty{Size{4, 1}};
     Choice& none = empty.document.children().add<Choice>(std::vector<std::string>{}, 3);
 
-    empty.shown();
+    empty.show();
     none.focus();
 
     OUGHT(!none.focused());
@@ -576,7 +576,7 @@ TRIAL("Gauge: the percentage and the bar, the fraction cut to its range") {
 
     gauge.done = 0.5;
 
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.row(0), std::string{" 50% [\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x8c"
                                          "\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91\xe2\x96\x91]"});
@@ -628,7 +628,7 @@ TRIAL("Gauge: empty brackets take no cells") {
 
     gauge.percent = false;
     gauge.done = 0.5;
-    stage.shown();
+    stage.show();
 
     SAME(stage.scene.at({0, 0}).cluster, std::string{"\xe2\x96\x88"});
     SAME(stage.scene.at({9, 0}).cluster, std::string{"\xe2\x96\x88"});
@@ -654,7 +654,7 @@ TRIAL("Gauge: every percent moves the bar from thirteen cells on") {
     Gauge& gauge = stage.document.children().add<Gauge>();
 
     gauge.percent = false;
-    stage.shown();
+    stage.show();
 
     std::string was = stage.scene.row(0);
 
@@ -681,7 +681,7 @@ TRIAL("Gauge: a busy block runs on the clock and stops") {
 
     Gauge& gauge = static_cast<Gauge&>(stage.document.children().add(made));
 
-    stage.shown();
+    stage.show();
 
     // Where the busy block's first cell stands.
     const auto block = [&stage] {

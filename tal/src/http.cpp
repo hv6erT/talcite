@@ -207,7 +207,7 @@ struct Sink {
 };
 
 // Takes `part` of the body into `sink`.
-Task<void> poured(Sink& sink, Bytes part) {
+Task<void> pour(Sink& sink, Bytes part) {
     if (part.empty()) co_return;
 
     if (sink.spilling) {
@@ -242,7 +242,7 @@ Bytes taken_out(Line& line, std::uint64_t much) {
 }
 
 // Exactly `much` bytes of the body, into `sink` as they come.
-Task<void> exact(Wire wire, std::uint64_t much, Sink& sink, std::chrono::milliseconds quiet) {
+Task<void> read_exact(Wire wire, std::uint64_t much, Sink& sink, std::chrono::milliseconds quiet) {
     while (much > 0) {
         if (wire->kept.empty() && !co_await more(wire, quiet)) throw Trouble{Kind::malformed, "The connection ended in the middle of the body."};
 
@@ -250,15 +250,15 @@ Task<void> exact(Wire wire, std::uint64_t much, Sink& sink, std::chrono::millise
 
         much -= part.size();
 
-        co_await poured(sink, std::move(part));
+        co_await pour(sink, std::move(part));
     }
 }
 
 // The body until the connection ends: an answer without a length and without chunks. Over TLS an
 // end without the server's goodbye fails in the stream as broken, so a part never passes for all.
-Task<void> drained(Wire wire, Sink& sink, std::chrono::milliseconds quiet) {
+Task<void> read_to_end(Wire wire, Sink& sink, std::chrono::milliseconds quiet) {
     do {
-        co_await poured(sink, std::exchange(wire->kept, Bytes{}));
+        co_await pour(sink, std::exchange(wire->kept, Bytes{}));
     } while (co_await more(wire, quiet));
 }
 
@@ -276,7 +276,7 @@ std::uint64_t chunk_size(const std::string& line) {
 
 // A chunked body: a line with the size in hexadecimal, the chunk, CRLF; a chunk of zero ends it,
 // and the trailer up to an empty line, at most `most` bytes, is read and dropped.
-Task<void> chunked(Wire wire, Sink& sink, std::size_t most, std::chrono::milliseconds quiet) {
+Task<void> read_chunked(Wire wire, Sink& sink, std::size_t most, std::chrono::milliseconds quiet) {
     for (;;) {
         const std::uint64_t much = chunk_size(co_await until(wire, "\r\n", line_most, quiet, false));
 
@@ -284,7 +284,7 @@ Task<void> chunked(Wire wire, Sink& sink, std::size_t most, std::chrono::millise
 
         if (!sink.spilling && (much > sink.most || sink.memory.size() > sink.most - much)) throw Trouble{Kind::full, "The body of the answer is too large."};
 
-        co_await exact(wire, much, sink, quiet);
+        co_await read_exact(wire, much, sink, quiet);
 
         (void)co_await until(wire, "\r\n", 0, quiet, false);
     }
@@ -452,7 +452,7 @@ Bytes requested(const Request& request, const Line& line) {
 
 // Throws `Trouble` (other) for a request that cannot be sent as given: no address, a method or a
 // header's name that is not a token, or a value that would break its line.
-void checked(const Request& request) {
+void check_request(const Request& request) {
     if (request.url.host.empty() || request.url.port == 0 || request.url.target.empty() || request.url.target.front() != '/' ||
         !std::all_of(request.url.target.begin(), request.url.target.end(), visible))
         throw Trouble{Kind::other, "The request has no address."};
@@ -794,7 +794,7 @@ struct Http::Held {
     }
 
     // Keeps `wire` as the idle connection to `where`, closing the one it replaces.
-    void returned(const Place& where, Wire wire) {
+    void keep_idle(const Place& where, Wire wire) {
         Wire old;
 
         {
@@ -826,7 +826,7 @@ Port<Tls> securing(const Http::Held& held) {
 // The tunnel to `url` through the proxy `gate` on `wire`: CONNECT, a 2xx answer, and from then on
 // the bytes go to the server. A refusal (407 without a login, 403 for a port) is the proxy's, not
 // an answer of the server; bytes before the server speaks are malformed.
-Task<void> tunneled(Wire wire, Gateway gate, Url url, std::size_t head, std::chrono::milliseconds quiet) {
+Task<void> open_tunnel(Wire wire, Gateway gate, Url url, std::size_t head, std::chrono::milliseconds quiet) {
     const std::string place = (url.host.find(':') != std::string::npos ? "[" + url.host + "]" : url.host) + ":" + std::to_string(url.port);
     std::string asked = "CONNECT " + place + " HTTP/1.1\r\nHost: " + place + "\r\n" + authorized(gate.login) + "\r\n";
     Bytes sent = bytes(asked);
@@ -875,7 +875,7 @@ Task<Wire> dialed(Kept held, Url url) {
             co_return wire;
         }
 
-        co_await tunneled(wire, gate, url, held->limits.head, quiet);
+        co_await open_tunnel(wire, gate, url, held->limits.head, quiet);
     }
 
     if (url.secure) wire->stream = co_await silent(quiet, secured(wire->stream, url.host, securing(*held)));
@@ -946,7 +946,7 @@ std::string validator_of(const std::vector<Header>& headers) {
 // the file holds, and only from there; a whole one starts the file anew. The answer's validator,
 // when it has one, is kept beside the file at once, so that a download cut short later can be
 // resumed; without one the file is taken away when cut short.
-Task<void> spilled(Spill& spill, const Head& head) {
+Task<void> start_spill(Spill& spill, const Head& head) {
     Aside& aside = *spill.aside;
 
     if (head.status == 206) {
@@ -993,7 +993,7 @@ Task<Response> exchanged(Kept held, Request request, Wire wire, Spill* spill) {
     const Frame frame = framed(head, request.method, sink.spilling ? std::numeric_limits<std::uint64_t>::max() : held->limits.body);
 
     if (sink.spilling) {
-        co_await spilled(*spill, head);
+        co_await start_spill(*spill, head);
 
         sink.file = spill->file;
         sink.progress = spill->progress;
@@ -1007,15 +1007,15 @@ Task<Response> exchanged(Kept held, Request request, Wire wire, Spill* spill) {
     }
 
     switch (frame.how) {
-        case Framing::sized: co_await exact(wire, frame.size, sink, quiet); break;
-        case Framing::pieces: co_await chunked(wire, sink, held->limits.head, quiet); break;
-        case Framing::closing: co_await drained(wire, sink, quiet); break;
+        case Framing::sized: co_await read_exact(wire, frame.size, sink, quiet); break;
+        case Framing::pieces: co_await read_chunked(wire, sink, held->limits.head, quiet); break;
+        case Framing::closing: co_await read_to_end(wire, sink, quiet); break;
         case Framing::none: break;
     }
 
     if (reusable(head, frame.how, *wire)) {
         wire->heard = false;
-        held->returned(place_of(request.url), wire);
+        held->keep_idle(place_of(request.url), wire);
     } else {
         wire->stream.close();
     }
@@ -1052,7 +1052,7 @@ bool redirecting(int status) { return status == 301 || status == 302 || status =
 // (Authorization, Cookie) follows only within the same scheme, host and port.
 Task<Response> fetched(Kept held, Request request, Spill* spill) {
     for (int hops = 0;; ++hops) {
-        checked(request);
+        check_request(request);
 
         if (request.url.secure) (void)securing(*held);
 
@@ -1226,7 +1226,7 @@ Task<Response> answered(Stream line, Request request, Limits most) {
     held->limits = most;
     wire->stream = std::move(line);
 
-    checked(request);
+    check_request(request);
 
     co_return co_await exchanged(held, std::move(request), wire, nullptr);
 }

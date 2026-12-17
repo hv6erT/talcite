@@ -289,7 +289,7 @@ void open(Frame& frame) {
     std::string password = from.text();
     const Forgotten forgotten{password};
 
-    from.ended();
+    from.check_ended();
     tal::crypto::wipe(frame.payload);
 
     if (documents.contains(opened->number)) return answer_failure(frame.id, Trouble{Kind::other, "A document of that number is open."});
@@ -402,7 +402,7 @@ void answer_letters(const Frame& frame) {
     const std::uint32_t number = from.u32();
     const std::uint32_t index = from.u32();
 
-    from.ended();
+    from.check_ended();
 
     const auto found = documents.find(number);
 
@@ -472,7 +472,7 @@ void render(const Frame& frame) {
     const double wide = from.f64();
     const double high = from.f64();
 
-    from.ended();
+    from.check_ended();
 
     const auto found = documents.find(number);
 

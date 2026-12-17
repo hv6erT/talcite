@@ -87,7 +87,7 @@ Task<std::uint64_t> trailing(Reader& from, std::uint64_t size, tagging::Gathered
 
     for (Field& one : last.fields) out.into.fields.push_back(std::move(one));
 
-    if (last.damaged) out.damaged();
+    if (last.damaged) out.damage();
 
     co_return made;
 }
@@ -204,32 +204,32 @@ namespace {
 // stream. Whether it is one of them.
 Task<bool> gather_container(Reader& from, std::uint64_t size, std::uint64_t audio, const Bytes& head, Gathered& out) {
     if (starts(head, "OggS")) {
-        co_await ogg(from, size, out);
+        co_await read_ogg(from, size, out);
 
         co_return true;
     }
 
     if (starts(head, "\xFF\xD8\xFF")) {
-        co_await jpeg(from, size, out);
+        co_await read_jpeg(from, size, out);
 
         co_return true;
     }
 
     if (starts(head, "\x89PNG\r\n\x1A\n")) {
-        co_await png(from, size, out);
+        co_await read_png(from, size, out);
 
         co_return true;
     }
 
     if (starts(head, "RIFF") && starts(head, "WEBP", 8)) {
-        co_await webp(from, size, out);
+        co_await read_webp(from, size, out);
 
         co_return true;
     }
 
     if ((starts(head, std::string_view{"II*\0", 4}) || starts(head, std::string_view{"MM\0*", 4}) || starts(head, "IIRO") ||
                     starts(head, "IIRS") || starts(head, "MMOR") || starts(head, std::string_view{"IIU\0", 4}))) {
-        co_await tiff(from, size, out);
+        co_await read_tiff(from, size, out);
 
         co_return true;
     }
@@ -240,24 +240,24 @@ Task<bool> gather_container(Reader& from, std::uint64_t size, std::uint64_t audi
 
         if (avif || brand == "heic" || brand == "heix" || brand == "heim" || brand == "heis" || brand == "hevc" || brand == "hevx" || brand == "mif1" ||
             brand == "msf1") {
-            co_await heif(from, size, avif, out);
+            co_await read_heif(from, size, avif, out);
 
             co_return true;
         }
 
-        co_await mp4(from, size, out);
+        co_await read_mp4(from, size, out);
 
         co_return true;
     }
 
     if (starts(head, "\x1A\x45\xDF\xA3")) {
-        co_await matroska(from, size, out);
+        co_await read_matroska(from, size, out);
 
         co_return true;
     }
 
     if (starts(head, "RIFF") && starts(head, "AVI ", 8)) {
-        co_await avi(from, size, out);
+        co_await read_avi(from, size, out);
 
         co_return true;
     }
@@ -265,7 +265,7 @@ Task<bool> gather_container(Reader& from, std::uint64_t size, std::uint64_t audi
     const Bytes start = co_await from.read(audio, 1024);
 
     if (xmp_marked(std::string_view{reinterpret_cast<const char*>(start.data()), start.size()})) {
-        co_await sidecar(from, size, out);
+        co_await read_sidecar(from, size, out);
 
         co_return true;
     }
@@ -276,7 +276,7 @@ Task<bool> gather_container(Reader& from, std::uint64_t size, std::uint64_t audi
         for (const std::size_t step : {std::size_t{188}, std::size_t{192}}) {
             if (!transported(opening, step)) continue;
 
-            co_await mpegts(from, size, step, out);
+            co_await read_mpegts(from, size, step, out);
 
             co_return true;
         }
@@ -310,7 +310,7 @@ Task<void> gather_mpeg(Reader& from, std::uint64_t size, std::uint64_t audio, bo
     out.found = out.found || after.found;
     out.refused = out.refused.empty() ? after.refused : out.refused;
 
-    if (trail.damaged) out.damaged();
+    if (trail.damaged) out.damage();
 }
 
 }
@@ -322,7 +322,7 @@ Task<void> gather_mpeg(Reader& from, std::uint64_t size, std::uint64_t audio, bo
 // a sidecar of XMP by its packet (`gather_container`), MPEG audio last (`gather_mpeg`). Describing
 // a file and handing out a picture both go through here. The size of the file sets the budget of
 // unpacking (`unpackable`).
-Task<void> tagging::gathered(Reader& from, Gathered& out) {
+Task<void> tagging::gather(Reader& from, Gathered& out) {
     Walk walk = co_await Walk::over(from);
     const std::uint64_t size = walk.size();
 
@@ -342,7 +342,7 @@ Task<void> tagging::gathered(Reader& from, Gathered& out) {
     if (starts(head, "fLaC")) {
         Walk stream{from, size, audio, size};
 
-        co_await flac(stream, out);
+        co_await read_flac(stream, out);
 
         co_return;
     }
@@ -353,7 +353,7 @@ Task<void> tagging::gathered(Reader& from, Gathered& out) {
         const std::uint64_t end = co_await trailing(from, size, out);
         Walk stream{from, size, audio, end};
 
-        co_await wavpack(stream, out);
+        co_await read_wavpack(stream, out);
 
         co_return;
     }
@@ -378,7 +378,7 @@ Task<void> tagging::gathered(Reader& from, Gathered& out) {
         const bool document = co_await pdf_at(from, size);
 
         if (document) {
-            co_await pdf_document(from, size, out);
+            co_await read_pdf(from, size, out);
 
             co_return;
         }
@@ -402,7 +402,7 @@ Task<Description> described(Reader& from) {
     try {
         tagging::Gathered out{made};
 
-        co_await tagging::gathered(from, out);
+        co_await tagging::gather(from, out);
 
         codec = out.codec;
         lone = std::move(out.lone);
@@ -442,7 +442,7 @@ Task<Bytes> pictured(Reader& from, std::size_t which) {
     try {
         tagging::Gathered out{seen, which, &made};
 
-        co_await tagging::gathered(from, out);
+        co_await tagging::gather(from, out);
 
         refused = out.refused;
         found = out.found;
@@ -542,7 +542,7 @@ Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files) {
 // and its time of change, the new one takes its rights and its place. What goes wrong on the way removes the new file and leaves the old one as it was.
 // Throws `Trouble`: the plan's (unsupported, malformed), unsupported for what is not a file, busy
 // when the file changed meanwhile, and the files' own.
-Task<void> written(Path where, Edit edit, std::vector<Change> changes, Port<fs::Files> files) {
+Task<void> write_edit(Path where, Edit edit, std::vector<Change> changes, Port<fs::Files> files) {
     where = co_await files->canonical(where);
 
     const std::optional<fs::Entry> before = co_await files->look(where);

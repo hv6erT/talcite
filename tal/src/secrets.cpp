@@ -218,7 +218,7 @@ namespace {
 // Lets the owner of `file` alone reach it: on Windows an access list of the owner's rights only,
 // protected from what its folder would give it; elsewhere the rights it was written with (0600)
 // do that already.
-void owned(const Path& file) {
+void make_owned(const Path& file) {
 #ifdef _WIN32
     PSECURITY_DESCRIPTOR described = nullptr;
 
@@ -376,7 +376,7 @@ Task<std::map<std::string, std::string>> FileSecrets::held() {
 }
 
 // Writes `secrets` as the file, whole, beside it first and then renamed onto it, readable by its
-// owner alone (`owned`); every copy is wiped.
+// owner alone (`make_owned`); every copy is wiped.
 Task<void> FileSecrets::write_secrets(std::map<std::string, std::string> secrets) {
     json::Value record = json::Value::object();
 
@@ -395,7 +395,7 @@ Task<void> FileSecrets::write_secrets(std::map<std::string, std::string> secrets
     try {
         co_await files_->make(file_.parent());
         co_await files_->write(file_, bytes, fs::Writing{fs::Conflict::replace, true, std::uint16_t{0600}});
-        owned(file_);
+        make_owned(file_);
     } catch (...) {
         failed = std::current_exception();
     }

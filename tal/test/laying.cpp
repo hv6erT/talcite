@@ -51,9 +51,9 @@ public:
 
     int arranges = 0;
 
-    void lit(bool on) { set_state(State::focus, on); }
+    void light(bool on) { set_state(State::focus, on); }
 
-    void again() { relayout(); }
+    void lay_out_again() { relayout(); }
 
     [[nodiscard]] std::string_view key_glyph() const { return glyph("elide"); }
 
@@ -342,7 +342,7 @@ TRIAL("Frame: only nodes that meet the damage are painted, and only there") {
     (void)top->make_frame();
     SAME(top->tally().painted, std::uint64_t{3});
 
-    right.again();
+    right.lay_out_again();
 
     const Surface& screen = top->make_frame();
 
@@ -406,7 +406,7 @@ TRIAL("Style: classes and states from the sheet, an ancestor's class restyling w
     SAME(one.key_look().ink, (std::optional<tal::Color>{tal::Color{128, 0, 0}}));
     SAME(one.key_glyph(), std::string_view{"\u2026"});
 
-    one.lit(true);
+    one.light(true);
     (void)top->make_frame();
     OUGHT(top->make_frame().at({0, 0}).look.reverse);
 

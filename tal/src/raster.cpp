@@ -72,22 +72,22 @@ struct Mask {
 };
 
 // Throws Trouble malformed when any of `numbers` is not finite.
-void finite(std::initializer_list<double> numbers) {
+void check_finite(std::initializer_list<double> numbers) {
     for (const double one : numbers)
         if (!std::isfinite(one)) throw Trouble{Kind::malformed, "A point, size or matrix that is not a finite number."};
 }
 
 // Throws Trouble malformed when any part of `color` is not finite.
-void finite(const Color& color) {
+void check_finite(const Color& color) {
     if (!std::isfinite(color.r) || !std::isfinite(color.g) || !std::isfinite(color.b) || !std::isfinite(color.a)) throw Trouble{Kind::malformed, "A color that is not a finite number."};
 }
 
 // Throws Trouble malformed when `style` holds a number that is not finite, a negative width or a
 // miter limit that is not positive.
-void checked(const Stroke& style) {
-    finite({style.width, style.miter, style.offset});
+void check_stroke(const Stroke& style) {
+    check_finite({style.width, style.miter, style.offset});
 
-    for (const double one : style.dashes) finite({one});
+    for (const double one : style.dashes) check_finite({one});
 
     if (style.width < 0) throw Trouble{Kind::malformed, "A stroke of a negative width."};
 
@@ -95,7 +95,7 @@ void checked(const Stroke& style) {
 }
 
 // Throws Trouble malformed when a point of `lines` lies beyond the range of numbers.
-void finite(const std::vector<flattening::Line>& lines) {
+void check_finite(const std::vector<flattening::Line>& lines) {
     for (const flattening::Line& line : lines)
         for (const Point& one : line.points)
             if (!std::isfinite(one.x) || !std::isfinite(one.y)) throw Trouble{Kind::malformed, "A path the matrix carries beyond the range of numbers."};
@@ -391,7 +391,7 @@ Raster::Raster(media::Size size, Blending blending) : size_(size), blending_(ble
 // Every pixel set to `with`, laid over nothing. Throws Trouble malformed for a color that is not
 // finite.
 void Raster::clear(Color with) {
-    finite(with);
+    check_finite(with);
 
     const Sample one = sampled(with, blending_);
     const auto quantized = [](float value) { return static_cast<std::uint16_t>(std::lround(std::clamp(value, 0.0F, 1.0F) * 65535.0F)); };
@@ -470,7 +470,7 @@ void Pen::restore() {
 // `more` applied before the matrix so far, as Canvas's transform: what is drawn next is mapped by
 // `more` first.
 void Pen::transform(const Matrix& more) {
-    finite({more.a, more.b, more.c, more.d, more.e, more.f});
+    check_finite({more.a, more.b, more.c, more.d, more.e, more.f});
     state_->matrix = more.then(state_->matrix);
 }
 
@@ -484,7 +484,7 @@ void Pen::record_step(Recording::Step step) {
 
 // The matrix replaced by `whole`.
 void Pen::place(const Matrix& whole) {
-    finite({whole.a, whole.b, whole.c, whole.d, whole.e, whole.f});
+    check_finite({whole.a, whole.b, whole.c, whole.d, whole.e, whole.f});
     state_->matrix = whole;
 }
 
@@ -493,7 +493,7 @@ const Matrix& Pen::placed() const { return state_->matrix; }
 
 // The opacity of everything drawn next, clamped to 0 to 1.
 void Pen::set_opacity(float alpha) {
-    finite({alpha});
+    check_finite({alpha});
     state_->opacity = std::clamp(alpha, 0.0F, 1.0F);
 }
 
@@ -578,7 +578,7 @@ flattening::Bounds around(Point one) { return flattening::Bounds{one.x - 1, one.
 // opacity; where an opaque color covers a pixel whole, the pixel is the color (what blending over
 // it gives), a whole run of them at once for a plain color without a clip.
 template <typename Painting>
-void laid(std::vector<std::uint16_t>& samples, std::size_t wide, const rasterizing::Coverage& coverage, const Mask* clip, float opacity, const Painting& paint) {
+void lay_paint(std::vector<std::uint16_t>& samples, std::size_t wide, const rasterizing::Coverage& coverage, const Mask* clip, float opacity, const Painting& paint) {
     const Box& box = coverage.box();
 
     for (int y = box.y0; y < box.y1; ++y) {
@@ -638,7 +638,7 @@ void laid(std::vector<std::uint16_t>& samples, std::size_t wide, const rasterizi
 
 // `path` filled with `paint` by `rule`.
 void Pen::fill(const Path& path, const Paint& paint, Rule rule) {
-    if (const Color* color = std::get_if<Color>(&paint)) finite(*color);
+    if (const Color* color = std::get_if<Color>(&paint)) check_finite(*color);
 
     if (recording_ != nullptr) {
         record_step(Recording::Step{.kind = Recording::Step::Kind::fill, .path = path, .rule = rule, .paint = paint});
@@ -649,16 +649,16 @@ void Pen::fill(const Path& path, const Paint& paint, Rule rule) {
     const Box open = opened(*onto_, state_->clip.get());
     const Lines lines{flattening::flattened(path, state_->matrix, tolerance, viewed(open))};
 
-    finite(lines.all);
+    check_finite(lines.all);
     paint_lines(lines, rule, paint);
 }
 
 // `path` stroked with `paint` in `style`. Throws Trouble malformed for a style of numbers that are
 // not finite, a negative width or a miter limit that is not positive.
 void Pen::stroke(const Path& path, const Paint& paint, const Stroke& style) {
-    checked(style);
+    check_stroke(style);
 
-    if (const Color* color = std::get_if<Color>(&paint)) finite(*color);
+    if (const Color* color = std::get_if<Color>(&paint)) check_finite(*color);
 
     const double stretch = flattening::stretch(state_->matrix);
 
@@ -678,7 +678,7 @@ void Pen::stroke(const Path& path, const Paint& paint, const Stroke& style) {
     for (flattening::Line& line : outline.all)
         for (Point& one : line.points) one = state_->matrix.applied(one);
 
-    finite(outline.all);
+    check_finite(outline.all);
     paint_lines(outline, Rule::nonzero, paint);
 }
 
@@ -693,7 +693,7 @@ void Pen::clip(const Path& path, Rule rule) {
     const Box open = opened(*onto_, state_->clip.get());
     const std::vector<flattening::Line> lines = flattening::flattened(path, state_->matrix, tolerance, viewed(open));
 
-    finite(lines);
+    check_finite(lines);
 
     rasterizing::Coverage& coverage = work_->coverage;
     const Box box = rasterizing::bounded(lines, open);
@@ -704,7 +704,7 @@ void Pen::clip(const Path& path, Rule rule) {
 
     if (!box.empty()) {
         coverage.reset(box);
-        coverage.covered(lines, rule);
+        coverage.cover(lines, rule);
 
         for (int y = box.y0; y < box.y1; ++y) {
             const std::span<const rasterizing::Step> steps = coverage.steps(y);
@@ -737,7 +737,7 @@ void Pen::draw(const media::Pixels& image, Rect into, std::size_t still) {
 // it (and `into` with it), and the image is read only within that part. Throws Trouble other for a
 // still the image does not have.
 void Pen::draw(const media::Pixels& image, Rect from, Rect into, std::size_t still) {
-    finite({from.at.x, from.at.y, from.wide, from.high, into.at.x, into.at.y, into.wide, into.high});
+    check_finite({from.at.x, from.at.y, from.wide, from.high, into.at.x, into.at.y, into.wide, into.high});
 
     if (!image.held()) return;
 
@@ -794,7 +794,7 @@ void Pen::draw(const media::Pixels& image, Rect from, Rect into, std::size_t sti
     const Box open = opened(*onto_, state_->clip.get());
     const std::vector<flattening::Line> lines = flattening::flattened(box, state_->matrix, tolerance, viewed(open));
 
-    finite(lines);
+    check_finite(lines);
 
     rasterizing::Coverage& coverage = work_->coverage;
     const Box reach = rasterizing::bounded(lines, open);
@@ -802,29 +802,29 @@ void Pen::draw(const media::Pixels& image, Rect from, Rect into, std::size_t sti
     if (reach.empty()) return;
 
     coverage.reset(reach);
-    coverage.covered(lines, Rule::nonzero);
+    coverage.cover(lines, Rule::nonzero);
 
     const Textured texture{textured(image, still, onto_->blending_, x0, y0, x1, y1), x1 - x0, y1 - y0, back->then(toward), Edge::clamp, Edge::clamp, state_->smooth};
 
-    laid(onto_->samples_, onto_->size_.width, coverage, state_->clip.get(), state_->opacity, texture);
+    lay_paint(onto_->samples_, onto_->size_.width, coverage, state_->clip.get(), state_->opacity, texture);
 }
 
 // Whether the point `one` of the raster lies inside `path` (as the matrix maps it) by `rule`; a
 // point on its edge is inside.
 bool Pen::inside(const Path& path, Point one, Rule rule) const {
-    finite({one.x, one.y});
+    check_finite({one.x, one.y});
 
     const std::vector<flattening::Line> lines = flattening::flattened(path, state_->matrix, tolerance, around(one));
 
-    finite(lines);
+    check_finite(lines);
 
     return within(lines, one, rule);
 }
 
 // Whether the point `one` of the raster lies on the stroke of `path` in `style`.
 bool Pen::on(const Path& path, Point one, const Stroke& style) const {
-    finite({one.x, one.y});
-    checked(style);
+    check_finite({one.x, one.y});
+    check_stroke(style);
 
     const double stretch = flattening::stretch(state_->matrix);
 
@@ -837,7 +837,7 @@ bool Pen::on(const Path& path, Point one, const Stroke& style) const {
     for (flattening::Line& line : outline)
         for (Point& point : line.points) point = state_->matrix.applied(point);
 
-    finite(outline);
+    check_finite(outline);
 
     return within(outline, one, Rule::nonzero);
 }
@@ -856,20 +856,20 @@ void Pen::paint_lines(const Lines& lines, Rule rule, const Paint& paint) {
     rasterizing::Coverage& coverage = work_->coverage;
 
     coverage.reset(reach);
-    coverage.covered(lines.all, rule);
+    coverage.cover(lines.all, rule);
 
     const Mask* clip = state_->clip.get();
     const float opacity = state_->opacity;
     const Blending blending = onto_->blending_;
 
     if (const Color* color = std::get_if<Color>(&paint)) {
-        laid(onto_->samples_, onto_->size_.width, coverage, clip, opacity, Plain{sampled(*color, blending)});
+        lay_paint(onto_->samples_, onto_->size_.width, coverage, clip, opacity, Plain{sampled(*color, blending)});
     } else if (const Gradient* gradient = std::get_if<Gradient>(&paint)) {
         Graded graded{gradient->shape(), gradient->first(), gradient->second(), gradient->inner(), gradient->outer(), *back, {}};
 
         for (const auto& [at, stop] : gradient->stops()) graded.stops.emplace_back(at, sampled(stop, blending));
 
-        laid(onto_->samples_, onto_->size_.width, coverage, clip, opacity, graded);
+        lay_paint(onto_->samples_, onto_->size_.width, coverage, clip, opacity, graded);
     } else {
         const Pattern& pattern = std::get<Pattern>(paint);
         const media::Pixels& image = pattern.image();
@@ -884,7 +884,7 @@ void Pen::paint_lines(const Lines& lines, Rule rule, const Paint& paint) {
         const int high = static_cast<int>(image.size().height);
         const Textured texture{textured(image, pattern.still(), blending, 0, 0, wide, high), wide, high, back->then(*unplaced), pattern.across() ? Edge::repeat : Edge::none, pattern.down() ? Edge::repeat : Edge::none, state_->smooth};
 
-        laid(onto_->samples_, onto_->size_.width, coverage, clip, opacity, texture);
+        lay_paint(onto_->samples_, onto_->size_.width, coverage, clip, opacity, texture);
     }
 }
 

@@ -187,7 +187,7 @@ struct Builder {
 
     // Adds `much` spaces of a tab or of the part of a character cut by the left edge, each pointing
     // at that character.
-    void spaced(Offset was, int much) {
+    void add_spaces(Offset was, int much) {
         for (int step = 0; step < much; ++step) {
             made.text.push_back(' ');
             made.bytes.push_back(static_cast<std::size_t>(was - line_at));
@@ -195,7 +195,7 @@ struct Builder {
     }
 
     // Adds a cluster taking `room` columns.
-    void lettered(std::string_view sign, Offset was, int room) {
+    void add_cluster(std::string_view sign, Offset was, int room) {
         made.text += sign;
 
         for (int step = 0; step < room; ++step) made.bytes.push_back(static_cast<std::size_t>(was - line_at));
@@ -205,13 +205,13 @@ struct Builder {
 // Walks a row without building it, for stepping and for the memories.
 struct Skipper {
     // Nothing.
-    void spaced(Offset was, int much) {
+    void add_spaces(Offset was, int much) {
         (void)was;
         (void)much;
     }
 
     // Nothing.
-    void lettered(std::string_view sign, Offset was, int room) {
+    void add_cluster(std::string_view sign, Offset was, int room) {
         (void)sign;
         (void)was;
         (void)room;
@@ -265,7 +265,7 @@ Walked wrapped_row(Spool& spool, Offset at, int wide, int tab, text::Rendering h
         if (sign == "\t") {
             const int upto = std::min(static_cast<int>(tabbed(static_cast<std::size_t>(much), tab)), wide);
 
-            taker.spaced(was, upto - much);
+            taker.add_spaces(was, upto - much);
 
             much = upto;
 
@@ -281,7 +281,7 @@ Walked wrapped_row(Spool& spool, Offset at, int wide, int tab, text::Rendering h
             return made;
         }
 
-        taker.lettered(sign, was, room);
+        taker.add_cluster(sign, was, room);
 
         much += room;
     }
@@ -323,7 +323,7 @@ Walked clipped_row(Spool& spool, Offset at, std::size_t column, std::size_t left
             const std::size_t from = std::max(much, left);
             const std::size_t upto = std::min(much + room, limit);
 
-            if (upto > from) taker.spaced(was, static_cast<int>(upto - from));
+            if (upto > from) taker.add_spaces(was, static_cast<int>(upto - from));
 
             much += room;
 
@@ -336,7 +336,7 @@ Walked clipped_row(Spool& spool, Offset at, std::size_t column, std::size_t left
             return made;
         }
 
-        taker.lettered(sign, was, static_cast<int>(room));
+        taker.add_cluster(sign, was, static_cast<int>(room));
 
         much += room;
     }
@@ -369,7 +369,7 @@ bool sooner(const Stretch& one, const Stretch& two) { return one.from != two.fro
 
 // Keeps every other sample of `into` and doubles its spacing, past `samples` of them.
 template <typename Samples>
-void thinned(Samples& into, std::size_t& every) {
+void thin(Samples& into, std::size_t& every) {
     if (into.size() <= samples) return;
 
     Samples kept;
@@ -455,7 +455,7 @@ struct Page::Kept {
     }
 
     // Forgets the memories of lines far from the view once there are too many of them.
-    void trimmed() {
+    void trim() {
         const auto far = [this](std::size_t line) { return line + lining / 2 < top || line > top + lining / 2; };
 
         if (rows.size() > lining) std::erase_if(rows, [&far](const auto& one) { return far(one.first); });
@@ -470,7 +470,7 @@ struct Page::Kept {
             rowed = wide();
         }
 
-        trimmed();
+        trim();
 
         Rows& one = rows[line];
 
@@ -500,7 +500,7 @@ struct Page::Kept {
 
             if (here.first % memory.every == 0 && memory.starts.back().first < here.first) {
                 memory.starts.push_back(here);
-                thinned(memory.starts, memory.every);
+                thin(memory.starts, memory.every);
             }
         }
     }
@@ -535,7 +535,7 @@ struct Page::Kept {
 
     // The column memory of `line`, starting at `at`.
     Columns& columned(std::size_t line, Offset at) {
-        trimmed();
+        trim();
 
         Columns& one = columns[line];
 
@@ -572,7 +572,7 @@ struct Page::Kept {
 
             if (much / memory.every > memory.marks.back().first / memory.every) {
                 memory.marks.push_back({much, was});
-                thinned(memory.marks, memory.every);
+                thin(memory.marks, memory.every);
             }
 
             much += room;
@@ -933,7 +933,7 @@ void Page::end() {
 
     if (!kept.spool) return;
 
-    kept.spool->counting();
+    kept.spool->count_lines();
 
     const std::optional<std::size_t> many = kept.spool->counted();
 
@@ -1164,8 +1164,8 @@ void Page::jump(std::uint64_t byte) {
     tell_scrolled();
 }
 
-// Reads the window from `from` of `most` bytes and gives it to `take_window`: nothing for a document at
-// hand, which orders nothing.
+// Reads the window from `from` of `most` bytes and gives it to `take_window`: nothing for a
+// document at hand, which orders nothing.
 void Page::order(std::uint64_t from, std::size_t most) {
     (void)from;
     (void)most;
@@ -1176,7 +1176,7 @@ void Page::order(std::uint64_t from, std::size_t most) {
 void Page::take_window(std::uint64_t from, Bytes got) {
     Kept& kept = *kept_;
 
-    kept.spool->arrived(from, std::move(got));
+    kept.spool->take_window(from, std::move(got));
 
     if (kept.sought) jump(*kept.sought);
 
@@ -1484,7 +1484,7 @@ void Page::spread() {
             return;
         }
 
-        kept.spool->screen(given.high);
+        kept.spool->set_screen_height(given.high);
 
         if (!kept.placed()) {
             kept.fresh = kept.spool->stalled();
@@ -1600,8 +1600,8 @@ bool Page::move_view(int rows) {
     return true;
 }
 
-// Moves the view by `rows` rows of the screen as `move_view` does, and when it moved lays the rows out
-// and tells `Scrolled`; gives whether it moved.
+// Moves the view by `rows` rows of the screen as `move_view` does, and when it moved lays the rows
+// out and tells `Scrolled`; gives whether it moved.
 bool Page::slide(int rows) {
     if (!move_view(rows)) return false;
 
@@ -1688,7 +1688,7 @@ void Page::follow_mark(std::size_t mark) {
     Followed one{kept_->marks.at(mark).address};
 
     notify(one);
-    controlling::unheeded(*this, one);
+    controlling::follow_unheeded(*this, one);
 }
 
 // A pager of `text`, in the class "pager", wrapping, following its changes with the view on its

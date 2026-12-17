@@ -16,7 +16,7 @@
 // The thumbnails are the user's alone: the files 0600, the folders 0700. The store is a help, not
 // a duty: without a folder of caches, without SHA-256 (macOS without `TAL_OWN_SUMS`), or when
 // reading or writing it fails, the preview is computed and given all the same. Old thumbnails stay
-// until the program trims the store (`trimmed`), which it does now and then, not at every writing,
+// until the program trims the store (`trim`), which it does now and then, not at every writing,
 // so as not to list thousands of files each time.
 namespace tal::media {
 
@@ -52,7 +52,7 @@ constexpr std::uint16_t folder_rights = 0700;
 }
 
 // Makes the folder `where` and those above it up to `top`, each the user's alone.
-[[nodiscard]] Task<void> made_private(fs::Files& files, const Path& top, const Path& where) {
+[[nodiscard]] Task<void> make_private(fs::Files& files, const Path& top, const Path& where) {
     co_await files.make(where);
 
     for (Path one = where;; one = one.parent()) {
@@ -100,7 +100,7 @@ Task<Pixels> thumbnailed(Path where, std::uint32_t side, Port<fs::Files> files) 
 
     if (kept && made.held()) {
         try {
-            co_await made_private(*files, store->parent(), kept->parent());
+            co_await make_private(*files, store->parent(), kept->parent());
             co_await files->write(*kept, encoded(made), fs::Writing{.rights = file_rights});
         } catch (const Trouble&) {
         }
@@ -112,7 +112,7 @@ Task<Pixels> thumbnailed(Path where, std::uint32_t side, Port<fs::Files> files) 
 // Trims the store of thumbnails to `most` bytes: when it holds more, the thumbnails least recently
 // written go until three quarters of `most` are left, so that the next trimming is not at once.
 // A store that is not there, or a thumbnail that will not go, is left as it is.
-Task<void> trimmed(std::uint64_t most, Port<fs::Files> files) {
+Task<void> trim(std::uint64_t most, Port<fs::Files> files) {
     const std::optional<Path> store = co_await store_of(*files);
 
     if (!store) co_return;

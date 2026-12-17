@@ -40,18 +40,18 @@ class Coverage {
 public:
     void reset(const Box& box, int rows = 16);
 
-    void covered(const std::vector<flattening::Line>& lines, Rule rule);
+    void cover(const std::vector<flattening::Line>& lines, Rule rule);
 
     [[nodiscard]] const Box& box() const { return box_; }
 
     [[nodiscard]] std::span<const Step> steps(int y) const;
 
 private:
-    void lined(Point from, Point to);
+    void add_edge(Point from, Point to);
 
-    void accumulated(double x0, double y0, double x1, double y1, double direction);
+    void accumulate(double x0, double y0, double x1, double y1, double direction);
 
-    void resolved(Rule rule);
+    void resolve(Rule rule);
 
     template <typename Ruling>
     [[nodiscard]] float across(std::int32_t head, double winding, Rule rule, const Ruling& rule_of);

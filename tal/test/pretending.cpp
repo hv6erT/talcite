@@ -45,7 +45,7 @@ std::chrono::milliseconds waited_for(Given given) {
 }
 
 // Writes the text to the stream as it is and flushes it at once.
-void said(std::FILE* into, const std::string& what) {
+void say(std::FILE* into, const std::string& what) {
     if (!what.empty()) std::fwrite(what.data(), 1, what.size(), into);
 
     std::fflush(into);
@@ -126,22 +126,22 @@ bool typed_line(std::string& line) { return static_cast<bool>(std::getline(std::
 
 // Writes the first argument to the output.
 int spoken(Given given) {
-    said(stdout, first(given));
+    say(stdout, first(given));
 
     return 0;
 }
 
 // Writes the first argument to the errors.
 int moaned(Given given) {
-    said(stderr, first(given));
+    say(stderr, first(given));
 
     return 0;
 }
 
 // Writes to both streams.
 int both(Given) {
-    said(stdout, "output");
-    said(stderr, "error");
+    say(stdout, "output");
+    say(stderr, "error");
 
     return 0;
 }
@@ -169,8 +169,8 @@ int much(Given) {
     const std::string one(1000, 'x');
 
     for (int at = 0; at < 300; ++at) {
-        said(stdout, one);
-        said(stderr, one);
+        say(stdout, one);
+        say(stderr, one);
     }
 
     return 0;
@@ -195,7 +195,7 @@ int stubborn(Given given) {
     (void)std::signal(SIGTERM, SIG_IGN);
 #endif
 
-    said(stdout, "ready\n");
+    say(stdout, "ready\n");
 
     std::this_thread::sleep_for(waited_for(given));
 
@@ -252,7 +252,7 @@ int parent(Given given) {
         ::_exit(127);
     }
 
-    said(stdout, std::to_string(which) + "\n");
+    say(stdout, std::to_string(which) + "\n");
 #endif
 
     std::this_thread::sleep_for(waited_for(given));
@@ -321,7 +321,7 @@ int tty(Given) {
     const bool typed = ::isatty(STDIN_FILENO) != 0 && ::isatty(STDOUT_FILENO) != 0;
 #endif
 
-    said(stdout, std::string{"tty "} + (typed ? "1 " : "0 ") + measured() + "\n");
+    say(stdout, std::string{"tty "} + (typed ? "1 " : "0 ") + measured() + "\n");
 
     std::string line;
 
@@ -331,13 +331,13 @@ int tty(Given) {
         if (line == "quit") return 0;
 
         if (line == "size")
-            said(stdout, "size " + measured() + "\n");
+            say(stdout, "size " + measured() + "\n");
         else if (line == "bar")
-            said(stdout, "\x1b[5 qbarred\n");
+            say(stdout, "\x1b[5 qbarred\n");
         else if (line == "usual")
-            said(stdout, "\x1b[0 qas usual\n");
+            say(stdout, "\x1b[0 qas usual\n");
         else
-            said(stdout, "got:" + line + "\n");
+            say(stdout, "got:" + line + "\n");
     }
 
     return 0;
@@ -347,7 +347,7 @@ int tty(Given) {
 // folder (OSC 7) and the marks of the prompt (OSC 133), then the prompt itself. It waits for a line
 // and ends at `quit`.
 int prompted(Given) {
-    said(stdout, "one\ntwo\n\x1b]7;file://here/tmp/prompted\x07\x1b]133;A\x07$ \x1b]133;B\x07");
+    say(stdout, "one\ntwo\n\x1b]7;file://here/tmp/prompted\x07\x1b]133;A\x07$ \x1b]133;B\x07");
 
     std::string line;
 
@@ -370,7 +370,7 @@ int farewell(Given) {
 
     made += "\x1b]133;D;0\x07" "bye\n";
 
-    said(stdout, made);
+    say(stdout, made);
 
     return 0;
 }
@@ -386,21 +386,21 @@ int forsaking(Given) {
     }
 #endif
 
-    said(stdout, "left\n");
+    say(stdout, "left\n");
 
     return 0;
 }
 
 // Writes the current folder.
 int where(Given) {
-    said(stdout, here());
+    say(stdout, here());
 
     return 0;
 }
 
 // Writes the value of the environment variable named first.
 int surrounded(Given given) {
-    said(stdout, given.empty() ? std::string{"<none>"} : around(given[0]));
+    say(stdout, given.empty() ? std::string{"<none>"} : around(given[0]));
 
     return 0;
 }
@@ -414,7 +414,7 @@ int args(Given given) {
         made += '\n';
     }
 
-    said(stdout, made);
+    say(stdout, made);
 
     return 0;
 }

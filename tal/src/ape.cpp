@@ -48,7 +48,7 @@ constexpr std::uint32_t header_flag = 0x20000000u;
 }
 
 // A picture in a binary value: the file name up to a zero (the description), then the bytes.
-Task<void> cover(Walk& value, std::string key, Gathered& out) {
+Task<void> read_cover(Walk& value, std::string key, Gathered& out) {
     const std::uint64_t size = value.left();
     const Bytes head = co_await value.take(static_cast<std::size_t>(std::min<std::uint64_t>(size, 4096)));
     const std::span<const std::byte> all{head};
@@ -57,7 +57,7 @@ Task<void> cover(Walk& value, std::string key, Gathered& out) {
 
     while (named < all.size() && std::to_integer<int>(all[named]) != 0) ++named;
 
-    if (named == all.size()) co_return out.damaged();
+    if (named == all.size()) co_return out.damage();
 
     const std::size_t data_at = named + 1;
     const std::uint64_t data = size - data_at;
@@ -70,14 +70,14 @@ Task<void> cover(Walk& value, std::string key, Gathered& out) {
 
     Bytes taken = co_await value.take(static_cast<std::size_t>(data));
 
-    out.took(std::move(taken));
+    out.hand_over(std::move(taken));
 }
 
 // The items of a tag: value length, flags, key up to a zero, value. The head of an item (two
 // numbers and a key of at most 256 bytes) is loaded at once.
-Task<void> items(Walk& walk, std::uint32_t count, Gathered& out) {
+Task<void> read_items(Walk& walk, std::uint32_t count, Gathered& out) {
     for (std::uint32_t which = 0; which < count && walk.left() >= 8 && !out.done(); ++which) {
-        co_await walk.need(8 + 256);
+        co_await walk.load(8 + 256);
 
         const std::uint32_t size = walk.le32();
         const std::uint32_t flags = walk.le32();
@@ -92,9 +92,9 @@ Task<void> items(Walk& walk, std::uint32_t count, Gathered& out) {
             key += static_cast<char>(one);
         }
 
-        if (key.size() < 2 || key.size() >= 256) co_return out.damaged();
+        if (key.size() < 2 || key.size() >= 256) co_return out.damage();
 
-        if (size > walk.left()) out.damaged();
+        if (size > walk.left()) out.damage();
 
         Walk value = walk.part(size);
 
@@ -103,7 +103,7 @@ Task<void> items(Walk& walk, std::uint32_t count, Gathered& out) {
         const std::uint32_t kind = (flags >> 1) & 3u;
 
         if (kind == 1) {
-            if (key.starts_with("COVER ART")) co_await cover(value, std::move(key), out);
+            if (key.starts_with("COVER ART")) co_await read_cover(value, std::move(key), out);
 
             continue;
         }
@@ -118,7 +118,7 @@ Task<void> items(Walk& walk, std::uint32_t count, Gathered& out) {
 
             while (cut < rest.size() && std::to_integer<int>(rest[cut]) != 0) ++cut;
 
-            if (std::string text = utf8(rest.first(cut)); !text.empty()) out.field(Scheme::ape, key, std::move(text));
+            if (std::string text = utf8(rest.first(cut)); !text.empty()) out.add_field(Scheme::ape, key, std::move(text));
 
             rest = rest.subspan(cut < rest.size() ? cut + 1 : cut);
         }
@@ -165,7 +165,7 @@ Task<std::uint64_t> ape(Reader& from, std::uint64_t size, std::uint64_t end, Gat
     const std::uint32_t flags = le32_of(footer, 20);
 
     if (tagged < 32 || tagged > end) {
-        out.damaged();
+        out.damage();
 
         co_return end;
     }
@@ -174,7 +174,7 @@ Task<std::uint64_t> ape(Reader& from, std::uint64_t size, std::uint64_t end, Gat
 
     Walk walk{from, size, began, end - 32};
 
-    co_await items(walk, count, out);
+    co_await read_items(walk, count, out);
 
     const std::uint64_t header = (flags & headed_flag) != 0 && began >= 32 ? 32 : 0;
 
@@ -196,14 +196,14 @@ Task<std::uint64_t> ape_ahead(Walk& walk, Gathered& out) {
     const std::uint32_t count = le32_of(head, 16);
 
     if (size < 32) {
-        out.damaged();
+        out.damage();
 
         co_return walk.at();
     }
 
     Walk body = walk.part(size - 32);
 
-    co_await items(body, count, out);
+    co_await read_items(body, count, out);
 
     walk.skip(32);
 

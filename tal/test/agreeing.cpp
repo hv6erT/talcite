@@ -46,7 +46,7 @@ bool refused(Work work, Kind kind) {
 }
 
 // Carries the messages of `calling` and `answering` from one to the other until neither says more.
-void talked(net::Handshake& calling, net::Handshake& answering) {
+void talk(net::Handshake& calling, net::Handshake& answering) {
     for (bool moved = true; moved;) {
         moved = false;
 
@@ -63,7 +63,7 @@ void talked(net::Handshake& calling, net::Handshake& answering) {
 }
 
 // Runs every trial of the agreements and the channel on `cipher`; a failure stops at the first.
-void agreed(const std::shared_ptr<crypto::Cipher>& cipher) {
+void agree(const std::shared_ptr<crypto::Cipher>& cipher) {
     const Port<crypto::Cipher> port{cipher};
     const Bytes key = crypto::random(32);
 
@@ -71,13 +71,13 @@ void agreed(const std::shared_ptr<crypto::Cipher>& cipher) {
         auto calling = net::keyed(net::Side::calling, key, "trial", port);
         auto answering = net::keyed(net::Side::answering, key, "trial", port);
 
-        talked(*calling, *answering);
+        talk(*calling, *answering);
         OUGHT(crossed(*calling, *answering));
 
         auto again = net::keyed(net::Side::calling, key, "trial", port);
         auto other = net::keyed(net::Side::answering, key, "trial", port);
 
-        talked(*again, *other);
+        talk(*again, *other);
         OUGHT(again->keys().sending != calling->keys().sending);
     }
 
@@ -85,14 +85,14 @@ void agreed(const std::shared_ptr<crypto::Cipher>& cipher) {
         auto calling = net::keyed(net::Side::calling, key, "trial", port);
         auto answering = net::keyed(net::Side::answering, crypto::random(32), "trial", port);
 
-        OUGHT(refused([&] { talked(*calling, *answering); }, Kind::denied));
+        OUGHT(refused([&] { talk(*calling, *answering); }, Kind::denied));
     }
 
     {
         auto calling = net::keyed(net::Side::calling, key, "trial", port);
         auto answering = net::keyed(net::Side::answering, key, "another", port);
 
-        OUGHT(refused([&] { talked(*calling, *answering); }, Kind::denied));
+        OUGHT(refused([&] { talk(*calling, *answering); }, Kind::denied));
     }
 
 #ifdef TAL_OWN_CURVE
@@ -100,7 +100,7 @@ void agreed(const std::shared_ptr<crypto::Cipher>& cipher) {
         auto calling = net::cpace(net::Side::calling, bytes("1234-5678"), "trial", port);
         auto answering = net::cpace(net::Side::answering, bytes("1234-5678"), "trial", port);
 
-        talked(*calling, *answering);
+        talk(*calling, *answering);
         OUGHT(crossed(*calling, *answering));
     }
 
@@ -108,7 +108,7 @@ void agreed(const std::shared_ptr<crypto::Cipher>& cipher) {
         auto calling = net::cpace(net::Side::calling, bytes("1234-5678"), "trial", port);
         auto answering = net::cpace(net::Side::answering, bytes("1234-5679"), "trial", port);
 
-        OUGHT(refused([&] { talked(*calling, *answering); }, Kind::denied));
+        OUGHT(refused([&] { talk(*calling, *answering); }, Kind::denied));
     }
 #endif
 

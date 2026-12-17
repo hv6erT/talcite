@@ -36,15 +36,15 @@ constexpr std::string_view refusal = "The other side does not share the password
 constexpr std::size_t wide = 32;
 
 // Appends `what` to `into`.
-void appended(Bytes& into, const Bytes& what) { into.insert(into.end(), what.begin(), what.end()); }
+void append(Bytes& into, const Bytes& what) { into.insert(into.end(), what.begin(), what.end()); }
 
 // Appends `what` to `into` after its length in four bytes.
-void framed(Bytes& into, const Bytes& what) {
+void append_framed(Bytes& into, const Bytes& what) {
     const auto much = static_cast<std::uint32_t>(what.size());
 
     for (int shift = 24; shift >= 0; shift -= 8) into.push_back(static_cast<std::byte>((much >> shift) & 0xff));
 
-    appended(into, what);
+    append(into, what);
 }
 
 }
@@ -61,7 +61,7 @@ Bytes prepended(const Bytes& data) {
         made.push_back(static_cast<std::byte>(length != 0 ? low | 0x80 : low));
     } while (length != 0);
 
-    appended(made, data);
+    append(made, data);
 
     return made;
 }
@@ -73,10 +73,10 @@ Bytes generator_string(const Bytes& dsi, const Bytes& prs, const Bytes& ci, cons
     const std::size_t padding = block > taken ? block - taken : 0;
     Bytes made = prepended(dsi);
 
-    appended(made, prepended(prs));
-    appended(made, prepended(Bytes(padding)));
-    appended(made, prepended(ci));
-    appended(made, prepended(sid));
+    append(made, prepended(prs));
+    append(made, prepended(Bytes(padding)));
+    append(made, prepended(ci));
+    append(made, prepended(sid));
 
     return made;
 }
@@ -86,9 +86,9 @@ Bytes generator_string(const Bytes& dsi, const Bytes& prs, const Bytes& ci, cons
 Bytes transcript(const Bytes& ya, const Bytes& ada, const Bytes& yb, const Bytes& adb) {
     Bytes made = prepended(ya);
 
-    appended(made, prepended(ada));
-    appended(made, prepended(yb));
-    appended(made, prepended(adb));
+    append(made, prepended(ada));
+    append(made, prepended(yb));
+    append(made, prepended(adb));
 
     return made;
 }
@@ -97,9 +97,9 @@ Bytes transcript(const Bytes& ya, const Bytes& ada, const Bytes& yb, const Bytes
 Bytes intermediate(const Bytes& sid, const Bytes& k, const Bytes& told) {
     Bytes input = prepended(bytes("CPace255_ISK"));
 
-    appended(input, prepended(sid));
-    appended(input, prepended(k));
-    appended(input, told);
+    append(input, prepended(sid));
+    append(input, prepended(k));
+    append(input, told);
 
     Bytes made = crypto::summed(crypto::Sum::sha512, input);
 
@@ -164,7 +164,7 @@ public:
 
             Bytes made = mine_;
 
-            appended(made, tag(mine_));
+            append(made, tag(mine_));
 
             return made;
         }
@@ -186,7 +186,7 @@ public:
             if (one.size() != wide) throw Trouble{Kind::denied, std::string{refusal}};
 
             theirs_ = one;
-            derived(transcript(theirs_, {}, mine_, {}));
+            derive_keys(transcript(theirs_, {}, mine_, {}));
             step_ = 1;
 
             return;
@@ -196,7 +196,7 @@ public:
             if (one.size() != wide + 64) throw Trouble{Kind::denied, std::string{refusal}};
 
             theirs_ = Bytes(one.begin(), one.begin() + wide);
-            derived(transcript(mine_, {}, theirs_, {}));
+            derive_keys(transcript(mine_, {}, theirs_, {}));
 
             if (!crypto::same(Bytes(one.begin() + wide, one.end()), tag(theirs_))) throw Trouble{Kind::denied, std::string{refusal}};
 
@@ -230,7 +230,7 @@ public:
 private:
     // K, ISK, the key of the confirmations and the keys of the channel from the transcript `told`;
     // K never leaves here (§10.3).
-    void derived(const Bytes& told) {
+    void derive_keys(const Bytes& told) {
         std::optional<Bytes> k = multiplied(*cipher_, scalar_, theirs_);
 
         if (!k) throw Trouble{Kind::denied, std::string{refusal}};
@@ -239,13 +239,13 @@ private:
         Bytes mac_input = bytes("CPaceMac");
 
         crypto::wipe(*k);
-        appended(mac_input, isk);
+        append(mac_input, isk);
         mac_key_ = crypto::summed(crypto::Sum::sha512, mac_input);
         crypto::wipe(mac_input);
 
         Bytes info = bytes("talcite cpace 1");
 
-        framed(info, bytes(context_));
+        append_framed(info, bytes(context_));
 
         Bytes made = crypto::derived(crypto::Sum::sha512, {}, isk, info, 2 * wide);
         const Bytes calling(made.begin(), made.begin() + wide);
@@ -260,7 +260,7 @@ private:
     [[nodiscard]] Bytes tag(const Bytes& y) const {
         Bytes message = prepended(y);
 
-        appended(message, prepended({}));
+        append(message, prepended({}));
 
         return crypto::stamped(crypto::Sum::sha512, mac_key_, message);
     }

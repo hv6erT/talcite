@@ -201,7 +201,7 @@ std::vector<std::string_view> split(std::string_view said, std::string_view by) 
 
 // Takes the selector `[ancestor ]class(.class)*(:state)*(::part)?` apart into `into`, with its
 // weight: states and part, then classes of the node, then the ancestor.
-void selected(const Value& where, Rule& into) {
+void take_selector(const Value& where, Rule& into) {
     if (where.kind() != json::Kind::string) throw Trouble{Kind::malformed, located(where, "\"select\" is not a string")};
 
     std::string_view said = where.string();
@@ -417,7 +417,7 @@ Kept kept(std::string_view said) {
 
                 Rule rule;
 
-                selected(*select, rule);
+                take_selector(*select, rule);
                 rule.levels = leveled(*style);
 
                 made.by_class[rule.classes.front()].push_back(made.rules.size());
@@ -465,7 +465,7 @@ const Partial* fitted(const Rule& rule, Colors level) {
 }
 
 // Lays what a rule gives over the style made so far.
-void laid(Style& made, const Partial& over) {
+void lay_over(Style& made, const Partial& over) {
     if (over.ink) made.look.ink = *over.ink;
     if (over.paper) made.look.paper = *over.paper;
 
@@ -564,7 +564,7 @@ Style StyleSheet::style(const Selection& who, Colors level) const {
 
     std::sort(applying.begin(), applying.end());
 
-    for (const auto& one : applying) laid(made, *std::get<3>(one));
+    for (const auto& one : applying) lay_over(made, *std::get<3>(one));
 
     return made;
 }

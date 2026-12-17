@@ -101,7 +101,7 @@ Path started(const std::string& said) {
 // binary, so that the bytes are the same as elsewhere and a trial reading a run's output compares
 // them, and a program the trials start that cannot load a library ends with a status instead of a
 // window nobody sees (the programs started inherit this).
-void prepared() {
+void prepare() {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
@@ -150,7 +150,7 @@ const Path& mine() { return called(); }
 // `--pretending` first the binary plays a registered program instead. Returns 0 only when every
 // trial that ran passed.
 int run(int count, char** given) {
-    prepared();
+    prepare();
 
     const std::vector<std::string> words = worded(count, given);
 
@@ -213,7 +213,7 @@ int run(int count, char** given) {
 
         ++ran;
 
-        watch.begun(one.named);
+        watch.begin(one.named);
 
         try {
             one.run();
@@ -233,7 +233,7 @@ int run(int count, char** given) {
 
     std::cout << "\nPassed " << passed << " of " << ran << ".\n" << std::flush;
 
-    watch.begun("the end of the run");
+    watch.begin("the end of the run");
 
     return passed == ran ? 0 : 1;
 }

@@ -74,7 +74,7 @@ struct Typed {
     }
 
     // Presses each key of `keys`.
-    void pressed(const std::vector<Key>& keys) {
+    void press_all(const std::vector<Key>& keys) {
         for (const Key& one : keys) scene.press(one);
     }
 
@@ -93,18 +93,18 @@ TRIAL("Field: typing, moving and erasing characters") {
     SAME(typed.caret(), 2);
     OUGHT(field.has_class("input"));
 
-    typed.pressed({Key{Code::left}, Key{U'b'}, Key{Code::home}, Key{U'X'}});
+    typed.press_all({Key{Code::left}, Key{U'b'}, Key{Code::home}, Key{U'X'}});
 
     SAME(*field.text, std::string{"Xab\xc5\xbc"});
     SAME(typed.scene.row(0), std::string{"Xab\xc5\xbc      "});
     SAME(typed.caret(), 1);
 
-    typed.pressed({Key{Code::end}, Key{Code::backspace}, Key{Code::home}, Key{Code::remove}, Key{Code::right}});
+    typed.press_all({Key{Code::end}, Key{Code::backspace}, Key{Code::home}, Key{Code::remove}, Key{Code::right}});
 
     SAME(*field.text, std::string{"ab"});
     SAME(*field.cursor, std::size_t{1});
 
-    typed.pressed({Key{Code::end}, Key{Code::remove}, Key{Code::right}, Key{Code::home}, Key{Code::backspace}, Key{Code::left}});
+    typed.press_all({Key{Code::end}, Key{Code::remove}, Key{Code::right}, Key{Code::home}, Key{Code::backspace}, Key{Code::left}});
 
     SAME(*field.text, std::string{"ab"});
     SAME(*field.cursor, std::size_t{0});
@@ -122,19 +122,19 @@ TRIAL("Field: Ctrl and the arrows go by words") {
     Typed typed{"one, two three", 20};
     Field& field = *typed.field;
 
-    typed.pressed({Key{Code::left, ctrl}});
+    typed.press_all({Key{Code::left, ctrl}});
 
     SAME(*field.cursor, std::size_t{9});
 
-    typed.pressed({Key{Code::left, ctrl}, Key{Code::left, ctrl}});
+    typed.press_all({Key{Code::left, ctrl}, Key{Code::left, ctrl}});
 
     SAME(*field.cursor, std::size_t{0});
 
-    typed.pressed({Key{Code::right, ctrl}});
+    typed.press_all({Key{Code::right, ctrl}});
 
     SAME(*field.cursor, std::size_t{3});
 
-    typed.pressed({Key{Code::right, ctrl}, Key{Code::right, ctrl}, Key{Code::right, ctrl}});
+    typed.press_all({Key{Code::right, ctrl}, Key{Code::right, ctrl}, Key{Code::right, ctrl}});
 
     SAME(*field.cursor, std::size_t{14});
 }
@@ -149,7 +149,7 @@ TRIAL("Field: letters refused, and a paste in one line") {
         if (what.letter == U'x') what.take();
     }));
 
-    typed.pressed({Key{U'a'}, Key{U'x'}, Key{U'b'}});
+    typed.press_all({Key{U'a'}, Key{U'x'}, Key{U'b'}});
     typed.scene.paste("c\r\nxd\re");
 
     SAME(*field.text, std::string{"abc d e"});
@@ -173,12 +173,12 @@ TRIAL("Field: the hint of an empty field") {
     SAME(typed.caret(), 0);
     SAME(*field.text, std::string{});
 
-    typed.pressed({Key{U'x'}});
+    typed.press_all({Key{U'x'}});
 
     SAME(typed.scene.row(0), std::string{"x           "});
     OUGHT(!typed.scene.at({0, 0}).look.faint);
 
-    typed.pressed({Key{Code::backspace}});
+    typed.press_all({Key{Code::backspace}});
 
     SAME(typed.scene.row(0), std::string{"hdr, pl     "});
 }
@@ -196,22 +196,22 @@ TRIAL("Field: a guess after the cursor, taken by the right arrow and End") {
             if (!what.text.empty() && one.starts_with(what.text) && one != what.text) what.ahead = one.substr(what.text.size());
     }));
 
-    typed.pressed({Key{U'p'}, Key{U'o'}, Key{U'c'}});
+    typed.press_all({Key{U'p'}, Key{U'o'}, Key{U'c'}});
 
     SAME(field.guessed(), std::string{"ket"});
     SAME(typed.scene.row(0), std::string{"pocket    "});
     OUGHT(typed.scene.at({3, 0}).look.faint);
     OUGHT(!typed.scene.at({2, 0}).look.faint);
 
-    typed.pressed({Key{Code::right}});
+    typed.press_all({Key{Code::right}});
 
     SAME(*field.text, std::string{"pock"});
 
-    typed.pressed({Key{Code::left}});
+    typed.press_all({Key{Code::left}});
 
     SAME(field.guessed(), std::string{});
 
-    typed.pressed({Key{Code::end}, Key{Code::end}});
+    typed.press_all({Key{Code::end}, Key{Code::end}});
 
     SAME(*field.text, std::string{"pocket"});
     SAME(field.guessed(), std::string{});
@@ -233,37 +233,37 @@ TRIAL("Field: undo and redo of typing and erasing") {
     Typed typed;
     Field& field = *typed.field;
 
-    typed.pressed({Key{U'a'}, Key{U'b'}, Key{U' '}, Key{U'c'}, Key{U'd'}, Key{Code::backspace}, Key{Code::backspace}});
+    typed.press_all({Key{U'a'}, Key{U'b'}, Key{U' '}, Key{U'c'}, Key{U'd'}, Key{Code::backspace}, Key{Code::backspace}});
 
     SAME(*field.text, std::string{"ab "});
 
-    typed.pressed({Key{U'z', ctrl}});
+    typed.press_all({Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"ab cd"});
     SAME(*field.cursor, std::size_t{5});
 
-    typed.pressed({Key{U'z', ctrl}});
+    typed.press_all({Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"ab"});
 
-    typed.pressed({Key{U'Y', ctrl}});
+    typed.press_all({Key{U'Y', ctrl}});
 
     SAME(*field.text, std::string{"ab cd"});
 
-    typed.pressed({Key{Code::home}, Key{U'x'}, Key{Code::end}, Key{U'y'}, Key{U'z', ctrl}});
+    typed.press_all({Key{Code::home}, Key{U'x'}, Key{Code::end}, Key{U'y'}, Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"xab cd"});
 
     field.text = "new";
     typed.scene.wait(0ms);
-    typed.pressed({Key{U'z', ctrl}});
+    typed.press_all({Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"new"});
 
-    typed.pressed({Key{U'1'}});
+    typed.press_all({Key{U'1'}});
     field.cursor = 1;
     field.cursor = 4;
-    typed.pressed({Key{U'2'}, Key{Code::home}, Key{Code::backspace}, Key{U'z', ctrl}});
+    typed.press_all({Key{U'2'}, Key{Code::home}, Key{Code::backspace}, Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"new1"});
 }
@@ -274,30 +274,30 @@ TRIAL("Field: Backspace and Delete stand apart in the history") {
     Typed typed{"abcd"};
     Field& field = *typed.field;
 
-    typed.pressed({Key{Code::home}, Key{Code::right}, Key{Code::right}, Key{Code::backspace}, Key{Code::remove}});
+    typed.press_all({Key{Code::home}, Key{Code::right}, Key{Code::right}, Key{Code::backspace}, Key{Code::remove}});
 
     SAME(*field.text, std::string{"ad"});
 
-    typed.pressed({Key{U'z', ctrl}});
+    typed.press_all({Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"acd"});
     SAME(*field.cursor, std::size_t{1});
 
-    typed.pressed({Key{U'z', ctrl}});
+    typed.press_all({Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"abcd"});
     SAME(*field.cursor, std::size_t{2});
 
-    typed.pressed({Key{U'y', ctrl}});
+    typed.press_all({Key{U'y', ctrl}});
 
     SAME(*field.text, std::string{"acd"});
     SAME(*field.cursor, std::size_t{1});
 
-    typed.pressed({Key{Code::remove}, Key{Code::remove}});
+    typed.press_all({Key{Code::remove}, Key{Code::remove}});
 
     SAME(*field.text, std::string{"a"});
 
-    typed.pressed({Key{U'z', ctrl}});
+    typed.press_all({Key{U'z', ctrl}});
 
     SAME(*field.text, std::string{"acd"});
     SAME(*field.cursor, std::size_t{1});
@@ -309,12 +309,12 @@ TRIAL("Field: a long text shifted, a short one justified, a click") {
     Typed typed{"", 5};
     Field& field = *typed.field;
 
-    typed.pressed({Key{U'a'}, Key{U'b'}, Key{U'c'}, Key{U'd'}, Key{U'e'}, Key{U'f'}});
+    typed.press_all({Key{U'a'}, Key{U'b'}, Key{U'c'}, Key{U'd'}, Key{U'e'}, Key{U'f'}});
 
     SAME(typed.scene.row(0), std::string{"cdef "});
     SAME(typed.caret(), 4);
 
-    typed.pressed({Key{Code::home}});
+    typed.press_all({Key{Code::home}});
 
     SAME(typed.scene.row(0), std::string{"abcde"});
     SAME(typed.caret(), 0);
@@ -349,11 +349,11 @@ TRIAL("Field: a long text shifted, a short one justified, a click") {
 TRIAL("Field: what it leaves to the nodes above") {
     Typed typed;
 
-    typed.pressed({Key{Code::tab}, Key{Code::enter}, Key{U'a', Mods{false, true, false}}, Key{U'q', ctrl}, Key{Code::f2}, Key{U'z', Mods{true, true, false}}});
+    typed.press_all({Key{Code::tab}, Key{Code::enter}, Key{U'a', Mods{false, true, false}}, Key{U'q', ctrl}, Key{Code::f2}, Key{U'z', Mods{true, true, false}}});
 
     OUGHT(typed.catcher->heard == (std::vector<std::string>{"Tab", "Enter", "Alt+A", "Ctrl+Q", "F2", "Ctrl+Alt+Z"}));
 
-    typed.pressed({Key{}});
+    typed.press_all({Key{}});
 
     SAME(typed.catcher->heard.size(), std::size_t{7});
     SAME(*typed.field->text, std::string{});
@@ -367,7 +367,7 @@ TRIAL("Field: the cursor kept in view") {
 
     SAME(typed.scene.row(0), std::string{"efgh "});
 
-    typed.pressed({Key{Code::backspace}});
+    typed.press_all({Key{Code::backspace}});
 
     SAME(typed.scene.row(0), std::string{"defg "});
 
@@ -395,7 +395,7 @@ TRIAL("Field: a cursor inside a character, a hidden wide text, a framed field") 
 
     SAME(typed.caret(), 0);
 
-    typed.pressed({Key{U'a'}});
+    typed.press_all({Key{U'a'}});
 
     SAME(*field.text, std::string{"ae\xcc\x81x"});
 
@@ -433,17 +433,17 @@ TRIAL("Field: a guess that changed with the words, and nothing painted for nothi
             if (one.starts_with(what.text) && one != what.text) what.ahead = one.substr(what.text.size());
     }));
 
-    typed.pressed({Key{U'p'}});
+    typed.press_all({Key{U'p'}});
     words = {"pq"};
-    typed.pressed({Key{Code::end}});
+    typed.press_all({Key{Code::end}});
 
     SAME(typed.scene.row(0), std::string{"pq        "});
 
-    typed.pressed({Key{Code::home}});
+    typed.press_all({Key{Code::home}});
 
     const std::uint64_t frames = typed.document.framed();
 
-    typed.pressed({Key{Code::home}});
+    typed.press_all({Key{Code::home}});
 
     SAME(typed.document.framed(), frames);
 }

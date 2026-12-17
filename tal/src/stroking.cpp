@@ -76,7 +76,7 @@ bool same(Point one, Point other) {
 // `run` without repeated points (also the last of a closed run where it repeats the first). The
 // length of a line dropped goes to the next line kept; the length of the line into a last point
 // dropped, to the line closing the run.
-void deduplicated(Run& run) {
+void deduplicate(Run& run) {
     std::vector<Point> points;
     std::vector<bool> corners;
     std::vector<double> lengths;
@@ -127,11 +127,11 @@ public:
     // The pieces of `run` added: a band for every segment, a join at every vertex between two (at
     // every vertex of a closed run), caps at the ends of an open one, or a dot for a dash of no
     // length.
-    void outlined(Run run) {
-        deduplicated(run);
+    void outline(Run run) {
+        deduplicate(run);
 
         if (run.points.size() == 1) {
-            if (run.dot && style_.cap != Cap::butt) dotted(run.points.front(), run.head);
+            if (run.dot && style_.cap != Cap::butt) dot(run.points.front(), run.head);
 
             return;
         }
@@ -147,19 +147,19 @@ public:
             const Point to = points[(at + 1) % count];
             const Point side = times(normal(unit(minus(to, from))), half_);
 
-            kept({plus(from, side), plus(to, side), minus(to, side), minus(from, side)});
+            keep_polygon({plus(from, side), plus(to, side), minus(to, side), minus(from, side)});
         }
 
         for (std::size_t at = run.closed ? 0 : 1; at < (run.closed ? count : count - 1); ++at) {
             const Point before = unit(minus(points[at], points[(at + count - 1) % count]));
             const Point after = unit(minus(points[(at + 1) % count], points[at]));
 
-            joined(points[at], before, after, run.corners[at]);
+            join(points[at], before, after, run.corners[at]);
         }
 
         if (!run.closed) {
-            capped(points[count - 1], unit(minus(points[count - 1], points[count - 2])));
-            capped(points[0], unit(minus(points[0], points[1])));
+            cap(points[count - 1], unit(minus(points[count - 1], points[count - 2])));
+            cap(points[0], unit(minus(points[0], points[1])));
         }
     }
 
@@ -170,7 +170,7 @@ private:
     // The join at `vertex` from the direction `before` to `after`, on the outer side of the turn:
     // by the style there (round within a curve), a wedge from the vertex; nothing where the path
     // goes straight on. The inner side is covered by the bands themselves.
-    void joined(Point vertex, Point before, Point after, bool corner) {
+    void join(Point vertex, Point before, Point after, bool corner) {
         const double cross = before.x * after.y - before.y * after.x;
         const double dot = before.x * after.x + before.y * after.y;
 
@@ -185,34 +185,34 @@ private:
         if (join == Join::round) {
             const double angle = std::abs(cross) <= 1e-12 ? -std::numbers::pi : std::atan2(cross, dot);
 
-            arced(vertex, from, angle, wedge);
+            arc(vertex, from, angle, wedge);
         } else if (join == Join::miter && 1 + dot > 1e-12 && std::sqrt(2 / (1 + dot)) <= style_.miter) {
             wedge.push_back(plus(vertex, times(plus(from, to), half_ / (1 + dot))));
         }
 
         wedge.push_back(plus(vertex, times(to, half_)));
-        kept(std::move(wedge));
+        keep_polygon(std::move(wedge));
     }
 
     // The cap at `end` of a run that came along `along`: a half disc, or a half square, beyond it.
-    void capped(Point end, Point along) {
+    void cap(Point end, Point along) {
         const Point side = normal(along);
 
         if (style_.cap == Cap::round) {
             std::vector<Point> disc{plus(end, times(side, half_))};
 
-            arced(end, side, -std::numbers::pi, disc);
+            arc(end, side, -std::numbers::pi, disc);
             disc.push_back(minus(end, times(side, half_)));
-            kept(std::move(disc));
+            keep_polygon(std::move(disc));
         } else if (style_.cap == Cap::square) {
-            kept({plus(end, times(side, half_)), plus(plus(end, times(side, half_)), times(along, half_)), plus(minus(end, times(side, half_)), times(along, half_)), minus(end, times(side, half_))});
+            keep_polygon({plus(end, times(side, half_)), plus(plus(end, times(side, half_)), times(along, half_)), plus(minus(end, times(side, half_)), times(along, half_)), minus(end, times(side, half_))});
         }
     }
 
     // A dash of no length at `at` going along `along`: its two caps, a dot or a square.
-    void dotted(Point at, Point along) {
-        capped(at, along);
-        capped(at, times(along, -1));
+    void dot(Point at, Point along) {
+        cap(at, along);
+        cap(at, times(along, -1));
     }
 
     // The point of the arc of radius half the width around `center`, from the direction `from`
@@ -229,18 +229,18 @@ private:
     // halves, a part that lies wholly beyond the view going as its chord, so that a stroke far
     // wider than the view costs the steps of the arc it shows; the coverage within the view stays
     // within the tolerance.
-    void arced(Point center, Point from, double angle, std::vector<Point>& into) const {
+    void arc(Point center, Point from, double angle, std::vector<Point>& into) const {
         if (!view_) {
-            evened(center, from, 0, angle, into);
+            even_arc(center, from, 0, angle, into);
 
             return;
         }
 
-        halved(center, from, 0, angle, into);
+        halve_arc(center, from, 0, angle, into);
     }
 
     // The points within the arc around `center` from the turn `first` to `last`, at even steps.
-    void evened(Point center, Point from, double first, double last, std::vector<Point>& into) const {
+    void even_arc(Point center, Point from, double first, double last, std::vector<Point>& into) const {
         const auto steps = static_cast<std::size_t>(std::ceil(std::abs(last - first) / step_));
 
         for (std::size_t one = 1; one < steps; ++one) into.push_back(turned(center, from, first + (last - first) * static_cast<double>(one) / static_cast<double>(steps)));
@@ -257,7 +257,7 @@ private:
     // keeps every part in view), deeper than a thread's stack goes under the sanitizers. Throws
     // Trouble malformed where the matrix carries an end past the range of numbers, as it would the
     // stroke's points.
-    void halved(Point center, Point from, double first, double last, std::vector<Point>& into) const {
+    void halve_arc(Point center, Point from, double first, double last, std::vector<Point>& into) const {
         // A part still to come: an arc from `first` to `last`, or the point at `first` between two
         // halves (`point`); the last on the list comes first.
         struct Part {
@@ -282,7 +282,7 @@ private:
             const double angle = std::abs(part.last - part.first);
 
             if (std::ceil(angle / step_) <= reach) {
-                evened(center, from, part.first, part.last, into);
+                even_arc(center, from, part.first, part.last, into);
 
                 continue;
             }
@@ -316,7 +316,7 @@ private:
     // nonzero rule then fills their union, overlaps never cancelling). Throws Trouble full past
     // `most_pieces` points in all, each polygon counting eight more for what it costs besides its
     // points.
-    void kept(std::vector<Point> polygon) {
+    void keep_polygon(std::vector<Point> polygon) {
         double twice = 0;
 
         for (std::size_t at = 0; at < polygon.size(); ++at) {
@@ -411,7 +411,7 @@ public:
     // The dashes along `line` (without repeated points), its corners kept, outlined; each line
     // counts by its length (that of the part of a curve it stands for) and its ends are laid on
     // it by the same share.
-    void dashed(const Line& line) {
+    void dash(const Line& line) {
         const std::size_t count = line.points.size();
         const std::size_t edges = line.closed ? count : count - 1;
         bool whole = true;
@@ -419,7 +419,7 @@ public:
         opened_ = on_;
         keeping_ = line.closed && on_;
 
-        if (on_) started(line.points[0], line.corners[0], unit(minus(line.points[1 % count], line.points[0])));
+        if (on_) start_dash(line.points[0], line.corners[0], unit(minus(line.points[1 % count], line.points[0])));
 
         for (std::size_t edge = 0; edge < edges; ++edge) {
             const Point from = line.points[edge];
@@ -450,9 +450,9 @@ public:
                     current_.points.push_back(here);
                     current_.corners.push_back(false);
                     current_.tail = along;
-                    finished();
+                    finish_dash();
                 } else {
-                    started(here, false, along);
+                    start_dash(here, false, along);
                 }
 
                 whole = false;
@@ -471,7 +471,7 @@ public:
         }
 
         if (whole && opened_) {
-            into_.outlined(Run{.points = line.points, .corners = line.corners, .closed = line.closed});
+            into_.outline(Run{.points = line.points, .corners = line.corners, .closed = line.closed});
 
             return;
         }
@@ -484,10 +484,10 @@ public:
                 first_.reset();
             }
 
-            into_.outlined(std::move(current_));
+            into_.outline(std::move(current_));
         }
 
-        if (first_) into_.outlined(std::move(*first_));
+        if (first_) into_.outline(std::move(*first_));
     }
 
     // How many dashes `line` lays at most: as many as the length it counts, where a segment the
@@ -514,20 +514,20 @@ public:
 
 private:
     // A new dash at `at`, a corner or not, going along `along`.
-    void started(Point at, bool corner, Point along) {
+    void start_dash(Point at, bool corner, Point along) {
         current_ = Run{.points = {at}, .corners = {corner}, .dot = true, .head = along, .tail = along};
     }
 
     // The dash so far outlined, or kept when it is the first of a closed line. Throws Trouble full
     // when the dashes of the line come to more than `most_dashes` (which the estimate before
     // dashing should already have caught).
-    void finished() {
+    void finish_dash() {
         if (++made_ > most_dashes) throw Trouble{Kind::full, "A stroke of more than " + std::to_string(most_dashes) + " dashes."};
 
         if (keeping_ && !first_ && opened_ && made_ == 1) {
             first_ = std::move(current_);
         } else {
-            into_.outlined(std::move(current_));
+            into_.outline(std::move(current_));
         }
 
         current_ = Run{};
@@ -592,12 +592,12 @@ std::vector<Line> outlined(const std::vector<Line>& lines, const Stroke& style, 
     for (const Line& line : lines) {
         Run run{.points = line.points, .corners = line.corners, .lengths = line.lengths, .closed = line.closed};
 
-        deduplicated(run);
+        deduplicate(run);
 
         if (run.points.size() < 2) continue;
 
         if (dashes.empty()) {
-            outlining.outlined(std::move(run));
+            outlining.outline(std::move(run));
 
             continue;
         }
@@ -609,7 +609,7 @@ std::vector<Line> outlined(const std::vector<Line>& lines, const Stroke& style, 
 
         if (!(expected <= static_cast<double>(most_dashes))) throw Trouble{Kind::full, "A stroke of more than " + std::to_string(most_dashes) + " dashes."};
 
-        dashing.dashed(kept);
+        dashing.dash(kept);
     }
 
     return std::move(outlining).made();

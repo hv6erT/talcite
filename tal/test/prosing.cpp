@@ -76,12 +76,12 @@ Bytes page_of(std::string_view content, std::string_view resources, const std::v
               const std::vector<Part>& streams = {}, std::string_view filter = {}, std::string_view trailer = " /Root 1 0 R") {
     Assembly one{"1.7"};
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    one.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources " + std::string{resources} + " /Contents 4 0 R >>");
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    one.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources " + std::string{resources} + " /Contents 4 0 R >>");
     one.stream(4, filter, content);
 
-    for (const auto& [number, body] : objects) one.object(number, body);
+    for (const auto& [number, body] : objects) one.add_object(number, body);
 
     for (const Part& part : streams) one.stream(part.number, part.dict, part.data);
 
@@ -415,11 +415,11 @@ TRIAL("PDF text: content in every filter, chained, and split into an array of st
 
     Assembly split{"1.7"};
 
-    split.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    split.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    split.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources " + resources + " /Contents [4 0 R 6 0 R] >>");
+    split.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    split.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    split.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources " + resources + " /Contents [4 0 R 6 0 R] >>");
     split.stream(4, "", "BT /F1 10 Tf 72 700 Td");
-    split.object(5, helvetica());
+    split.add_object(5, helvetica());
     split.stream(6, " /Filter /FlateDecode", zlibbed("(Split) Tj ET"));
     split.table(" /Root 1 0 R");
     SAME(body(text_of(split.bytes())), std::string{"Split"});
@@ -529,17 +529,17 @@ TRIAL("PDF text: links of the page to addresses on the web are anchors over the 
     const std::string annotations = " /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R]";
     Assembly one{"1.7"};
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    one.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R" + annotations + " >>");
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    one.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R" + annotations + " >>");
     one.stream(4, "", "BT /F1 10 Tf 72 700 Td (see the docs and) Tj 0 -12 Td (the next line too) Tj 0 -12 Td (inside nothing) Tj ET");
-    one.object(5, helvetica());
-    one.object(6, "<< /Type /Annot /Subtype /Link /Rect [132 701 92 710] /A << /S /URI /URI (https://example.test/docs) >> >>");
-    one.object(7, "<< /Type /Annot /Subtype /Link /Rect [137 698 300 710] /A 11 0 R >>");
-    one.object(8, "<< /Type /Annot /Subtype /Link /Rect [72 686 87 698] /A 11 0 R >>");
-    one.object(9, "<< /Type /Annot /Subtype /Link /Rect [72 674 300 686] /Dest [3 0 R /Fit] >>");
-    one.object(10, "<< /Type /Annot /Subtype /Link /Rect [72 674 300 686] /A << /S /URI /URI (javascript:\001x) >> >>");
-    one.object(11, "<< /S /URI /URI (https://example.test/next) >>");
+    one.add_object(5, helvetica());
+    one.add_object(6, "<< /Type /Annot /Subtype /Link /Rect [132 701 92 710] /A << /S /URI /URI (https://example.test/docs) >> >>");
+    one.add_object(7, "<< /Type /Annot /Subtype /Link /Rect [137 698 300 710] /A 11 0 R >>");
+    one.add_object(8, "<< /Type /Annot /Subtype /Link /Rect [72 686 87 698] /A 11 0 R >>");
+    one.add_object(9, "<< /Type /Annot /Subtype /Link /Rect [72 674 300 686] /Dest [3 0 R /Fit] >>");
+    one.add_object(10, "<< /Type /Annot /Subtype /Link /Rect [72 674 300 686] /A << /S /URI /URI (javascript:\001x) >> >>");
+    one.add_object(11, "<< /S /URI /URI (https://example.test/next) >>");
     one.table(" /Root 1 0 R");
 
     const Plain made = text_of(one.bytes());
@@ -553,13 +553,13 @@ TRIAL("PDF text: links of the page to addresses on the web are anchors over the 
     const std::string broken = "<< /S /URI /URI (https://example.test/a/b) >>";
     Assembly hyper{"1.7"};
 
-    hyper.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    hyper.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    hyper.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>");
+    hyper.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    hyper.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    hyper.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>");
     hyper.stream(4, "", "BT /F1 10 Tf 72 700 Td (go to x/a/) Tj 0 -12 Td (b now) Tj ET");
-    hyper.object(5, helvetica());
-    hyper.object(6, "<< /Subtype /Link /Rect [102 698 118 710] /A " + broken + " >>");
-    hyper.object(7, "<< /Subtype /Link /Rect [72 686 77 698] /A " + broken + " >>");
+    hyper.add_object(5, helvetica());
+    hyper.add_object(6, "<< /Subtype /Link /Rect [102 698 118 710] /A " + broken + " >>");
+    hyper.add_object(7, "<< /Subtype /Link /Rect [72 686 77 698] /A " + broken + " >>");
     hyper.table(" /Root 1 0 R");
 
     const Plain joined = text_of(hyper.bytes());
@@ -568,17 +568,17 @@ TRIAL("PDF text: links of the page to addresses on the web are anchors over the 
     SAME(joined.blocks[1].anchors, (std::vector<tal::docs::Anchor>{{0, 6, 12, "https://example.test/a/b"}}));
     Assembly many{"1.7"};
 
-    many.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    many.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    many.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>");
+    many.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    many.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    many.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>");
     many.stream(4, "", "BT /F1 10 Tf 12 TL 72 700 Td [(ab) -400 (cd) ( ef)] TJ T* [(e) 500 (\\264) ( z)] TJ T* ( gh ij) Tj T* (kl mn) Tj T* (op qr) Tj T* (st) Tj ET");
-    many.object(5, helvetica());
-    many.object(6, "<< /Subtype /Link /Rect [72 698 97 710] /A << /S /URI /URI (https://example.test/one) >> >>");
-    many.object(7, "<< /Subtype /Link /Rect [72 686 77 698] /A << /S /URI /URI (https://example.test/two) >> >>");
-    many.object(8, "<< /Subtype /Link /Rect [77 674 92 686] /A << /S /URI /URI (https://example.test/three) >> >>");
-    many.object(9, "<< /Subtype /Link /Rect [72 662 82 674] /A << /S /URI /URI (https://example.test/three) >> >>");
-    many.object(10, "<< /Subtype /Link /Rect [72 650 82 662] /A << /S /URI /URI (https://example.test/four) >> >>");
-    many.object(11, "<< /Subtype /Link /Rect [72 638 82 650] /A << /S /URI /URI (https://example.test/four) >> >>");
+    many.add_object(5, helvetica());
+    many.add_object(6, "<< /Subtype /Link /Rect [72 698 97 710] /A << /S /URI /URI (https://example.test/one) >> >>");
+    many.add_object(7, "<< /Subtype /Link /Rect [72 686 77 698] /A << /S /URI /URI (https://example.test/two) >> >>");
+    many.add_object(8, "<< /Subtype /Link /Rect [77 674 92 686] /A << /S /URI /URI (https://example.test/three) >> >>");
+    many.add_object(9, "<< /Subtype /Link /Rect [72 662 82 674] /A << /S /URI /URI (https://example.test/three) >> >>");
+    many.add_object(10, "<< /Subtype /Link /Rect [72 650 82 662] /A << /S /URI /URI (https://example.test/four) >> >>");
+    many.add_object(11, "<< /Subtype /Link /Rect [72 638 82 650] /A << /S /URI /URI (https://example.test/four) >> >>");
     many.table(" /Root 1 0 R");
 
     const Plain spans = text_of(many.bytes());
@@ -593,23 +593,23 @@ TRIAL("PDF text: links of the page to addresses on the web are anchors over the 
 
     Assembly other{"1.7"};
 
-    other.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    other.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    other.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R] >>");
+    other.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    other.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    other.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R] >>");
     other.stream(4, "", "BT /F1 10 Tf 72 700 Td (here) Tj ET");
-    other.object(5, helvetica());
-    other.object(6, "<< /Subtype /Link /Rect [72 698 92 710] /A << /S /GoTo /URI (https://example.test/no) /D [3 0 R /Fit] >> >>");
+    other.add_object(5, helvetica());
+    other.add_object(6, "<< /Subtype /Link /Rect [72 698 92 710] /A << /S /GoTo /URI (https://example.test/no) /D [3 0 R /Fit] >> >>");
     other.table(" /Root 1 0 R");
     OUGHT(text_of(other.bytes()).blocks[1].anchors.empty());
 
     Assembly led{"1.7"};
 
-    led.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    led.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    led.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R] >>");
+    led.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    led.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    led.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R] >>");
     led.stream(4, "", "BT /F1 10 Tf 72 700 Td /Span << /ActualText ( x) >> BDC (XY) Tj EMC (y) Tj ET");
-    led.object(5, helvetica());
-    led.object(6, "<< /Subtype /Link /Rect [82 698 87 710] /A << /S /URI /URI (https://example.test/y) >> >>");
+    led.add_object(5, helvetica());
+    led.add_object(6, "<< /Subtype /Link /Rect [82 698 87 710] /A << /S /URI /URI (https://example.test/y) >> >>");
     led.table(" /Root 1 0 R");
 
     const Plain trimmed = text_of(led.bytes());
@@ -640,12 +640,12 @@ TRIAL("PDF text: five hundred pages listed, each read alone, in any order") {
 
     for (std::uint32_t page = 0; page < 500; ++page) kids += std::to_string(10 + 2 * page) + " 0 R ";
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [" + kids + "] /Count 500 /Resources << /Font << /F1 5 0 R >> >> >>");
-    one.object(5, helvetica());
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [" + kids + "] /Count 500 /Resources << /Font << /F1 5 0 R >> >> >>");
+    one.add_object(5, helvetica());
 
     for (std::uint32_t page = 0; page < 500; ++page) {
-        one.object(10 + 2 * page, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents " + std::to_string(11 + 2 * page) + " 0 R >>");
+        one.add_object(10 + 2 * page, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents " + std::to_string(11 + 2 * page) + " 0 R >>");
         one.stream(11 + 2 * page, "", "BT /F1 10 Tf 72 700 Td (Page number " + std::to_string(page + 1) + ") Tj ET");
     }
 
@@ -677,7 +677,7 @@ TRIAL("PDF text: no PDF, an encrypted one, one without a catalog, damaged conten
 
     Assembly bare{"1.7"};
 
-    bare.object(1, "<< /Producer (x) >>");
+    bare.add_object(1, "<< /Producer (x) >>");
     bare.table(" /Info 1 0 R");
     SAME(refusal([&] { opened(bare.bytes()); }), std::string{"malformed: The document has no catalog."});
     SAME(refusal([&] { (void)text_of(page_of("garbage, not zlib", "<< >>", {}, {}, " /Filter /FlateDecode")); }),

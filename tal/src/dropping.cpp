@@ -53,7 +53,7 @@ protected:
     void click_row(std::size_t row, int x) override {
         (void)x;
 
-        drop_.chosen(row);
+        drop_.choose_row(row);
     }
 
 private:
@@ -107,7 +107,7 @@ Drop::Drop(Node& user, std::vector<std::string> rows, std::size_t current, std::
 
     if (bar) (void)holder.children().add<Scroll>(entries);
 
-    heard_.add(entries.on<Picked>([this](Picked& what) { chosen(what.row); }));
+    heard_.add(entries.on<Picked>([this](Picked& what) { choose_row(what.row); }));
 
     heard_.add(otherwise<MouseEvent>([this](MouseEvent& what) {
         if (&what.target() != this || what.press != Press::down) return;
@@ -169,13 +169,13 @@ Node* Drop::owner() const {
 }
 
 // Closes the list and gives its owner the row `row`; only closes when the owner is no more.
-void Drop::chosen(std::size_t row) {
+void Drop::choose_row(std::size_t row) {
     const std::shared_ptr<Node> kept = shared_from_this();
     Node* one = owner();
 
     close();
 
-    if (one != nullptr) taken(*one, row);
+    if (one != nullptr) take_row(*one, row);
 }
 
 }

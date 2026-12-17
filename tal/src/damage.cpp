@@ -40,7 +40,7 @@ bool fitting(Area one, Area two) {
 // Adds `part` to the rectangles `into`. A rectangle already there that holds it takes it in; one it
 // holds goes; one that makes a rectangle with it joins it. Past `most` rectangles they all become
 // the one that holds them. An empty part adds nothing.
-void added(std::vector<Area>& into, Area part, std::size_t most) {
+void add_area(std::vector<Area>& into, Area part, std::size_t most) {
     if (part.size.wide <= 0 || part.size.high <= 0) return;
 
     for (std::size_t at = 0; at < into.size();) {

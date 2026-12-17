@@ -251,9 +251,9 @@ void Layers::raise_previous() { raise_neighbour(true); }
 
 // Places every window: a full one over the whole inside, a seated one at its seat (from the
 // inside's corner), an anchored one at its anchor in the size of its content, moved back inside
-// where it would stick out or over the rows above its anchor (`Window::set_anchor`), the others in the
-// middle in the size of their content, no larger than the inside without two columns on each side
-// and a row above and below.
+// where it would stick out or over the rows above its anchor (`Window::set_anchor`), the others in
+// the middle in the size of their content, no larger than the inside without two columns on each
+// side and a row above and below.
 void Layers::arrange(Area inside) {
     for (Node& one : children()) {
         auto* window = dynamic_cast<Window*>(&one);

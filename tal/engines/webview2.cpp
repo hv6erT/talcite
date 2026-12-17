@@ -626,7 +626,7 @@ void navigate(const Frame& frame) {
     view->network = from.u8() != 0;
     view->width = from.u32();
     view->height = from.u32();
-    from.ended();
+    from.check_ended();
 
     if (views.contains(view->number)) return answer_failure(frame.id, Trouble{Kind::other, "A view of that number is open."});
 
@@ -862,7 +862,7 @@ void handle_frame(const Frame& frame) {
 
                 view->width = from.u32();
                 view->height = from.u32();
-                from.ended();
+                from.check_ended();
                 view->controller->put_Bounds(RECT{0, 0, static_cast<LONG>(view->width), static_cast<LONG>(view->height)});
 
                 return send(Sort::done, frame.id);
@@ -893,13 +893,13 @@ void handle_frame(const Frame& frame) {
                 if (how == rendering::Going::address) {
                     const std::string address = from.text();
 
-                    from.ended();
+                    from.check_ended();
 
                     if (!allowed(*view, address)) return answer_failure(frame.id, Trouble{Kind::refused, "The view may not go there."});
 
                     view->web->Navigate(widened(address).c_str());
                 } else {
-                    from.ended();
+                    from.check_ended();
 
                     if (how == rendering::Going::back) view->web->GoBack();
                     else if (how == rendering::Going::forward) view->web->GoForward();
@@ -920,7 +920,7 @@ void handle_frame(const Frame& frame) {
                 const double x = from.f64();
                 const double y = from.f64();
 
-                from.ended();
+                from.check_ended();
                 view->controller->get_ZoomFactor(&zoom);
 
                 const std::string call = frame.sort == Sort::click ? "tal.click(" : "tal.wheel(";
@@ -936,7 +936,7 @@ void handle_frame(const Frame& frame) {
                 const std::uint32_t letter = from.u32();
                 const std::uint8_t mods = from.u8();
 
-                from.ended();
+                from.check_ended();
 
                 return run_helper(*view, frame.id, "tal.key(" + literal(key_name(named)) + "," + std::to_string(letter) + "," + std::to_string(mods) + ")");
             }
@@ -947,7 +947,7 @@ void handle_frame(const Frame& frame) {
 
                 const std::string text = from.text();
 
-                from.ended();
+                from.check_ended();
 
                 return run_helper(*view, frame.id, "tal.type(" + literal(text) + ")");
             }
@@ -958,7 +958,7 @@ void handle_frame(const Frame& frame) {
 
                 const double factor = from.f64();
 
-                from.ended();
+                from.check_ended();
 
                 if (!(factor >= 0.25 && factor <= 5)) return answer_failure(frame.id, Trouble{Kind::other, "A zoom out of range."});
 

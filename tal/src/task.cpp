@@ -28,8 +28,8 @@ void Chain::root(std::coroutine_handle<> root, Work gone) {
 
 // Moves the chain to `to`. A chain that leaves a loop for another executor is away from that loop,
 // its home, which then waits for it before it goes; a chain coming back home returns the loop,
-// which the caller tells the loop (`note_chain_returned`) once the work that wakes the chain there is queued,
-// so that the loop cannot go between.
+// which the caller tells the loop (`note_chain_returned`) once the work that wakes the chain there
+// is queued, so that the loop cannot go between.
 Loop* Chain::moved(Executor& to) {
     Executor* const from = where_.exchange(&to);
 

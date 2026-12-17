@@ -17,7 +17,7 @@ public:
     bool dropped();
 
 protected:
-    virtual void taken(Node& owner, std::size_t row) = 0;
+    virtual void take_row(Node& owner, std::size_t row) = 0;
 
 private:
     class Rows;
@@ -26,7 +26,7 @@ private:
 
     [[nodiscard]] Node* owner() const;
 
-    void chosen(std::size_t row);
+    void choose_row(std::size_t row);
 
     std::weak_ptr<Node> owner_;
     Hooks heard_;

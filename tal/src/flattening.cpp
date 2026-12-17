@@ -65,44 +65,44 @@ public:
     }
 
     // The line of a new subpath at `at`; the pattern of dashes from its start.
-    void moved(Point at) {
+    void move_to(Point at) {
         lines_.push_back(Line{});
-        point(matrix_.applied(at), true);
-        restarted();
+        add_point(matrix_.applied(at), true);
+        restart_dashes();
     }
 
     // A straight line to `to`.
-    void lined(Point to) {
+    void line_to(Point to) {
         const Point from = lines_.back().points.back();
         const Point mapped = matrix_.applied(to);
 
-        advanced(std::hypot(mapped.x - from.x, mapped.y - from.y));
-        point(mapped, true);
+        advance_dashes(std::hypot(mapped.x - from.x, mapped.y - from.y));
+        add_point(mapped, true);
     }
 
     // A curve of the control points `given` (mapped), the first of which is the point so far.
-    void curved(const Point* given, std::size_t count) {
+    void curve_to(const Point* given, std::size_t count) {
         Point mapped[4];
 
         for (std::size_t at = 0; at < count; ++at) mapped[at] = matrix_.applied(given[at]);
 
-        finite(mapped, count);
+        check_finite(mapped, count);
         cut(mapped, count, true, true);
     }
 
     // An arc of the ellipse of `piece`, from the point so far. The angle of a line within the
     // tolerance is 2 acos(1 - tolerance / radius), written as 4 asin(sqrt(tolerance / (2 radius))),
     // which stays above zero for radii past 1e15, where 1 - tolerance / radius is 1.
-    void arced(const Path::Piece& piece) {
+    void arc_to(const Path::Piece& piece) {
         const double radius = stretch(matrix_) * std::max(piece.rx, piece.ry);
         const Point center = matrix_.applied(piece.points[0]);
 
-        finite(&center, 1);
+        check_finite(&center, 1);
 
         if (!std::isfinite(radius)) throw Trouble{Kind::malformed, beyond_range};
 
         if (view_ && (center.x + radius < view_->x0 || center.x - radius > view_->x1 || center.y + radius < view_->y0 || center.y - radius > view_->y1)) {
-            chorded(matrix_.applied(piece.points[1]), true, arc_length(piece, 0, piece.sweep));
+            chord_to(matrix_.applied(piece.points[1]), true, arc_length(piece, 0, piece.sweep));
 
             return;
         }
@@ -115,12 +115,12 @@ public:
             const double from = piece.sweep * static_cast<double>(part) / static_cast<double>(parts);
             const double to = piece.sweep * static_cast<double>(part + 1) / static_cast<double>(parts);
 
-            bent(piece, step, from, to, part == 0, part + 1 == parts);
+            bend(piece, step, from, to, part == 0, part + 1 == parts);
         }
     }
 
     // The subpath so far closed.
-    void closed() {
+    void close() {
         if (!lines_.empty()) lines_.back().closed = true;
     }
 
@@ -153,7 +153,7 @@ private:
             waiting.pop_back();
 
             if (beyond(mapped, count)) {
-                chorded(mapped[count - 1], part.last, curve_length(mapped, count));
+                chord_to(mapped[count - 1], part.last, curve_length(mapped, count));
 
                 continue;
             }
@@ -169,7 +169,7 @@ private:
                 Part head{.depth = part.depth + 1, .first = part.first, .last = false};
                 Part tail{.depth = part.depth + 1, .first = false, .last = part.last};
 
-                halved(mapped, count, head.points, tail.points);
+                halve(mapped, count, head.points, tail.points);
 
                 waiting.push_back(tail);
                 waiting.push_back(head);
@@ -180,7 +180,7 @@ private:
             const auto at = [&](double t) { return count == 3 ? quadratic(mapped, t) : cubical(mapped, t); };
             const auto slope = [&](double t) { return count == 3 ? times(quadratic_slope(mapped, t), 2) : times(cubical_slope(mapped, t), 3); };
 
-            stepped(at, slope, counted(steps), part.first ? heading(mapped, count) : Point{}, part.last ? heading(mapped, count, true) : Point{}, mapped[count - 1], part.last);
+            step_curve(at, slope, counted(steps), part.first ? heading(mapped, count) : Point{}, part.last ? heading(mapped, count, true) : Point{}, mapped[count - 1], part.last);
         }
     }
 
@@ -188,7 +188,7 @@ private:
     // quarter turn apart), cut into lines of at most `step` of angle; its start the start of the
     // arc when `first`, its end the end of the arc (a corner) when `last`. The halves wait on a
     // list, as those of a curve do.
-    void bent(const Path::Piece& piece, double step, double from, double to, bool first, bool last) {
+    void bend(const Path::Piece& piece, double step, double from, double to, bool first, bool last) {
         struct Part {
             double from = 0;
             double to = 0;
@@ -213,7 +213,7 @@ private:
                 const Point hull[3] = {spot(piece, piece.from + part.from), matrix_.applied(middle), end};
 
                 if (beyond(hull, 3)) {
-                    chorded(end, part.last, arc_length(piece, part.from, part.to));
+                    chord_to(end, part.last, arc_length(piece, part.from, part.to));
 
                     continue;
                 }
@@ -223,7 +223,7 @@ private:
                     const double split = start + half;
 
                     if (split == start || split == piece.from + part.to) {
-                        chorded(end, part.last, arc_length(piece, part.from, part.to));
+                        chord_to(end, part.last, arc_length(piece, part.from, part.to));
 
                         continue;
                     }
@@ -238,7 +238,7 @@ private:
             const auto at = [&](double t) { return spot(piece, piece.from + part.from + (part.to - part.from) * t); };
             const auto slope = [&](double t) { return times(bearing(piece, piece.from + part.from + (part.to - part.from) * t), std::abs(part.to - part.from)); };
 
-            stepped(at, slope, counted(steps), part.first ? bearing(piece, piece.from) : Point{}, part.last ? bearing(piece, piece.from + piece.sweep) : Point{}, end, part.last);
+            step_curve(at, slope, counted(steps), part.first ? bearing(piece, piece.from) : Point{}, part.last ? bearing(piece, piece.from + piece.sweep) : Point{}, end, part.last);
         }
     }
 
@@ -248,14 +248,14 @@ private:
     // (`finish`) is given, more points go toward that end, at halves of the step next to it, until
     // the line next to it is within `turning_` of that direction. Each line follows the dashes.
     template <typename At, typename Slope>
-    void stepped(const At& at, const Slope& slope, std::size_t all, Point start, Point finish, Point end, bool last) {
+    void step_curve(const At& at, const Slope& slope, std::size_t all, Point start, Point finish, Point end, bool last) {
         const double step = 1 / static_cast<double>(all);
         double nearer[finest];
         std::size_t made = 0;
         double from = 0;
         Point here = lines_.back().points.back();
         const auto next = [&](double t, Point to, bool corner) {
-            dashed(at, slope, from, here, t, to, corner, 0);
+            dash_curve(at, slope, from, here, t, to, corner, 0);
             from = t;
             here = to;
         };
@@ -293,9 +293,9 @@ private:
     // `depth` of `finest`); each line then keeps the length of its part of the curve, and the
     // pattern goes on by it.
     template <typename At, typename Slope>
-    void dashed(const At& at, const Slope& slope, double t0, Point p0, double t1, Point p1, bool corner, std::size_t depth) {
+    void dash_curve(const At& at, const Slope& slope, double t0, Point p0, double t1, Point p1, bool corner, std::size_t depth) {
         if (!(sum_ > 0)) {
-            point(p1, corner);
+            add_point(p1, corner);
 
             return;
         }
@@ -308,14 +308,14 @@ private:
             const double t = (t0 + t1) / 2;
             const Point middle = at(t);
 
-            dashed(at, slope, t0, p0, t, middle, false, depth + 1);
-            dashed(at, slope, t, middle, t1, p1, corner, depth + 1);
+            dash_curve(at, slope, t0, p0, t, middle, false, depth + 1);
+            dash_curve(at, slope, t, middle, t1, p1, corner, depth + 1);
 
             return;
         }
 
-        advanced(length);
-        point(p1, corner, length);
+        advance_dashes(length);
+        add_point(p1, corner, length);
     }
 
     // The length of the curve whose derivative is `slope` between the parameters `t0` and `t1`, by
@@ -341,15 +341,15 @@ private:
     // The straight line to `to` in place of a curve beyond the view, a corner when `corner`. It
     // counts, for the dashes, by `length`, that of the part of the curve it stands for: a dash past
     // the view lies where the curve's own length puts it, as within.
-    void chorded(Point to, bool corner, double length) {
+    void chord_to(Point to, bool corner, double length) {
         if (!(sum_ > 0)) {
-            point(to, corner);
+            add_point(to, corner);
 
             return;
         }
 
-        advanced(length);
-        point(to, corner, length);
+        advance_dashes(length);
+        add_point(to, corner, length);
     }
 
     // The length of the curve of the `count` control points `p`, for the dashes only (none
@@ -408,7 +408,7 @@ private:
     }
 
     // The pattern of dashes from the start of a subpath: the offset into it.
-    void restarted() {
+    void restart_dashes() {
         if (!(sum_ > 0)) return;
 
         double phase = std::fmod(dashes_.offset, sum_);
@@ -430,7 +430,7 @@ private:
     // remainder, which is exact, since a length far past the pattern's would lose the rounds
     // otherwise and never come down), then dash by dash, each end counted, and the length since the
     // last end kept.
-    void advanced(double length) {
+    void advance_dashes(double length) {
         if (!(sum_ > 0) || !std::isfinite(length)) return;
 
         if (length < left_) {
@@ -513,7 +513,7 @@ private:
     // The curve of the control points `p` cut at its middle, by de Casteljau, into `first` and
     // `second`; the halves of two points are added, not their sum halved, which would overflow
     // between the largest numbers.
-    static void halved(const Point* p, std::size_t count, Point* first, Point* second) {
+    static void halve(const Point* p, std::size_t count, Point* first, Point* second) {
         Point rows[4];
 
         for (std::size_t at = 0; at < count; ++at) rows[at] = p[at];
@@ -529,7 +529,7 @@ private:
     // Throws Trouble malformed when one of the `count` points of `points` lies beyond the range of
     // numbers: the matrix carried the path there, and halving such a part would never end in
     // anything drawable.
-    static void finite(const Point* points, std::size_t count) {
+    static void check_finite(const Point* points, std::size_t count) {
         for (std::size_t at = 0; at < count; ++at)
             if (!std::isfinite(points[at].x) || !std::isfinite(points[at].y)) throw Trouble{Kind::malformed, beyond_range};
     }
@@ -575,7 +575,7 @@ private:
     // `at` added to the line so far, a corner of the path or a point within a curve; for a dashed
     // stroke the line to it keeps its `length` (that of its part of a curve; its own when none is
     // given). Throws Trouble full past the limit.
-    void point(Point at, bool corner, double length = -1) {
+    void add_point(Point at, bool corner, double length = -1) {
         if (++points_ > most_pieces) throw Trouble{Kind::full, "A path of more than " + std::to_string(most_pieces) + " points once flattened."};
 
         Line& line = lines_.back();
@@ -655,33 +655,33 @@ std::vector<Line> flattened(const Path& path, const Matrix& matrix, double toler
     for (const Path::Piece& piece : path.pieces()) {
         switch (piece.kind) {
         case Path::Kind::move:
-            flattening.moved(piece.points[0]);
+            flattening.move_to(piece.points[0]);
             last = piece.points[0];
             break;
         case Path::Kind::line:
-            flattening.lined(piece.points[0]);
+            flattening.line_to(piece.points[0]);
             last = piece.points[0];
             break;
         case Path::Kind::quad: {
             const Point points[3] = {last, piece.points[0], piece.points[1]};
 
-            flattening.curved(points, 3);
+            flattening.curve_to(points, 3);
             last = piece.points[1];
             break;
         }
         case Path::Kind::cubic: {
             const Point points[4] = {last, piece.points[0], piece.points[1], piece.points[2]};
 
-            flattening.curved(points, 4);
+            flattening.curve_to(points, 4);
             last = piece.points[2];
             break;
         }
         case Path::Kind::arc:
-            flattening.arced(piece);
+            flattening.arc_to(piece);
             last = piece.points[1];
             break;
         case Path::Kind::close:
-            flattening.closed();
+            flattening.close();
             break;
         }
     }

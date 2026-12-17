@@ -67,7 +67,7 @@ private:
     Task<bool> page() {
         if (walk_.left() < 27) co_return false;
 
-        co_await walk_.need(27 + 255);
+        co_await walk_.load(27 + 255);
 
         if (!walk_.ahead("OggS")) {
             spoiled_ = true;
@@ -112,7 +112,7 @@ private:
         // off and is dropped.
         if ((kind & 1u) == 0) pending_.clear();
 
-        co_await content.need(static_cast<std::size_t>(body));
+        co_await content.load(static_cast<std::size_t>(body));
 
         for (const std::byte one : lacing) {
             const std::uint32_t much = std::to_integer<std::uint32_t>(one);
@@ -191,7 +191,7 @@ Task<std::optional<std::uint64_t>> last_granule(Reader& from, std::uint64_t size
 // FLAC pictures from the following packets, and the duration from the granule position of the last
 // page. The bitrate is the Vorbis nominal one when given, otherwise the average over the file
 // without the header pages.
-Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_ogg(Reader& from, std::uint64_t size, Gathered& out) {
     Packets packets{from, size};
 
     const std::optional<Bytes> first = co_await packets.next();
@@ -199,7 +199,7 @@ Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out) {
     if (!first) {
         out.into.type = "application/ogg";
 
-        co_return out.damaged();
+        co_return out.damage();
     }
 
     enum class Codec { vorbis, opus, flac, other } codec = Codec::other;
@@ -230,7 +230,7 @@ Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out) {
         Held held{*first};
         Walk info{held, first->size(), 13 + 4, 13 + 4 + 34};
 
-        co_await streaminfo(info, out);
+        co_await read_streaminfo(info, out);
 
         rate = out.into.properties.rate.value_or(0);
     } else {
@@ -239,7 +239,7 @@ Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out) {
         co_return;
     }
 
-    if (rate == 0) co_return out.damaged();
+    if (rate == 0) co_return out.damage();
 
     out.into.properties.rate = rate;
 
@@ -262,7 +262,7 @@ Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out) {
             Held held{std::move(*packet)};
             Walk comments{held, length, magic.size(), length};
 
-            co_await vorbis(comments, out);
+            co_await read_vorbis(comments, out);
 
             break;
         }
@@ -273,13 +273,13 @@ Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out) {
         Held held{std::move(*packet)};
         Walk block{held, length, 4, length};
 
-        if ((head & 0x7F) == 4) co_await vorbis(block, out);
-        else if ((head & 0x7F) == 6) co_await picture_block(block, out);
+        if ((head & 0x7F) == 4) co_await read_vorbis(block, out);
+        else if ((head & 0x7F) == 6) co_await read_picture_block(block, out);
 
         if ((head & 0x80) != 0) break;
     }
 
-    if (packets.spoiled()) out.damaged();
+    if (packets.spoiled()) out.damage();
 
     if (out.wanted) co_return;
 

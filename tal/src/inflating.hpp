@@ -20,9 +20,9 @@ class Inflater {
 public:
     explicit Inflater(Wrapping how, Rest rest = Rest::refused);
 
-    [[nodiscard]] Bytes fed(std::span<const std::byte> given);
+    [[nodiscard]] Bytes feed(std::span<const std::byte> given);
 
-    void fed(std::span<const std::byte> given, Bytes& out);
+    void feed(std::span<const std::byte> given, Bytes& out);
 
     [[nodiscard]] bool ended() const;
 
@@ -43,17 +43,17 @@ private:
 
     [[nodiscard]] int decoded(const Table& table);
 
-    void headed();
+    void read_header();
 
-    void blocked();
+    void read_block_header();
 
-    void coded(Bytes& out);
+    void decode_symbol(Bytes& out);
 
-    void stored(Bytes& out);
+    void copy_stored(Bytes& out);
 
-    void trailed();
+    void read_trailer();
 
-    void kept(Bytes& out);
+    void keep_history(Bytes& out);
 
     Wrapping how_;
     Rest rest_;

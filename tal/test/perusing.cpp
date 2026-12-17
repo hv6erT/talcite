@@ -156,7 +156,7 @@ struct Shown {
     Shown& operator=(const Shown&) = delete;
 
     // Shows the document with the pages focused and lets everything asked come back and be drawn.
-    void settled() {
+    void settle() {
         scene.show(document);
 
         if (!leaves.focused()) leaves.focus();
@@ -215,7 +215,7 @@ std::vector<int> pixel(const tal::media::Pixels& pixels, std::uint32_t x, std::u
 TRIAL("Leaves: continuous pages as wide as the view, only what it shows asked for") {
     Shown shown;
 
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.extent(), std::size_t{500 * 28 - 1});
     SAME(shown.leaves.window(), std::size_t{12});
@@ -224,7 +224,7 @@ TRIAL("Leaves: continuous pages as wide as the view, only what it shows asked fo
     OUGHT(shown.drawn(11));
 
     shown.scene.press(tal::Key{tal::Code::end});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{500 * 28 - 1 - 12});
     SAME(shown.leaves.page(), std::size_t{499});
@@ -242,7 +242,7 @@ TRIAL("Leaves: continuous pages as wide as the view, only what it shows asked fo
 TRIAL("Leaves: in pixels, the part in the view composed from tiles, pixel for pixel") {
     Shown shown{kitty()};
 
-    shown.settled();
+    shown.settle();
 
     const tal::media::Pixels* first = shown.picture({0, 0});
 
@@ -257,7 +257,7 @@ TRIAL("Leaves: in pixels, the part in the view composed from tiles, pixel for pi
     SAME(asked, std::size_t{12});
 
     shown.scene.press(tal::Key{tal::Code::down});
-    shown.settled();
+    shown.settle();
 
     const tal::media::Pixels* second = shown.picture({0, 0});
 
@@ -266,7 +266,7 @@ TRIAL("Leaves: in pixels, the part in the view composed from tiles, pixel for pi
     SAME(shown.booklet->asked.size(), asked);
 
     shown.scene.resize({130, 40});
-    shown.settled();
+    shown.settle();
 
     const tal::media::Pixels* wider = shown.picture({0, 0});
 
@@ -277,7 +277,7 @@ TRIAL("Leaves: in pixels, the part in the view composed from tiles, pixel for pi
     const std::size_t before = shown.booklet->asked.size();
 
     shown.scene.resize({120, 40});
-    shown.settled();
+    shown.settle();
 
     const tal::media::Pixels* back = shown.picture({0, 0});
 
@@ -293,7 +293,7 @@ TRIAL("Leaves: two tiles at a time, those left behind not asked for") {
     Shown shown{kitty()};
 
     shown.booklet->holding = true;
-    shown.settled();
+    shown.settle();
     UNTIL(shown.loop, shown.booklet->asked.size() >= 2);
     shown.scene.wait(0ms);
 
@@ -309,7 +309,7 @@ TRIAL("Leaves: two tiles at a time, those left behind not asked for") {
 
     for (tal::Pending<void>& one : shown.booklet->waiting) one.settle();
 
-    shown.settled();
+    shown.settle();
 
     std::size_t of_first = 0;
 
@@ -325,14 +325,14 @@ TRIAL("Leaves: two tiles at a time, those left behind not asked for") {
 TRIAL("Leaves: zoom and moving along a page wider than the view") {
     Shown shown{kitty()};
 
-    shown.settled();
+    shown.settle();
     shown.scene.press(tal::Key{U'+'});
-    shown.settled();
+    shown.settle();
 
     SAME(*shown.leaves.zoom, std::size_t{1});
 
     shown.scene.press(tal::Key{tal::Code::right});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.left(), std::size_t{4});
 
@@ -343,12 +343,12 @@ TRIAL("Leaves: zoom and moving along a page wider than the view") {
 
     shown.scene.press(tal::Key{U'+'});
     shown.scene.press(tal::Key{U'-'});
-    shown.settled();
+    shown.settle();
 
     SAME(*shown.leaves.zoom, std::size_t{1});
 
     shown.scene.press(tal::Key{U'0'});
-    shown.settled();
+    shown.settle();
 
     SAME(*shown.leaves.zoom, std::size_t{0});
     SAME(shown.leaves.left(), std::size_t{0});
@@ -364,15 +364,15 @@ TRIAL("Leaves: zoom and moving along a page wider than the view") {
 TRIAL("Leaves: one page at a time, and back to the continuous layout at that page") {
     Shown shown{kitty()};
 
-    shown.settled();
+    shown.settle();
     shown.scene.press(tal::Key{U'v'});
-    shown.settled();
+    shown.settle();
 
     OUGHT(*shown.leaves.layout == Leaves::Layout::single);
     SAME(shown.leaves.extent(), std::size_t{40});
 
     shown.scene.press(tal::Key{tal::Code::pagedown});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.page(), std::size_t{1});
     OUGHT(shown.turned == (std::vector<std::size_t>{1}));
@@ -384,21 +384,21 @@ TRIAL("Leaves: one page at a time, and back to the continuous layout at that pag
     OUGHT(shown.picture({29, 20}) == nullptr);
 
     shown.scene.press(tal::Key{tal::Code::end});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.page(), std::size_t{499});
 
     shown.scene.press(tal::Key{tal::Code::pageup});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.page(), std::size_t{498});
     OUGHT(shown.turned == (std::vector<std::size_t>{1, 499, 498}));
 
     shown.leaves.set_page(1);
-    shown.settled();
+    shown.settle();
 
     shown.scene.press(tal::Key{U'v'});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.page(), std::size_t{1});
     SAME(shown.leaves.top(), std::size_t{81});
@@ -410,14 +410,14 @@ TRIAL("Leaves: a trouble of the engine in place of its page, asked again when th
     Shown shown;
 
     shown.booklet->failing = {0};
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.scene.where("The engine died.").has_value());
     SAME(shown.booklet->asked.size(), std::size_t{1});
 
     shown.booklet->failing.clear();
     shown.scene.press(tal::Key{tal::Code::down});
-    shown.settled();
+    shown.settle();
 
     OUGHT(!shown.scene.where("The engine died.").has_value());
     OUGHT(shown.drawn(0));
@@ -429,11 +429,11 @@ TRIAL("Leaves: the tiles kept within their limit through the whole document") {
     Shown shown{kitty(), 60};
 
     shown.leaves.most = std::uint64_t{16} << 20;
-    shown.settled();
+    shown.settle();
 
     for (int step = 0; step < 200 && shown.leaves.page() < 59; ++step) {
         shown.scene.press(tal::Key{tal::Code::pagedown});
-        shown.settled();
+        shown.settle();
         OUGHT(shown.leaves.held() <= *shown.leaves.most);
     }
 
@@ -449,10 +449,10 @@ TRIAL("Leaves: the wheel and the keys move the view, and tell it") {
     std::size_t scrolled = 0;
     const tal::Hook counted = shown.leaves.on<tal::Scrolled>([&scrolled](tal::Scrolled&) { ++scrolled; });
 
-    shown.settled();
+    shown.settle();
     scrolled = 0;
     shown.scene.wheel({5, 5}, -1);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{3});
     SAME(scrolled, std::size_t{1});
@@ -465,45 +465,45 @@ TRIAL("Leaves: the wheel and the keys move the view, and tell it") {
     shown.scene.press(tal::Key{tal::Code::down});
     shown.scene.press(tal::Key{tal::Code::down});
     shown.scene.press(tal::Key{tal::Code::up});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{3});
 
     shown.scene.press(tal::Key{tal::Code::pagedown});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{14});
 
     shown.scene.press(tal::Key{tal::Code::pageup});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{3});
 
     shown.scene.press(tal::Key{tal::Code::pagedown});
     shown.scene.press(tal::Key{tal::Code::pagedown});
     shown.scene.press(tal::Key{tal::Code::pagedown});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.page(), std::size_t{1});
     OUGHT(shown.turned == (std::vector<std::size_t>{1}));
 
     shown.scene.press(tal::Key{tal::Code::home});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{0});
     OUGHT(shown.turned == (std::vector<std::size_t>{1, 0}));
 
     shown.scene.press(tal::Key{U'+'});
     shown.scene.press(tal::Key{U'+'});
-    shown.settled();
+    shown.settle();
     shown.scene.wheel({5, 5}, -1, tal::Axis::horizontal);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.left(), std::size_t{3});
 
     scrolled = 0;
     shown.scene.resize({40, 10});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.window(), std::size_t{10});
     SAME(scrolled, std::size_t{1});
@@ -515,7 +515,7 @@ TRIAL("Leaves: a limit smaller than the view keeps the view's tiles and asks for
     Shown shown{kitty()};
 
     shown.leaves.most = std::uint64_t{1} << 20;
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.picture({0, 0}) != nullptr);
     SAME(shown.booklet->asked.size(), std::size_t{6});
@@ -531,14 +531,14 @@ TRIAL("Leaves: the current page, and a page asked for before the layout") {
     {
         Shown even{Display{.screen = {40, 13}, .blocks = Blocks::sextants}};
 
-        even.settled();
+        even.settle();
         even.leaves.set_top(21);
-        even.settled();
+        even.settle();
 
         SAME(even.leaves.page(), std::size_t{0});
 
         even.leaves.set_top(22);
-        even.settled();
+        even.settle();
 
         SAME(even.leaves.page(), std::size_t{1});
     }
@@ -546,7 +546,7 @@ TRIAL("Leaves: the current page, and a page asked for before the layout") {
     Shown early;
 
     early.leaves.set_page(5);
-    early.settled();
+    early.settle();
 
     SAME(early.leaves.page(), std::size_t{5});
     SAME(early.leaves.top(), std::size_t{5 * 28});
@@ -560,15 +560,15 @@ TRIAL("Leaves: the place on the page kept across layouts, kept tiles shown at on
     {
         Shown shown{kitty()};
 
-        shown.settled();
+        shown.settle();
         shown.scene.press(tal::Key{U'+'});
         shown.scene.press(tal::Key{U'+'});
         shown.scene.press(tal::Key{U'+'});
-        shown.settled();
+        shown.settle();
         shown.leaves.set_top(161 + 40);
-        shown.settled();
+        shown.settle();
         shown.scene.press(tal::Key{U'v'});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.leaves.page(), std::size_t{1});
         SAME(shown.leaves.top(), std::size_t{20});
@@ -576,7 +576,7 @@ TRIAL("Leaves: the place on the page kept across layouts, kept tiles shown at on
 
     Shown again{kitty()};
 
-    again.settled();
+    again.settle();
 
     const std::size_t asked = again.booklet->asked.size();
 
@@ -586,7 +586,7 @@ TRIAL("Leaves: the place on the page kept across layouts, kept tiles shown at on
     again.scene.wait(0ms);
     UNTIL(again.loop, again.booklet->asked.size() == asked + 2);
     again.scene.press(tal::Key{U'0'});
-    again.settled();
+    again.settle();
 
     OUGHT(again.picture({0, 0}) != nullptr);
     SAME(again.booklet->asked.size(), asked + 2);
@@ -600,12 +600,12 @@ TRIAL("Leaves: a cell told late, an exception of another kind, a resize deep in 
     {
         Shown shown;
 
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.picture({0, 0}) == nullptr);
 
         shown.scene.display(Display{.screen = {40, 12}, .graphics = Graphics::kitty, .blocks = Blocks::sextants, .cell = {10, 20}});
-        shown.settled();
+        shown.settle();
 
         const tal::media::Pixels* sharp = shown.picture({0, 0});
 
@@ -618,12 +618,12 @@ TRIAL("Leaves: a cell told late, an exception of another kind, a resize deep in 
         Shown shown;
 
         shown.booklet->throwing = {0};
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.scene.where("The disk is gone.").has_value());
 
         shown.scene.press(tal::Key{tal::Code::end});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.leaves.page(), std::size_t{499});
         OUGHT(shown.drawn(11));
@@ -632,14 +632,14 @@ TRIAL("Leaves: a cell told late, an exception of another kind, a resize deep in 
 
     Shown shown;
 
-    shown.settled();
+    shown.settle();
     shown.leaves.set_page(250);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{250 * 28});
 
     shown.scene.resize({60, 12});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.page(), std::size_t{250});
     SAME(shown.leaves.top(), std::size_t{250 * 41});
@@ -653,16 +653,16 @@ TRIAL("Leaves: pages of two shapes moved along, and a document of no pages") {
     {
         Shown shown{kitty(), std::make_shared<Booklet>(std::vector<Page>{{600, 800}, {1600, 800}, {10, 2000}})};
 
-        shown.settled();
+        shown.settle();
         shown.scene.press(tal::Key{U'v'});
 
         for (int step = 0; step < 5; ++step) shown.scene.press(tal::Key{U'+'});
 
-        shown.settled();
+        shown.settle();
 
         for (int step = 0; step < 40; ++step) shown.scene.press(tal::Key{tal::Code::right});
 
-        shown.settled();
+        shown.settle();
 
         SAME(shown.leaves.left(), std::size_t{120});
         OUGHT(shown.picture({119, 0}) != nullptr);
@@ -672,23 +672,23 @@ TRIAL("Leaves: pages of two shapes moved along, and a document of no pages") {
         SAME(shown.leaves.left(), std::size_t{120});
 
         shown.scene.press(tal::Key{tal::Code::pagedown});
-        shown.settled();
+        shown.settle();
 
         for (int step = 0; step < 60; ++step) shown.scene.press(tal::Key{tal::Code::right});
 
-        shown.settled();
+        shown.settle();
 
         SAME(shown.leaves.left(), std::size_t{360});
 
         shown.scene.press(tal::Key{tal::Code::pageup});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.leaves.left(), std::size_t{120});
         OUGHT(shown.picture({119, 0}) != nullptr);
 
         shown.scene.press(tal::Key{U'0'});
         shown.scene.press(tal::Key{tal::Code::end});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.leaves.page(), std::size_t{2});
         SAME(shown.leaves.extent(), std::size_t{40});
@@ -696,11 +696,11 @@ TRIAL("Leaves: pages of two shapes moved along, and a document of no pages") {
 
     Shown none{characters(), 0};
 
-    none.settled();
+    none.settle();
     none.scene.press(tal::Key{tal::Code::end});
     none.scene.press(tal::Key{tal::Code::pagedown});
     none.scene.press(tal::Key{U'v'});
-    none.settled();
+    none.settle();
 
     SAME(none.leaves.extent(), std::size_t{0});
     OUGHT(none.booklet->asked.empty());
@@ -716,7 +716,7 @@ TRIAL("Leaves: a lower limit, a turn that scrolls, two changes in one turn") {
     std::size_t scrolled = 0;
     const tal::Hook counted = shown.leaves.on<tal::Scrolled>([&scrolled](tal::Scrolled&) { ++scrolled; });
 
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.leaves.held() > std::uint64_t{4915200});
 
@@ -726,10 +726,10 @@ TRIAL("Leaves: a lower limit, a turn that scrolls, two changes in one turn") {
 
     shown.leaves.most = std::uint64_t{64} << 20;
     shown.leaves.set_top(81 + 8);
-    shown.settled();
+    shown.settle();
     shown.leaves.layout = Leaves::Layout::single;
     shown.leaves.zoom = 1;
-    shown.settled();
+    shown.settle();
 
     OUGHT(*shown.leaves.layout == Leaves::Layout::single);
     SAME(shown.leaves.page(), std::size_t{1});
@@ -737,19 +737,19 @@ TRIAL("Leaves: a lower limit, a turn that scrolls, two changes in one turn") {
 
     scrolled = 0;
     shown.scene.press(tal::Key{tal::Code::pagedown});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.page(), std::size_t{2});
     SAME(scrolled, std::size_t{1});
 
     shown.scene.press(tal::Key{U'+'});
     shown.scene.press(tal::Key{U'+'});
-    shown.settled();
+    shown.settle();
     shown.scene.press(tal::Key{tal::Code::down});
-    shown.settled();
+    shown.settle();
     scrolled = 0;
     shown.leaves.set_page(2);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{0});
     SAME(scrolled, std::size_t{1});
@@ -757,10 +757,10 @@ TRIAL("Leaves: a lower limit, a turn that scrolls, two changes in one turn") {
     shown.scene.press(tal::Key{U'0'});
     shown.scene.press(tal::Key{U'v'});
     shown.scene.press(tal::Key{tal::Code::home});
-    shown.settled();
+    shown.settle();
     scrolled = 0;
     shown.scene.press(tal::Key{U'+'});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.leaves.top(), std::size_t{0});
     SAME(scrolled, std::size_t{1});
@@ -768,12 +768,12 @@ TRIAL("Leaves: a lower limit, a turn that scrolls, two changes in one turn") {
     shown.booklet->failing = {499};
     shown.scene.press(tal::Key{U'v'});
     shown.scene.press(tal::Key{tal::Code::end});
-    shown.settled();
+    shown.settle();
 
     const std::size_t asked = shown.booklet->asked.size();
 
     shown.scene.press(tal::Key{tal::Code::pagedown});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.booklet->asked.size(), asked);
 }
@@ -812,9 +812,9 @@ TRIAL("Leaves: let go while tiles are being rendered") {
 TRIAL("Leaves: lights tint the parts of pages they mark") {
     Shown shown{kitty()};
 
-    shown.settled();
+    shown.settle();
     shown.leaves.set_lights({tal::Light{0, Region{0.5, 0.25, 0.25, 0.125}}, tal::Light{0, Region{0, 0, 0.1, 0.05}, true}, tal::Light{1, Region{}}});
-    shown.settled();
+    shown.settle();
 
     const tal::media::Pixels* lit = shown.picture({0, 0});
 
@@ -830,7 +830,7 @@ TRIAL("Leaves: lights tint the parts of pages they mark") {
     shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "leaves::light", "style": {"paper": "#80ff80"}},
         {"select": "leaves:current::light", "style": {"paper": "#ff8080"}}], "glyphs": {}})"));
     shown.leaves.set_lights({tal::Light{0, Region{0.5, 0.25, 0.25, 0.125}}, tal::Light{0, Region{0, 0, 0.1, 0.05}, true}});
-    shown.settled();
+    shown.settle();
 
     const tal::media::Pixels* sheeted = shown.picture({0, 0});
 
@@ -839,7 +839,7 @@ TRIAL("Leaves: lights tint the parts of pages they mark") {
     OUGHT(pixel(*sheeted, 100, 60) == (std::vector<int>{0, 25 * 128 / 255, 15 * 128 / 255, 255}));
 
     shown.leaves.set_lights({});
-    shown.settled();
+    shown.settle();
 
     const tal::media::Pixels* plain = shown.picture({0, 0});
 

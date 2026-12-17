@@ -58,7 +58,7 @@ public:
     // Takes in `bytes`, a block whenever 64 are gathered.
     void feed(std::span<const std::byte> bytes) override {
         length_ += bytes.size();
-        gathered(bytes);
+        gather(bytes);
     }
 
     // The sum of all that was fed.
@@ -71,14 +71,14 @@ public:
 
         for (std::size_t one = 0; one < 8; ++one) tail[padding + one] = static_cast<std::byte>((bits >> (8 * (Core::big ? 7 - one : one))) & 0xFFu);
 
-        gathered(std::span<const std::byte>{tail}.first(padding + 8));
+        gather(std::span<const std::byte>{tail}.first(padding + 8));
 
         return core_.out();
     }
 
 private:
     // Gathers `bytes` into blocks.
-    void gathered(std::span<const std::byte> bytes) {
+    void gather(std::span<const std::byte> bytes) {
         while (!bytes.empty()) {
             const std::size_t taken = std::min(bytes.size(), pending_.size() - filled_);
 
@@ -88,7 +88,7 @@ private:
 
             if (filled_ < pending_.size()) break;
 
-            core_.block(pending_.data());
+            core_.process_block(pending_.data());
             filled_ = 0;
         }
     }
@@ -106,7 +106,7 @@ struct Md5 {
     std::array<std::uint32_t, 4> state{0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u};
 
     // One block through the four rounds.
-    void block(const std::byte* bytes) {
+    void process_block(const std::byte* bytes) {
         std::array<std::uint32_t, 16> words{};
 
         for (std::size_t word = 0; word < 16; ++word)
@@ -167,7 +167,7 @@ struct Sha1 {
     std::array<std::uint32_t, 5> state{0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u};
 
     // One block through the eighty steps.
-    void block(const std::byte* bytes) {
+    void process_block(const std::byte* bytes) {
         std::array<std::uint32_t, 80> words{};
 
         for (std::size_t word = 0; word < 16; ++word)

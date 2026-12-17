@@ -117,10 +117,10 @@ public:
     std::size_t still = 0;
 
     // Paints it again with what changed.
-    void again() { repaint(); }
+    void paint_again() { repaint(); }
 
     // Paints the cells of `part` again, and only them.
-    void again(tal::Area part) { repaint(part); }
+    void paint_again(tal::Area part) { repaint(part); }
 
 protected:
     // The whole room.
@@ -184,7 +184,7 @@ struct Rig {
     }
 
     // Changes the wish and lets the application take it.
-    void reconfigured(Setup wish) {
+    void reconfigure(Setup wish) {
         app->reconfigure(std::move(wish));
         (void)app->loop().turn();
     }
@@ -214,7 +214,7 @@ TRIAL("App: an unchanged picture does not go again, nor does a change beside it 
     SAME(rig.drawn(), std::string{});
 
     rig.root.elsewhere = "k";
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string said = rig.drawn();
 
@@ -230,34 +230,34 @@ TRIAL("App: a picture in a row going out again after a word the terminal counts 
 
     rig.root.other = {0, 1};
     rig.root.elsewhere = "ा";
-    rig.root.again();
+    rig.root.paint_again();
 
     (void)rig.drawn();
 
     rig.root.elsewhere = "ी";
-    rig.root.again();
+    rig.root.paint_again();
 
     SAME(counted(rig.drawn(), sixel_head), std::size_t{1});
 
     rig.root.yonder = "ा";
     rig.root.afar = {7, 1};
-    rig.root.again();
+    rig.root.paint_again();
 
     (void)rig.drawn();
 
     rig.root.elsewhere = "ा";
     rig.root.yonder = "ी";
-    rig.root.again();
+    rig.root.paint_again();
 
     SAME(counted(rig.drawn(), sixel_head), std::size_t{1});
 
     rig.root.other = {0, 4};
-    rig.root.again();
+    rig.root.paint_again();
 
     (void)rig.drawn();
 
     rig.root.elsewhere = "ी";
-    rig.root.again();
+    rig.root.paint_again();
 
     OUGHT(!holds(rig.drawn(), sixel_head));
 }
@@ -270,7 +270,7 @@ TRIAL("App: a covered picture goes back to characters, uncovered it gets its pix
     (void)rig.drawn();
 
     rig.root.covered = true;
-    rig.root.again({{3, 1}, {1, 1}});
+    rig.root.paint_again({{3, 1}, {1, 1}});
 
     const std::string hidden = rig.drawn();
 
@@ -279,7 +279,7 @@ TRIAL("App: a covered picture goes back to characters, uncovered it gets its pix
     SAME(counted(hidden, "▒"), std::size_t{5});
 
     rig.root.covered = false;
-    rig.root.again({{3, 1}, {1, 1}});
+    rig.root.paint_again({{3, 1}, {1, 1}});
 
     const std::string back = rig.drawn();
 
@@ -295,12 +295,12 @@ TRIAL("App: a covered picture writes its blank cells again, and they go in the c
     Rig rig;
 
     rig.root.blank = true;
-    rig.root.again();
+    rig.root.paint_again();
 
     (void)rig.drawn();
 
     rig.root.covered = true;
-    rig.root.again();
+    rig.root.paint_again();
 
     OUGHT(holds(rig.drawn(), "▒▒ "));
 
@@ -327,7 +327,7 @@ TRIAL("App: cells in a shape other than the picture's are no picture seen whole"
 
     row.root.size = {2, 2};
     row.root.shapes = {{{2, 1}, {4, 1}}};
-    row.root.again();
+    row.root.paint_again();
 
     OUGHT(!holds(row.drawn(), sixel_head));
 
@@ -335,7 +335,7 @@ TRIAL("App: cells in a shape other than the picture's are no picture seen whole"
 
     slanted.root.size = {2, 2};
     slanted.root.shapes = {{{3, 1}, {2, 1}}, {{2, 2}, {2, 1}}};
-    slanted.root.again();
+    slanted.root.paint_again();
 
     OUGHT(!holds(slanted.drawn(), sixel_head));
 
@@ -343,7 +343,7 @@ TRIAL("App: cells in a shape other than the picture's are no picture seen whole"
 
     square.root.size = {2, 2};
     square.root.shapes = {{{2, 1}, {2, 1}}, {{2, 2}, {2, 1}}};
-    square.root.again();
+    square.root.paint_again();
 
     OUGHT(holds(square.drawn(), sixel_head));
 }
@@ -354,7 +354,7 @@ TRIAL("App: another mark in the same place, another frame of an animation, goes 
     (void)rig.drawn();
 
     rig.root.mark = 6;
-    rig.root.again();
+    rig.root.paint_again();
 
     SAME(counted(rig.drawn(), sixel_head), std::size_t{1});
 }
@@ -365,7 +365,7 @@ TRIAL("App: a moved picture goes to its new place, its old cells back to the pap
     (void)rig.drawn();
 
     rig.root.at = {5, 2};
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string said = rig.drawn();
 
@@ -381,13 +381,13 @@ TRIAL("App: after a picture the next character goes with its own jump") {
     (void)rig.drawn();
 
     rig.root.mark = 9;
-    rig.root.again();
+    rig.root.paint_again();
 
     OUGHT(holds(rig.drawn(), sixel_head));
 
     rig.root.elsewhere = "k";
     rig.root.other = {5, 2};
-    rig.root.again();
+    rig.root.paint_again();
 
     OUGHT(holds(rig.drawn(), "\x1b[3;6H"));
 }
@@ -399,7 +399,7 @@ TRIAL("App: a picture without bytes sends nothing, one in the last row stays in 
 
     rig.root.bare = true;
     rig.root.yonder = "y";
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string said = rig.drawn();
 
@@ -440,14 +440,14 @@ TRIAL("App: a new configuration redraws the screen, the picture with it or in ch
 
     (void)rig.drawn();
 
-    rig.reconfigured(pixeled());
+    rig.reconfigure(pixeled());
 
     SAME(counted(rig.drawn(), sixel_head), std::size_t{1});
 
     Setup none = pixeled();
 
     none.graphics = Graphics::none;
-    rig.reconfigured(none);
+    rig.reconfigure(none);
 
     const std::string said = rig.drawn();
 
@@ -471,7 +471,7 @@ TRIAL("App: kitty sends a picture once and places it in its cells, the last row 
     SAME(rig.drawn(), std::string{});
 
     rig.root.elsewhere = "k";
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string beside = rig.drawn();
 
@@ -489,7 +489,7 @@ TRIAL("App: a covered kitty picture goes before the characters, uncovered it com
     (void)rig.drawn();
 
     rig.root.covered = true;
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string hidden = rig.drawn();
 
@@ -500,7 +500,7 @@ TRIAL("App: a covered kitty picture goes before the characters, uncovered it com
     OUGHT(!holds(hidden, "a=p"));
 
     rig.root.covered = false;
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string back = rig.drawn();
 
@@ -515,7 +515,7 @@ TRIAL("App: a moved kitty picture is taken away and placed anew, unsent") {
     (void)rig.drawn();
 
     rig.root.at = {5, 2};
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string said = rig.drawn();
 
@@ -531,7 +531,7 @@ TRIAL("App: the frames of a kitty animation go once, then they are only switched
 
     rig.root.mark = 6;
     rig.root.still = 1;
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string second = rig.drawn();
 
@@ -542,7 +542,7 @@ TRIAL("App: the frames of a kitty animation go once, then they are only switched
 
     rig.root.mark = 5;
     rig.root.still = 0;
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string again = rig.drawn();
 
@@ -562,7 +562,7 @@ TRIAL("App: the terminal forgets a kitty picture once nobody holds its pixels") 
 
     rig.root.pixels = dotted(3, 2);
     rig.root.mark = 8;
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string said = rig.drawn();
 
@@ -572,7 +572,7 @@ TRIAL("App: the terminal forgets a kitty picture once nobody holds its pixels") 
     OUGHT(holds(said, sent_whole(8, *rig.root.pixels, 0)));
 
     rig.root.covered = true;
-    rig.root.again();
+    rig.root.paint_again();
 
     OUGHT(!holds(rig.drawn(), taken(8, 'I')));
 }
@@ -583,7 +583,7 @@ TRIAL("App: kitty sends big pixels in pieces of 4096 characters") {
     Rig rig{kittied()};
 
     rig.root.pixels = dotted(40, 40);
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string said = rig.drawn();
     const std::string coded = tal::crypto::base64(rig.root.pixels->stills()[0].rgba);
@@ -595,7 +595,7 @@ TRIAL("App: kitty sends big pixels in pieces of 4096 characters") {
 
     rig.root.pixels = dotted(48, 32);
     rig.root.mark = 6;
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string even = rig.drawn();
     const std::string whole = tal::crypto::base64(rig.root.pixels->stills()[0].rgba);
@@ -610,7 +610,7 @@ TRIAL("App: a frame beyond the pixels does not go to kitty") {
     Rig rig{kittied()};
 
     rig.root.still = 5;
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string said = rig.drawn();
 
@@ -626,7 +626,7 @@ TRIAL("App: a redraw takes kitty pictures away and places them unsent; character
 
     (void)rig.drawn();
 
-    rig.reconfigured(kittied());
+    rig.reconfigure(kittied());
 
     const std::string said = rig.drawn();
 
@@ -638,7 +638,7 @@ TRIAL("App: a redraw takes kitty pictures away and places them unsent; character
     Setup none = kittied();
 
     none.graphics = Graphics::none;
-    rig.reconfigured(none);
+    rig.reconfigure(none);
 
     const std::string plain = rig.drawn();
 
@@ -649,7 +649,7 @@ TRIAL("App: a redraw takes kitty pictures away and places them unsent; character
     const std::weak_ptr<const Pixels> old = rig.root.pixels;
 
     rig.root.pixels = dotted(3, 2);
-    rig.root.again();
+    rig.root.paint_again();
 
     const std::string again = rig.drawn();
 
@@ -681,7 +681,7 @@ TRIAL("App: leaving and handing over free all kitty pictures, and only when ther
         OUGHT(holds(rig.drawn(), sent_whole(5, *rig.root.pixels, 0)));
 
         rig.root.covered = true;
-        rig.root.again();
+        rig.root.paint_again();
 
         OUGHT(holds(rig.drawn(), taken(5)));
 

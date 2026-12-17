@@ -155,7 +155,7 @@ std::string refusal_said(std::span<const std::byte> head) {
 }
 
 // A GIF decoded whole, whatever is wanted: its frames are shrunk as they come (`decode`).
-void whole_gif(std::span<const std::byte> given, const Taking& each, Size) { gifting::gifted(given, each); }
+void decode_whole_gif(std::span<const std::byte> given, const Taking& each, Size) { gifting::decode_gif(given, each); }
 
 // One of our own decoders as an adapter of the port: the one format it takes, by its header.
 class Own final : public Decoding {
@@ -362,7 +362,7 @@ std::optional<Size> size_of(std::span<const std::byte> head) {
 // stream before it reaches `each`. Throws `Trouble`: unsupported when there is no decoder or it
 // does not take the image (`takes`), and the decoder's own (malformed for damage, full for a canvas
 // over the ceiling).
-void decoded(std::span<const std::byte> given, const Taking& each, Optional<Decoding> decoding, Size most) {
+void decode(std::span<const std::byte> given, const Taking& each, Optional<Decoding> decoding, Size most) {
     if (!decoding || !decoding->takes(given)) throw Trouble{Kind::unsupported, refusal_said(given)};
 
     if (!each) return;
@@ -397,7 +397,7 @@ Task<Pixels> decoded(Bytes given, Size want, Optional<Decoding> decoding, std::s
     try {
         std::uint64_t spent = 0;
 
-        decoded(
+        decode(
             given,
             [&](std::span<const std::byte> rgba, Size seen, std::chrono::milliseconds after) {
                 const Size kept = want.width != 0 && want.height != 0 ? want : made.empty() ? seen : size;
@@ -437,21 +437,21 @@ std::shared_ptr<Decoding> Decoding::builtin() {
 
 // Our own decoder of PNG alone.
 std::shared_ptr<Decoding> Decoding::png() {
-    static const std::shared_ptr<Decoding> made = std::make_shared<Own>(Format::png, &pnging::pnged, "png");
+    static const std::shared_ptr<Decoding> made = std::make_shared<Own>(Format::png, &pnging::decode_png, "png");
 
     return made;
 }
 
 // Our own decoder of JPEG alone.
 std::shared_ptr<Decoding> Decoding::jpeg() {
-    static const std::shared_ptr<Decoding> made = std::make_shared<Own>(Format::jpeg, &jpeging::jpeged, "jpeg");
+    static const std::shared_ptr<Decoding> made = std::make_shared<Own>(Format::jpeg, &jpeging::decode_jpeg, "jpeg");
 
     return made;
 }
 
 // Our own decoder of GIF alone.
 std::shared_ptr<Decoding> Decoding::gif() {
-    static const std::shared_ptr<Decoding> made = std::make_shared<Own>(Format::gif, &whole_gif, "gif");
+    static const std::shared_ptr<Decoding> made = std::make_shared<Own>(Format::gif, &decode_whole_gif, "gif");
 
     return made;
 }

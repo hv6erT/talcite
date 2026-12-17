@@ -65,7 +65,7 @@ std::string said(tal::Loop& loop, tal::Task<T> work) {
 }
 
 // Waits `much` on the loop.
-void paused(tal::Loop& loop, std::chrono::milliseconds much) {
+void pause(tal::Loop& loop, std::chrono::milliseconds much) {
     tal::wait(loop, [](std::chrono::milliseconds wait) -> tal::Task<void> { co_await tal::after(wait); }(much));
 }
 
@@ -689,7 +689,7 @@ TRIAL("Listener: its port can be taken again at once, while its connections wait
         far.stream.close();
         SAME(tal::wait(loop, near.stream.read(10)).size(), std::size_t{0});
         near.stream.close();
-        paused(loop, 50ms);
+        pause(loop, 50ms);
         listener.close();
     }
 
@@ -743,9 +743,9 @@ TRIAL("Listener: a connection accepted for nobody is closed, whichever comes fir
 
         if (late) {
             OUGHT(!one->left(false));
-            one->done(0, 0);
+            one->finish(0, 0);
         } else {
-            one->done(0, 0);
+            one->finish(0, 0);
             OUGHT(one->left(false));
         }
 
@@ -757,7 +757,7 @@ TRIAL("Listener: a connection accepted for nobody is closed, whichever comes fir
     const auto taken = std::make_shared<netting::Doing>(nullptr, netting::Step::meeting);
 
     taken->made = met(gate);
-    taken->done(0, 0);
+    taken->finish(0, 0);
 
     OUGHT(taken->left(true));
     OUGHT(taken->made != netting::nothing);

@@ -182,7 +182,7 @@ struct Frame {
 Frame png_of(const Bytes& given, Size most = {}) {
     Frame made;
 
-    tal::media::pnging::pnged(given, [&made](std::span<const std::byte> rgba, Size size, std::chrono::milliseconds) {
+    tal::media::pnging::decode_png(given, [&made](std::span<const std::byte> rgba, Size size, std::chrono::milliseconds) {
         made = Frame{Bytes(rgba.begin(), rgba.end()), size};
 
         return true;
@@ -195,7 +195,7 @@ Frame png_of(const Bytes& given, Size most = {}) {
 Frame jpeg_of(const Bytes& given, Size most = {}) {
     Frame made;
 
-    tal::media::jpeging::jpeged(given, [&made](std::span<const std::byte> rgba, Size size, std::chrono::milliseconds) {
+    tal::media::jpeging::decode_jpeg(given, [&made](std::span<const std::byte> rgba, Size size, std::chrono::milliseconds) {
         made = Frame{Bytes(rgba.begin(), rgba.end()), size};
 
         return true;
@@ -2323,7 +2323,7 @@ TRIAL("Deflate and the PNG encoder: what they write comes back whole") {
     const auto back = [](const Bytes& given) {
         const Bytes packed = tal::deflating::deflated(given);
         tal::inflating::Inflater inflater{tal::inflating::Wrapping::zlib};
-        Bytes made = inflater.fed(packed);
+        Bytes made = inflater.feed(packed);
 
         return std::pair{made == given && inflater.ended(), packed.size()};
     };
@@ -2402,7 +2402,7 @@ TRIAL("Deflate and the PNG encoder: what they write comes back whole") {
     const Bytes kinds_encoded = tal::media::pnging::encoded(kinds, Size{9, 7});
     const std::size_t length = (std::to_integer<std::size_t>(kinds_encoded[33]) << 24) | (std::to_integer<std::size_t>(kinds_encoded[34]) << 16) | (std::to_integer<std::size_t>(kinds_encoded[35]) << 8) | std::to_integer<std::size_t>(kinds_encoded[36]);
     tal::inflating::Inflater inflater{tal::inflating::Wrapping::zlib};
-    const Bytes rows = inflater.fed(std::span<const std::byte>{kinds_encoded}.subspan(41, length));
+    const Bytes rows = inflater.feed(std::span<const std::byte>{kinds_encoded}.subspan(41, length));
     std::vector<int> filters;
 
     for (std::size_t at = 0; at < rows.size(); at += 1 + wide) filters.push_back(std::to_integer<int>(rows[at]));
@@ -2761,7 +2761,7 @@ TRIAL("Thumbnails: the store trimmed to three quarters of its limit, the oldest 
     const tal::Path store{"/home/.cache/tal/thumbnails/8"};
     const auto now = std::chrono::system_clock::now();
 
-    tal::wait(loop, tal::media::trimmed(100, port));
+    tal::wait(loop, tal::media::trim(100, port));
     tal::wait(loop, files->make(store));
 
     for (int one = 0; one < 5; ++one) {
@@ -2771,10 +2771,10 @@ TRIAL("Thumbnails: the store trimmed to three quarters of its limit, the oldest 
         tal::wait(loop, files->change(file, tal::fs::Changing{.modified = now - std::chrono::hours{(one * 3) % 5 + 1}}));
     }
 
-    tal::wait(loop, tal::media::trimmed(150, port));
+    tal::wait(loop, tal::media::trim(150, port));
     SAME(tal::wait(loop, files->list(store)).size(), std::size_t{5});
 
-    tal::wait(loop, tal::media::trimmed(100, port));
+    tal::wait(loop, tal::media::trim(100, port));
 
     std::vector<std::string> left;
 

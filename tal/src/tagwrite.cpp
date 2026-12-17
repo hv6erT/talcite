@@ -58,12 +58,12 @@ void append(Bytes& out, std::string_view text) {
 void append(Bytes& out, std::span<const std::byte> more) { out.insert(out.end(), more.begin(), more.end()); }
 
 // Appends `value` as `count` bytes, the highest first.
-void big(Bytes& out, std::uint64_t value, int count) {
+void put_big(Bytes& out, std::uint64_t value, int count) {
     for (int at = count - 1; at >= 0; --at) out.push_back(static_cast<std::byte>((value >> (8 * at)) & 0xFF));
 }
 
 // Appends `value` as `count` bytes, the lowest first.
-void little(Bytes& out, std::uint64_t value, int count) {
+void put_little(Bytes& out, std::uint64_t value, int count) {
     for (int at = 0; at < count; ++at) out.push_back(static_cast<std::byte>((value >> (8 * at)) & 0xFF));
 }
 
@@ -219,15 +219,15 @@ Bytes picture_block(const Cover& cover) {
     const std::string type = picture_type(cover);
     const auto [wide, high] = picture_size(cover.bytes);
 
-    big(made, 3, 4);
-    big(made, type.size(), 4);
+    put_big(made, 3, 4);
+    put_big(made, type.size(), 4);
     append(made, type);
-    big(made, 0, 4);
-    big(made, wide, 4);
-    big(made, high, 4);
-    big(made, 24, 4);
-    big(made, 0, 4);
-    big(made, cover.bytes.size(), 4);
+    put_big(made, 0, 4);
+    put_big(made, wide, 4);
+    put_big(made, high, 4);
+    put_big(made, 24, 4);
+    put_big(made, 0, 4);
+    put_big(made, cover.bytes.size(), 4);
     append(made, cover.bytes);
 
     return made;
@@ -319,7 +319,7 @@ std::string entry_value(const Comments& comments, std::string_view name) {
 // totals; the front cover as METADATA_BLOCK_PICTURE when `pictures_inside` (Ogg; FLAC keeps it in
 // blocks of its own). Then the fields of `changes` by their keys: the entries of the key taken
 // away, an entry for each value added.
-void comments_edited(Comments& comments, const Edit& edit, const std::vector<Change>& changes, bool pictures_inside) {
+void edit_comments(Comments& comments, const Edit& edit, const std::vector<Change>& changes, bool pictures_inside) {
     const auto set = [&comments](std::vector<std::string_view> names, const std::string& value) {
         std::erase_if(comments.entries, [&names](const std::string& one) { return std::find(names.begin(), names.end(), entry_name(one)) != names.end(); });
 
@@ -366,12 +366,12 @@ void comments_edited(Comments& comments, const Edit& edit, const std::vector<Cha
 Bytes comments_written(const Comments& comments) {
     Bytes made;
 
-    little(made, comments.vendor.size(), 4);
+    put_little(made, comments.vendor.size(), 4);
     append(made, comments.vendor);
-    little(made, comments.entries.size(), 4);
+    put_little(made, comments.entries.size(), 4);
 
     for (const std::string& one : comments.entries) {
-        little(made, one.size(), 4);
+        put_little(made, one.size(), 4);
         append(made, one);
     }
 
@@ -381,7 +381,7 @@ Bytes comments_written(const Comments& comments) {
 // --- ID3 -----------------------------------------------------------------------------------------
 
 // Four bytes of a synchsafe number.
-void synchsafe(Bytes& out, std::uint64_t value) {
+void put_synchsafe(Bytes& out, std::uint64_t value) {
     for (int at = 3; at >= 0; --at) out.push_back(static_cast<std::byte>((value >> (7 * at)) & 0x7F));
 }
 
@@ -552,7 +552,7 @@ std::vector<Frame> frames_of(std::span<const std::byte> body, std::uint8_t versi
 
 // The text `value` in the encoding of the version `version`: UTF-8 for 2.4, UTF-16 with its mark
 // for 2.3.
-void id3_text(Bytes& out, std::string_view value, std::uint8_t version, bool ended) {
+void put_id3_text(Bytes& out, std::string_view value, std::uint8_t version, bool ended) {
     if (version == 4) {
         append(out, value);
 
@@ -568,14 +568,14 @@ void id3_text(Bytes& out, std::string_view value, std::uint8_t version, bool end
         if (point >= 0x10000) {
             const char32_t rest = point - 0x10000;
 
-            little(out, 0xD800 + (rest >> 10), 2);
-            little(out, 0xDC00 + (rest & 0x3FF), 2);
+            put_little(out, 0xD800 + (rest >> 10), 2);
+            put_little(out, 0xDC00 + (rest & 0x3FF), 2);
         } else {
-            little(out, point, 2);
+            put_little(out, point, 2);
         }
     }
 
-    if (ended) little(out, 0, 2);
+    if (ended) put_little(out, 0, 2);
 }
 
 // A frame `id` of the version `version` with the content `content`.
@@ -584,10 +584,10 @@ Bytes frame_made(std::string_view id, const Bytes& content, std::uint8_t version
 
     append(made, id);
 
-    if (version == 4) synchsafe(made, content.size());
-    else big(made, content.size(), 4);
+    if (version == 4) put_synchsafe(made, content.size());
+    else put_big(made, content.size(), 4);
 
-    big(made, 0, 2);
+    put_big(made, 0, 2);
     append(made, content);
 
     return made;
@@ -597,7 +597,7 @@ Bytes frame_made(std::string_view id, const Bytes& content, std::uint8_t version
 Bytes text_frame(std::string_view id, std::string_view value, std::uint8_t version) {
     Bytes content{std::byte{static_cast<std::uint8_t>(version == 4 ? 3 : 1)}};
 
-    id3_text(content, value, version, false);
+    put_id3_text(content, value, version, false);
 
     return frame_made(id, content, version);
 }
@@ -606,8 +606,8 @@ Bytes text_frame(std::string_view id, std::string_view value, std::uint8_t versi
 Bytes user_frame(std::string_view key, std::string_view value, std::uint8_t version) {
     Bytes content{std::byte{static_cast<std::uint8_t>(version == 4 ? 3 : 1)}};
 
-    id3_text(content, key, version, true);
-    id3_text(content, value, version, false);
+    put_id3_text(content, key, version, true);
+    put_id3_text(content, value, version, false);
 
     return frame_made("TXXX", content, version);
 }
@@ -649,7 +649,7 @@ bool text_frame_id(std::string_view id) {
 }
 
 // Latin-1 of `value` for ID3v1, `width` bytes padded with zeros; what Latin-1 lacks is "?".
-void latin(Bytes& out, std::string_view value, std::size_t width) {
+void put_latin(Bytes& out, std::string_view value, std::size_t width) {
     std::size_t done = 0;
 
     for (const char32_t point : points_of(value)) {
@@ -671,7 +671,7 @@ Bytes id3v1_edited(std::span<const std::byte> old, const Edit& edit) {
 
         Bytes part;
 
-        latin(part, *value, width);
+        put_latin(part, *value, width);
         std::copy(part.begin(), part.end(), made.begin() + static_cast<std::ptrdiff_t>(at));
     };
 
@@ -836,7 +836,7 @@ Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& 
     for (const Bytes& one : written) append(body, one);
 
     body.resize(body.size() + id3_padding, std::byte{0});
-    synchsafe(tag, body.size());
+    put_synchsafe(tag, body.size());
     append(tag, body);
 
     std::vector<Piece> made;
@@ -905,7 +905,7 @@ Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64
             break;
         }
 
-    comments_edited(comments, edit, changes, false);
+    edit_comments(comments, edit, changes, false);
 
     std::vector<std::pair<std::uint8_t, Bytes>> kept;
 
@@ -946,7 +946,7 @@ Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64
         const bool final = one + 1 == kept.size();
 
         out.push_back(static_cast<std::byte>(kept[one].first | (final ? 0x80 : 0)));
-        big(out, kept[one].second.size(), 3);
+        put_big(out, kept[one].second.size(), 3);
         append(out, kept[one].second);
     }
 
@@ -1033,10 +1033,10 @@ std::vector<Bytes> paged(const std::vector<Bytes>& packets, std::uint32_t serial
         append(page, "OggS");
         page.push_back(std::byte{0});
         page.push_back(static_cast<std::byte>(continued ? 1 : 0));
-        little(page, 0, 8);
-        little(page, serial, 4);
-        little(page, sequence++, 4);
-        little(page, 0, 4);
+        put_little(page, 0, 8);
+        put_little(page, serial, 4);
+        put_little(page, sequence++, 4);
+        put_little(page, 0, 4);
         page.push_back(static_cast<std::byte>(lacing.size()));
 
         for (const std::uint8_t one : lacing) page.push_back(static_cast<std::byte>(one));
@@ -1151,7 +1151,7 @@ Task<std::vector<Piece>> ogg_plan(Reader& from, std::uint64_t size, const Edit& 
     Comments comments = read->first;
     const Bytes after{tags.begin() + static_cast<std::ptrdiff_t>(magic + read->second), tags.end()};
 
-    comments_edited(comments, edit, changes, true);
+    edit_comments(comments, edit, changes, true);
 
     Bytes fresh{tags.begin(), tags.begin() + static_cast<std::ptrdiff_t>(magic)};
 
@@ -1267,7 +1267,7 @@ std::vector<Atom> atoms_in(std::span<const std::byte> text, std::size_t from, st
 Bytes atom(std::string_view type, std::span<const std::byte> content) {
     Bytes made;
 
-    big(made, content.size() + 8, 4);
+    put_big(made, content.size() + 8, 4);
     append(made, type);
     append(made, content);
 
@@ -1278,8 +1278,8 @@ Bytes atom(std::string_view type, std::span<const std::byte> content) {
 Bytes data_atom(std::uint32_t kind, std::span<const std::byte> value) {
     Bytes content;
 
-    big(content, kind, 4);
-    big(content, 0, 4);
+    put_big(content, kind, 4);
+    put_big(content, 0, 4);
     append(content, value);
 
     return atom("data", content);
@@ -1443,11 +1443,11 @@ Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old,
 
         Bytes value;
 
-        big(value, 0, 2);
-        big(value, std::min<std::uint32_t>(first, 0xFFFF), 2);
-        big(value, std::min<std::uint32_t>(second, 0xFFFF), 2);
+        put_big(value, 0, 2);
+        put_big(value, std::min<std::uint32_t>(first, 0xFFFF), 2);
+        put_big(value, std::min<std::uint32_t>(second, 0xFFFF), 2);
 
-        if (track_kind) big(value, 0, 2);
+        if (track_kind) put_big(value, 0, 2);
 
         append(items, atom(type, data_atom(0, value)));
     };
@@ -1500,10 +1500,10 @@ Bytes replaced_in(std::span<const std::byte> moov, const std::vector<Atom>& path
 
 // The chunk offsets of every track of `moov` (stco, co64) moved by `shift`, for those at or past
 // `from` (the sound behind the moov).
-void offsets_moved(Bytes& moov, std::size_t from_atom, std::size_t to_atom, std::int64_t shift, std::uint64_t from) {
+void move_offsets(Bytes& moov, std::size_t from_atom, std::size_t to_atom, std::int64_t shift, std::uint64_t from) {
     for (const Atom& one : atoms_in(moov, from_atom, to_atom)) {
         if (one.type == "trak" || one.type == "mdia" || one.type == "minf" || one.type == "stbl") {
-            offsets_moved(moov, one.content, one.end, shift, from);
+            move_offsets(moov, one.content, one.end, shift, from);
 
             continue;
         }
@@ -1579,9 +1579,9 @@ Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& 
         Bytes content{std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}};
         Bytes handler;
 
-        big(handler, 0, 8);
+        put_big(handler, 0, 8);
         append(handler, "mdirappl");
-        big(handler, 0, 9);
+        put_big(handler, 0, 9);
         append(content, atom("hdlr", handler));
         append(content, ilst_made(moov, std::nullopt, edit, changes));
 
@@ -1622,7 +1622,7 @@ Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& 
     if (shift != 0 && sound_after) {
         const std::vector<Atom> again = atoms_in(fresh, 0, fresh.size());
 
-        offsets_moved(fresh, again.front().content, again.front().end, shift, moov_place->first + moov_place->second);
+        move_offsets(fresh, again.front().content, again.front().end, shift, moov_place->first + moov_place->second);
     }
 
     std::vector<Piece> pieces;

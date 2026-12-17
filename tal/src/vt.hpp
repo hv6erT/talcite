@@ -82,11 +82,11 @@ class Reader {
 public:
     explicit Reader(bool raw = false);
 
-    void fed(std::string_view bytes, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
+    void feed(std::string_view bytes, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
 
     [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> due() const;
 
-    void lapsed(std::chrono::steady_clock::time_point now, std::vector<Token>& into);
+    void settle_lapsed(std::chrono::steady_clock::time_point now, std::vector<Token>& into);
 
     [[nodiscard]] std::string drained();
 
@@ -106,39 +106,39 @@ private:
         glued
     };
 
-    void ground();
+    void return_to_ground();
 
     [[nodiscard]] std::string taken(unsigned char last);
 
-    void stepped(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
+    void step(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
 
-    void in_letter(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
+    void read_letter(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
 
-    void in_escape(unsigned char byte, std::vector<Token>& into);
+    void read_escape(unsigned char byte, std::vector<Token>& into);
 
-    void in_csi(unsigned char byte, std::vector<Token>& into);
+    void read_csi(unsigned char byte, std::vector<Token>& into);
 
-    void in_ignored_csi(unsigned char byte);
+    void skip_csi(unsigned char byte);
 
-    void in_linux_key(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
+    void read_linux_key(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
 
-    void in_ss3(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
+    void read_ss3(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
 
-    void in_string(unsigned char byte, std::vector<Token>& into);
+    void read_string(unsigned char byte, std::vector<Token>& into);
 
-    void in_string_escape(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
+    void read_string_escape(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into);
 
-    void in_ignored_string(unsigned char byte);
+    void skip_string(unsigned char byte);
 
-    void in_mouse(unsigned char byte, std::vector<Token>& into);
+    void read_mouse(unsigned char byte, std::vector<Token>& into);
 
-    void grounded(unsigned char byte, bool alt, std::vector<Token>& into);
+    void read_ground(unsigned char byte, bool alt, std::vector<Token>& into);
 
-    void sent(Token made, std::vector<Token>& into);
+    void emit(Token made, std::vector<Token>& into);
 
-    void finished(unsigned char last, std::vector<Token>& into);
+    void finish_csi(unsigned char last, std::vector<Token>& into);
 
-    void glued(unsigned char byte, std::vector<Token>& into);
+    void read_paste(unsigned char byte, std::vector<Token>& into);
 
     bool raw_ = false;
     State state_ = State::ground;

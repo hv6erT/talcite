@@ -45,7 +45,7 @@ Doing::Doing(std::shared_ptr<Socket> given, Step step) : socket(std::move(given)
 
 // The task at `handle` of `chain` waits for the request; a chain cancelled meanwhile is doomed at
 // its suspension, as at any leaf.
-void Doing::waited(const std::shared_ptr<detail::Chain>& chain, std::coroutine_handle<> handle) {
+void Doing::wait_on(const std::shared_ptr<detail::Chain>& chain, std::coroutine_handle<> handle) {
     const std::lock_guard<std::mutex> locked{guard_};
 
     chain_ = chain;
@@ -57,7 +57,7 @@ void Doing::waited(const std::shared_ptr<detail::Chain>& chain, std::coroutine_h
 // The request ended with `moved` bytes and the code `why` (0 when it went well), told once by
 // whoever had it last; the task waiting is woken on its executor. One whose awaiter has gone lets
 // go of what it made.
-void Doing::done(std::size_t moved, int why) {
+void Doing::finish(std::size_t moved, int why) {
     bool lost = false;
 
     {
@@ -75,7 +75,7 @@ void Doing::done(std::size_t moved, int why) {
         }
     }
 
-    if (lost) abandoned();
+    if (lost) close_abandoned();
 }
 
 // The awaiter is gone, with the result `taken` or not; whether the request was over. One that
@@ -91,7 +91,7 @@ bool Doing::left(bool taken) {
         over = over_;
     }
 
-    if (over && !taken) abandoned();
+    if (over && !taken) close_abandoned();
 
     return over;
 }
@@ -107,7 +107,7 @@ bool Doing::gone() {
 bool Doing::closed() const { return socket != nullptr && socket->now() != held; }
 
 // Closes the connection an accept made for nobody.
-void Doing::abandoned() { close_socket(std::exchange(made, nothing)); }
+void Doing::close_abandoned() { close_socket(std::exchange(made, nothing)); }
 
 // The awaiter goes: a request that did not end is taken back from the reactor.
 Awaited::~Awaited() {
@@ -265,7 +265,7 @@ Task<Bytes> reading(std::shared_ptr<Wire> held, std::size_t most) {
 }
 
 // Writes all of `what` to the connection `held`; a break says how much got out.
-Task<void> writing(std::shared_ptr<Wire> held, Bytes what) {
+Task<void> write_all(std::shared_ptr<Wire> held, Bytes what) {
     if (held->socket->now() == nothing) throw Trouble{Kind::broken, "The connection is closed.", held->peer.spelled()};
 
     const std::shared_ptr<Doing> one = std::make_shared<Doing>(held->socket, Step::putting);
@@ -303,7 +303,7 @@ public:
     Task<Bytes> read(std::size_t most) override { return reading(held_, most); }
 
     // All of `what`.
-    Task<void> write(Bytes what) override { return writing(held_, std::move(what)); }
+    Task<void> write(Bytes what) override { return write_all(held_, std::move(what)); }
 
     // Closes the connection; what waits on it is refused.
     void close() override { held_->socket->close(); }

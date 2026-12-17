@@ -38,7 +38,7 @@ struct Secure {
 };
 
 // Throws the session's trouble, with the name of the server asked for; called under the lock.
-void checked(const Secure& held) {
+void check(const Secure& held) {
     const std::optional<Trouble> why = held.session->failed();
 
     if (why) throw Trouble{why->kind(), why->what(), held.host.empty() ? why->where() : held.host, why->code()};
@@ -72,7 +72,7 @@ public:
     // The writer for `held`.
     explicit Flushing(std::shared_ptr<Secure> held) : held_(std::move(held)) {}
 
-    // Lets go, broken unless `done` came first.
+    // Lets go, broken unless `finish` came first.
     ~Flushing() {
         std::vector<Pending<void>> woken;
 
@@ -92,7 +92,7 @@ public:
     Flushing& operator=(const Flushing&) = delete;
 
     // All up to `upto` bytes went out.
-    void done(std::uint64_t upto) {
+    void finish(std::uint64_t upto) {
         const std::lock_guard<std::mutex> kept{held_->guard};
 
         held_->sent = upto;
@@ -105,7 +105,7 @@ private:
 };
 
 // Waits until the queue is out up to `ticket` bytes, writing it when nobody does.
-Task<void> flushed(std::shared_ptr<Secure> held, std::uint64_t ticket) {
+Task<void> flush(std::shared_ptr<Secure> held, std::uint64_t ticket) {
     for (;;) {
         Bytes batch;
         std::uint64_t upto = 0;
@@ -137,7 +137,7 @@ Task<void> flushed(std::shared_ptr<Secure> held, std::uint64_t ticket) {
         Flushing writer{held};
 
         co_await held->plain.write(std::move(batch));
-        writer.done(upto);
+        writer.finish(upto);
     }
 }
 
@@ -208,7 +208,7 @@ Task<Bytes> reading(std::shared_ptr<Secure> held, std::size_t most) {
                 Bytes plain = held->session->read();
                 const Bytes out = drained(*held->session);
 
-                checked(*held);
+                check(*held);
 
                 held->spare.insert(held->spare.end(), plain.begin(), plain.end());
                 ticket = enqueued(*held, out);
@@ -218,7 +218,7 @@ Task<Bytes> reading(std::shared_ptr<Secure> held, std::size_t most) {
             ended = made.empty() && held->session->closed();
         }
 
-        if (ticket != 0) co_await flushed(held, ticket);
+        if (ticket != 0) co_await flush(held, ticket);
 
         if (!made.empty() || ended) co_return made;
 
@@ -228,12 +228,12 @@ Task<Bytes> reading(std::shared_ptr<Secure> held, std::size_t most) {
         if (came.empty()) throw Trouble{Kind::broken, "The secure connection ended without saying so.", held->host};
 
         held->session->push(came);
-        checked(*held);
+        check(*held);
     }
 }
 
 // Sends `what`, waiting until its records are out.
-Task<void> writing(std::shared_ptr<Secure> held, Bytes what) {
+Task<void> write_all(std::shared_ptr<Secure> held, Bytes what) {
     const Marking marking{*held, held->writing, "The connection has a writer already."};
     std::uint64_t ticket = 0;
 
@@ -246,16 +246,16 @@ Task<void> writing(std::shared_ptr<Secure> held, Bytes what) {
 
         const Bytes out = drained(*held->session);
 
-        checked(*held);
+        check(*held);
         ticket = enqueued(*held, out);
     }
 
-    if (ticket != 0) co_await flushed(held, ticket);
+    if (ticket != 0) co_await flush(held, ticket);
 }
 
 // Says goodbye and closes the stream under it: the session's close goes out on a task of its own,
 // for a second at most of the program's loop; once that loop is gone, until its write ends.
-void closing(const std::shared_ptr<Secure>& held) {
+void close_session(const std::shared_ptr<Secure>& held) {
     std::uint64_t ticket = 0;
 
     {
@@ -270,7 +270,7 @@ void closing(const std::shared_ptr<Secure>& held) {
 
     leaving().run([](std::shared_ptr<Secure> one, std::uint64_t upto) -> Task<void> {
         try {
-            if (upto != 0) co_await within(std::chrono::seconds{1}, flushed(one, upto));
+            if (upto != 0) co_await within(std::chrono::seconds{1}, flush(one, upto));
         } catch (...) {
         }
 
@@ -285,7 +285,7 @@ public:
     explicit Secured(std::shared_ptr<Secure> held) : held_(std::move(held)) {}
 
     // The last stream is gone.
-    ~Secured() override { closing(held_); }
+    ~Secured() override { close_session(held_); }
 
     Secured(const Secured&) = delete;
     Secured& operator=(const Secured&) = delete;
@@ -294,10 +294,10 @@ public:
     Task<Bytes> read(std::size_t most) override { return reading(held_, most); }
 
     // All of `what`.
-    Task<void> write(Bytes what) override { return writing(held_, std::move(what)); }
+    Task<void> write(Bytes what) override { return write_all(held_, std::move(what)); }
 
     // Says goodbye and closes.
-    void close() override { closing(held_); }
+    void close() override { close_session(held_); }
 
 private:
     std::shared_ptr<Secure> held_;
@@ -323,12 +323,12 @@ Task<Stream> opened(Stream plain, std::unique_ptr<Session> session, std::string 
             const std::lock_guard<std::mutex> kept{held->guard};
             const Bytes out = drained(*held->session);
 
-            checked(*held);
+            check(*held);
             ready = held->session->ready();
             ticket = enqueued(*held, out);
         }
 
-        if (ticket != 0) co_await flushed(held, ticket);
+        if (ticket != 0) co_await flush(held, ticket);
 
         if (ready) break;
 
@@ -338,7 +338,7 @@ Task<Stream> opened(Stream plain, std::unique_ptr<Session> session, std::string 
         if (came.empty()) throw Trouble{Kind::broken, "The handshake broke off halfway.", held->host};
 
         held->session->push(came);
-        checked(*held);
+        check(*held);
     }
 
     co_return Stream{std::make_shared<Secured>(std::move(held))};

@@ -104,7 +104,7 @@ constexpr std::string_view quick =
 // asked when that does not come within ten seconds.
 void settled(Loop& loop, ui::Root& top, const ui::Image& one, ui::Size room,
              std::source_location where = std::source_location::current()) {
-    tal::testing::waited(where.file_name(), static_cast<int>(where.line()), "the image never settled", loop, [&] {
+    tal::testing::wait_until(where.file_name(), static_cast<int>(where.line()), "the image never settled", loop, [&] {
         (void)top.render({{0, 0}, room});
 
         return !one.busy() && (one.frames() > 0 || !one.held());

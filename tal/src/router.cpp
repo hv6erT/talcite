@@ -580,19 +580,19 @@ std::string_view local(std::string_view name) {
 }
 
 // Appends to `into` every element named `name`, any prefix, in `one` and below.
-void gathered(const xml::Node& one, std::string_view name, std::vector<const xml::Node*>& into) {
+void gather(const xml::Node& one, std::string_view name, std::vector<const xml::Node*>& into) {
     if (one.kind != xml::Kind::element) return;
 
     if (local(one.name) == name) into.push_back(&one);
 
-    for (const xml::Node& each : one.children) gathered(each, name, into);
+    for (const xml::Node& each : one.children) gather(each, name, into);
 }
 
 // Every element named `name` in `document`, in its order.
 std::vector<const xml::Node*> found(const xml::Document& document, std::string_view name) {
     std::vector<const xml::Node*> made;
 
-    for (const xml::Node& one : document.nodes) gathered(one, name, made);
+    for (const xml::Node& one : document.nodes) gather(one, name, made);
 
     return made;
 }
@@ -911,7 +911,7 @@ Task<Opening> opening(Kept held, Carrier carrier, std::uint16_t inside, std::chr
 
 // The mapping `one` closed the way it was opened. Throws `Trouble` (missing) when this router did
 // not open it, overdue when the router does not answer, and the router's refusal of UPnP.
-Task<void> closing(Kept held, Opening one) {
+Task<void> close_mapping(Kept held, Opening one) {
     if (one.by == Opener::pmp) {
         if (!co_await pmp(held, one.carrier, one.inside, 0)) throw Trouble{Kind::overdue, "The router did not answer the closing."};
 
@@ -965,6 +965,6 @@ Task<Opening> Router::open(Carrier carrier, std::uint16_t inside, std::chrono::s
 }
 
 // The opening `one` of this router closed.
-Task<void> Router::close(Opening one) const { return closing(held_, std::move(one)); }
+Task<void> Router::close(Opening one) const { return close_mapping(held_, std::move(one)); }
 
 }

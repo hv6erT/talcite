@@ -74,7 +74,7 @@ Feed fed(const Bytes& raw) {
 // trial fails where it asked when that does not come within ten seconds.
 template <typename Fn>
 void turned(Loop& loop, Sheet& sheet, ui::Size size, Fn until, std::source_location where = std::source_location::current()) {
-    tal::testing::waited(where.file_name(), static_cast<int>(where.line()), "the condition never came", loop, [&] {
+    tal::testing::wait_until(where.file_name(), static_cast<int>(where.line()), "the condition never came", loop, [&] {
         (void)sheet.render({{0, 0}, size});
 
         return until();

@@ -54,7 +54,7 @@ struct Pipe {
 
     // A reader that went away while it waited (cancelled) no longer waits: the next reader is not
     // refused, and what comes stays in the buffer for it.
-    void forgotten(std::uint64_t who) {
+    void forget_reader(std::uint64_t who) {
         const std::lock_guard<std::mutex> kept{guard};
 
         if (reading != who) return;
@@ -108,7 +108,7 @@ struct Reading : Channel {
                 Forgetting& operator=(const Forgetting&) = delete;
 
                 // Takes the reader off the pipe, if it still waits there.
-                ~Forgetting() { pipe->forgotten(who); }
+                ~Forgetting() { pipe->forget_reader(who); }
             };
 
             std::uint64_t number = 0;

@@ -21,7 +21,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     tal::inflating::Inflater one{tal::inflating::Wrapping::zlib};
     tal::Bytes made;
 
-    for (std::size_t at = 0; at < packed.size(); at += piece) one.fed(std::span<const std::byte>{packed}.subspan(at, std::min(piece, packed.size() - at)), made);
+    for (std::size_t at = 0; at < packed.size(); at += piece) one.feed(std::span<const std::byte>{packed}.subspan(at, std::min(piece, packed.size() - at)), made);
 
     if (!one.ended() || !std::equal(made.begin(), made.end(), given.begin(), given.end())) std::terminate();
 

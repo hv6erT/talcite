@@ -118,10 +118,10 @@ protected:
     void paint(Canvas& onto) const override;
 };
 
-// A button of the strip of a menu (`Menu::set_strip`), in the classes "menu" and "strip": the icon of
-// its action alone, in its middle. It is enabled as its action is; the mouse over it gives it the
-// focus, a click, Enter or the space bar runs its action, ← and → go to the enabled buttons beside
-// it (round the ends).
+// A button of the strip of a menu (`Menu::set_strip`), in the classes "menu" and "strip": the icon
+// of its action alone, in its middle. It is enabled as its action is; the mouse over it gives it
+// the focus, a click, Enter or the space bar runs its action, ← and → go to the enabled buttons
+// beside it (round the ends).
 class Menu::Tile : public Node {
 public:
     explicit Tile(std::shared_ptr<Action> one);
@@ -146,9 +146,9 @@ public:
     // Whether a button of it may take the focus.
     [[nodiscard]] bool reachable() const;
 
-    void entered();
+    void focus_entering();
 
-    void stepped(Tile& from, int by);
+    void step_focus(Tile& from, int by);
 
 protected:
     [[nodiscard]] Size measure(Limits room) const override;
@@ -271,7 +271,7 @@ Menu::Tile::Tile(std::shared_ptr<Action> one) : action(std::move(one)) {
 
         if (key.mods() == Mods{} && (key.code() == Code::left || key.code() == Code::right)) {
             what.take();
-            strip->stepped(*this, key.code() == Code::right ? 1 : -1);
+            strip->step_focus(*this, key.code() == Code::right ? 1 : -1);
 
             return;
         }
@@ -333,7 +333,7 @@ bool Menu::Strip::reachable() const {
 
 // The focus comes in: to the button that had it last, while it is enabled, else to the first
 // enabled one.
-void Menu::Strip::entered() {
+void Menu::Strip::focus_entering() {
     if (last_ != nullptr && last_->enabled()) {
         last_->focus();
 
@@ -349,7 +349,7 @@ void Menu::Strip::entered() {
 }
 
 // Gives the focus to the enabled button `by` (1 or -1) away from `from`, round the ends.
-void Menu::Strip::stepped(Tile& from, int by) {
+void Menu::Strip::step_focus(Tile& from, int by) {
     std::vector<Tile*> tiles;
 
     for (Node& one : children())
@@ -591,7 +591,7 @@ void Menu::step_focus(Node& from, int by, bool ends) {
 
     const std::size_t many = rows.size();
     const auto focus_on = [](Node* one) {
-        if (auto* strip = dynamic_cast<Strip*>(one)) strip->entered();
+        if (auto* strip = dynamic_cast<Strip*>(one)) strip->focus_entering();
         else one->focus();
     };
 
@@ -627,7 +627,7 @@ public:
     Title(std::string text, std::optional<char32_t> letter);
 
     // Lights the title, or puts it out.
-    void lit(bool on) { set_state(State::focus, on); }
+    void light(bool on) { set_state(State::focus, on); }
 
     std::string said;
     std::optional<char32_t> marked;
@@ -771,7 +771,7 @@ void MenuBar::open(std::size_t which) {
     root_ = which;
     drops_.push_back(drop);
 
-    for (Title* one : all) one->lit(one == &title || (folding_ && one == all.front()));
+    for (Title* one : all) one->light(one == &title || (folding_ && one == all.front()));
 
     (void)layers->open(drop);
 }
@@ -877,7 +877,7 @@ void MenuBar::remove_drop(Drop& one) {
 
     if (!drops_.empty()) return;
 
-    for (Title* title : titles()) title->lit(false);
+    for (Title* title : titles()) title->light(false);
 }
 
 // A press at `screen` outside the menu of the drop `one`: in a menu below it the submenus above
@@ -1056,7 +1056,7 @@ public:
     Name(std::string text, std::optional<char32_t> letter);
 
     // Marks the name as the shown page's, or not.
-    void lit(bool on) { set_state(State::current, on); }
+    void light(bool on) { set_state(State::current, on); }
 
     // Gives the name the text `text`.
     void retitle(std::string text) {
@@ -1463,7 +1463,7 @@ int Tabs::lead() const { return *framed && !heading->empty() ? text::width(*head
 
 // The names show which page is current.
 void Tabs::show_current() {
-    for (std::size_t at = 0; at < names_.size(); ++at) names_[at]->lit(at == shown());
+    for (std::size_t at = 0; at < names_.size(); ++at) names_[at]->light(at == shown());
 }
 
 // The page changed: the names show which one is current, and a focus on a page now hidden moves to

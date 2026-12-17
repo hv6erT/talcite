@@ -162,7 +162,7 @@ Size lined(const Node& owner, Limits room, Axis axis, int gap) {
 // Places the children of a line along `axis` in `inside`: one after another with `gap` cells
 // between them, each as long as `divided` gives it and as thick as the line; where the line is too
 // short for all, those that yield give up their place first (`yielded`) and lie empty, with no gap.
-void laid(Node& owner, Area inside, Axis axis, int gap) {
+void lay_line(Node& owner, Area inside, Axis axis, int gap) {
     std::vector<Node*> children;
     std::vector<int> wanted;
     std::vector<Share> shares;
@@ -202,7 +202,7 @@ Row::Row(int gap) : gap_(gap) {}
 Size Row::measure(Limits room) const { return lined(*this, room, Axis::horizontal, gap_); }
 
 // The children left to right, each over the full height; the widths as `Share` says.
-void Row::arrange(Area inside) { laid(*this, inside, Axis::horizontal, gap_); }
+void Row::arrange(Area inside) { lay_line(*this, inside, Axis::horizontal, gap_); }
 
 // A column with `gap` empty rows between its children; a negative gap is none.
 Column::Column(int gap) : gap_(gap) {}
@@ -211,7 +211,7 @@ Column::Column(int gap) : gap_(gap) {}
 Size Column::measure(Limits room) const { return lined(*this, room, Axis::vertical, gap_); }
 
 // The children top to bottom, each over the full width; the heights as `Share` says.
-void Column::arrange(Area inside) { laid(*this, inside, Axis::vertical, gap_); }
+void Column::arrange(Area inside) { lay_line(*this, inside, Axis::vertical, gap_); }
 
 // A grid of the given columns and rows with `gap` empty cells between them both ways.
 Grid::Grid(std::vector<Share> columns, std::vector<Share> rows, int gap)

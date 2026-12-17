@@ -65,7 +65,7 @@ Bytes framed_as(Sort sort, std::uint32_t id, Bytes payload, bool secret = false)
 }
 
 // Throws `Trouble` (other) for a size of no pixels or over the ceiling.
-void sized(media::Size size) {
+void check_size(media::Size size) {
     const std::uint64_t much = std::uint64_t{size.width} * size.height;
 
     if (much == 0 || much > media::ceiling) throw Trouble{Kind::other, "A size of no pixels or over the ceiling."};
@@ -103,7 +103,7 @@ public:
     }
 
     // The view's title, address and state as `told`.
-    void told(const rendering::Changed& told) {
+    void take_change(const rendering::Changed& told) {
         wake([&] {
             current_.title = told.title;
             current_.address = told.address;
@@ -114,7 +114,7 @@ public:
     }
 
     // A refusal of the view.
-    void refused(Refusal refusal) {
+    void take_refusal(Refusal refusal) {
         wake([&] {
             refusals_.emplace_back(current_.sequence + 1, std::move(refusal));
 
@@ -126,12 +126,12 @@ public:
     }
 
     // The view lost: its page is gone with the process that showed it.
-    void lost() {
+    void mark_lost() {
         wake([&] { current_.lost = true; });
     }
 
     // The view ended with `why`: those waiting and those who ask later get it.
-    void ended(const Trouble& why) {
+    void end(const Trouble& why) {
         std::vector<Pending<void>> woken;
 
         {
@@ -245,7 +245,7 @@ struct Wiping {
 
 // Writes `bytes` to `run`'s process in its place `turn`, after the write before it. Throws
 // `Trouble` broken when the process cannot be written to.
-Task<void> sent_in(std::shared_ptr<Run> run, Turn turn, Bytes bytes) {
+Task<void> send_in_turn(std::shared_ptr<Run> run, Turn turn, Bytes bytes) {
     const Ending ending{turn.mine};
 
     if (turn.before) co_await turn.before->task();
@@ -263,24 +263,24 @@ Task<void> sent_in(std::shared_ptr<Run> run, Turn turn, Bytes bytes) {
 
 // Writes `bytes` to `run`'s process after every write asked before it. Throws `Trouble` broken
 // when the process cannot be written to.
-Task<void> sent(std::shared_ptr<Run> run, Bytes bytes) {
+Task<void> send(std::shared_ptr<Run> run, Bytes bytes) {
     Turn turn = turn_of(*run);
 
-    co_await sent_in(std::move(run), std::move(turn), std::move(bytes));
+    co_await send_in_turn(std::move(run), std::move(turn), std::move(bytes));
 }
 
 // Writes `bytes` to `run`'s process in its place `turn` and lets every trouble go: a process that
 // cannot hear anymore is ending, and its reader says so.
-Task<void> quietly(std::shared_ptr<Run> run, Turn turn, Bytes bytes) {
+Task<void> send_quietly(std::shared_ptr<Run> run, Turn turn, Bytes bytes) {
     try {
-        co_await sent_in(std::move(run), std::move(turn), std::move(bytes));
+        co_await send_in_turn(std::move(run), std::move(turn), std::move(bytes));
     } catch (const Trouble&) {
     }
 }
 
 // Answers the question `id` of `run`'s process for `much` bytes at `at` of `reader`: a block, or
 // unread with the trouble of the read (missing for a document the program does not know).
-Task<void> served(std::shared_ptr<Run> run, std::uint32_t id, std::shared_ptr<meta::Reader> reader, std::uint64_t at, std::uint32_t much) {
+Task<void> serve_read(std::shared_ptr<Run> run, std::uint32_t id, std::shared_ptr<meta::Reader> reader, std::uint64_t at, std::uint32_t much) {
     Bytes answer;
     Sort sort = Sort::block;
 
@@ -295,7 +295,7 @@ Task<void> served(std::shared_ptr<Run> run, std::uint32_t id, std::shared_ptr<me
 
     Turn turn = turn_of(*run);
 
-    co_await quietly(std::move(run), std::move(turn), framed_as(sort, id, std::move(answer)));
+    co_await send_quietly(std::move(run), std::move(turn), framed_as(sort, id, std::move(answer)));
 }
 
 // Whether `head` is the head of a PDF: its header within it.
@@ -381,14 +381,14 @@ public:
         Frame got;
 
         try {
-            co_await sent(run, framed_as(sort, id, std::move(payload), secret));
+            co_await send(run, framed_as(sort, id, std::move(payload), secret));
 
             got = co_await within(limit, answer.task());
         } catch (const Overdue&) {
             const Trouble late(Kind::overdue, "The renderer " + name_ + " did not answer in time (" + std::string{rendering::named(sort)} + ").");
 
             forget(run, id);
-            killed(run, late);
+            kill_run(run, late);
 
             throw late;
         } catch (...) {
@@ -409,7 +409,7 @@ public:
         try {
             return parse();
         } catch (const Trouble& why) {
-            broke(generation, why);
+            break_off(generation, why);
 
             throw;
         }
@@ -419,7 +419,7 @@ public:
     // for nothing: a document closed, a view dismissed; its answer is taken and let go. Its place
     // among the writes is taken now, so it goes before any question asked after it. Nothing when
     // that process is gone.
-    void told(std::uint64_t generation, Sort sort, Bytes payload) {
+    void tell_process(std::uint64_t generation, Sort sort, Bytes payload) {
         std::shared_ptr<Run> run;
         std::uint32_t id = 0;
 
@@ -435,12 +435,12 @@ public:
 
         Turn turn = turn_of(*run);
 
-        scope_->run(quietly(run, std::move(turn), framed_as(sort, id, std::move(payload))));
+        scope_->run(send_quietly(run, std::move(turn), framed_as(sort, id, std::move(payload))));
     }
 
     // The process `generation` broke the protocol with `why`: killed, and whatever waits on it
     // failed. Nothing when another process runs now.
-    void broke(std::uint64_t generation, const Trouble& why) {
+    void break_off(std::uint64_t generation, const Trouble& why) {
         std::shared_ptr<Run> run;
 
         {
@@ -451,7 +451,7 @@ public:
             run = run_;
         }
 
-        killed(run, why);
+        kill_run(run, why);
     }
 
     // A number for the document read through `from`, whose reads the process may ask for.
@@ -481,14 +481,14 @@ public:
     }
 
     // What the process `generation` tells of the view `number` no longer watched.
-    void unwatched(std::uint64_t generation, std::uint32_t number) {
+    void forget_view(std::uint64_t generation, std::uint32_t number) {
         const std::lock_guard<std::mutex> kept{guard_};
 
         if (run_ && run_->generation == generation) run_->watched.erase(number);
     }
 
     // Lets go of the reader of the document `number`.
-    void forgot(std::uint32_t number) {
+    void forget_document(std::uint32_t number) {
         const std::lock_guard<std::mutex> kept{guard_};
 
         readers_.erase(number);
@@ -571,9 +571,9 @@ private:
             throw Trouble{Kind::unsupported, "The renderer " + name + " cannot start: " + refused->what()};
         }
 
-        engine->adopted(run, std::move(started));
-        engine->scope_->run(listened(weak, run));
-        engine->scope_->run(drained_errors(run));
+        engine->adopt(run, std::move(started));
+        engine->scope_->run(listen(weak, run));
+        engine->scope_->run(drain_errors(run));
         engine.reset();
 
         rendering::Hello hello;
@@ -603,7 +603,7 @@ private:
 
     // Reads the frames of `run`'s process to its end and hands them on; then the process has
     // ended for every question still waiting.
-    static Task<void> listened(std::weak_ptr<Engine> weak, std::shared_ptr<Run> run) {
+    static Task<void> listen(std::weak_ptr<Engine> weak, std::shared_ptr<Run> run) {
         rendering::Unframing frames;
         std::optional<Trouble> why;
 
@@ -620,7 +620,7 @@ private:
 
                     if (!engine) co_return;
 
-                    engine->heard(run, std::move(*one));
+                    engine->take_frame(run, std::move(*one));
                 }
             }
         } catch (const Trouble& trouble) {
@@ -632,15 +632,15 @@ private:
         if (!engine) co_return;
 
         if (why && why->kind() == Kind::malformed) {
-            engine->killed(run, *why);
+            engine->kill_run(run, *why);
         } else {
-            engine->killed(run, Trouble{Kind::broken, "The renderer " + engine->name_ + " ended: " + (why ? why->what() : "its output closed.")});
+            engine->kill_run(run, Trouble{Kind::broken, "The renderer " + engine->name_ + " ended: " + (why ? why->what() : "its output closed.")});
         }
     }
 
     // Reads the errors of `run`'s process to their end and lets them go, so that a process that
     // writes there never stops on a full pipe.
-    static Task<void> drained_errors(std::shared_ptr<Run> run) {
+    static Task<void> drain_errors(std::shared_ptr<Run> run) {
         try {
             for (;;) {
                 const Bytes got = co_await run->errors.read(read_at_once);
@@ -654,7 +654,7 @@ private:
     // A frame from `run`'s process: its hello, an answer, or a question for bytes of a document.
     // Throws `Trouble` malformed for anything else, a second hello, a frame before the hello or
     // an answer to no question.
-    void heard(const std::shared_ptr<Run>& run, Frame frame) {
+    void take_frame(const std::shared_ptr<Run>& run, Frame frame) {
         if (!run->greeted && frame.sort == Sort::failed && frame.id == 0) {
             const Trouble why = rendering::failure(frame.payload);
 
@@ -701,7 +701,7 @@ private:
             const std::uint64_t at = from.u64();
             const std::uint32_t much = from.u32();
 
-            from.ended();
+            from.check_ended();
 
             if (much > rendering::widest_block) throw Trouble{Kind::malformed, "The renderer broke the protocol: a read of more than a block."};
 
@@ -714,7 +714,7 @@ private:
                 if (found != readers_.end()) reader = found->second;
             }
 
-            scope_->run(served(run, frame.id, std::move(reader), at, much));
+            scope_->run(serve_read(run, frame.id, std::move(reader), at, much));
 
             return;
         }
@@ -722,7 +722,7 @@ private:
         if (frame.sort == Sort::changed || frame.sort == Sort::refused || frame.sort == Sort::lost) {
             if (frame.id != 0) throw Trouble{Kind::malformed, "The renderer broke the protocol: an event with a number."};
 
-            told_of(run, frame);
+            take_unasked(run, frame);
 
             return;
         }
@@ -733,7 +733,7 @@ private:
     // What `run`'s process told of a view unasked, `frame`, handed to whoever watches the view;
     // nothing when nobody does any longer. Throws `Trouble` malformed for a frame of another shape
     // or a view that process was never asked to open.
-    void told_of(const std::shared_ptr<Run>& run, const Frame& frame) {
+    void take_unasked(const std::shared_ptr<Run>& run, const Frame& frame) {
         std::optional<rendering::Changed> changed;
         std::optional<rendering::Refused> refused;
         std::uint32_t view = 0;
@@ -761,17 +761,17 @@ private:
         if (!watched) return;
 
         if (changed) {
-            watched->told(*changed);
+            watched->take_change(*changed);
         } else if (refused) {
-            watched->refused(Refusal{static_cast<Refusal::Reason>(refused->reason), std::move(refused->address)});
+            watched->take_refusal(Refusal{static_cast<Refusal::Reason>(refused->reason), std::move(refused->address)});
         } else {
-            watched->lost();
+            watched->mark_lost();
         }
     }
 
     // The process `started` is `run`'s: its streams go to the run, the process to the engine.
     // Killed at once when another run has come meanwhile or the run has ended.
-    void adopted(const std::shared_ptr<Run>& run, Process started) {
+    void adopt(const std::shared_ptr<Run>& run, Process started) {
         std::optional<Process> stray;
 
         {
@@ -800,12 +800,12 @@ private:
             lost_ = true;
         }
 
-        killed(run, why);
+        kill_run(run, why);
     }
 
     // The process of `run` ends with `why`: killed when it still runs, its hello and every
     // question waiting failed with `why`.
-    void killed(const std::shared_ptr<Run>& run, const Trouble& why) {
+    void kill_run(const std::shared_ptr<Run>& run, const Trouble& why) {
         std::map<std::uint32_t, Pending<Frame>> waiting;
         std::map<std::uint32_t, std::weak_ptr<Watched>> watched;
         Process process;
@@ -833,7 +833,7 @@ private:
         const Trouble gone = why.kind() == Kind::broken ? why : Trouble{Kind::broken, "The renderer " + name_ + " ended: " + why.what()};
 
         for (auto& [view, weak] : watched)
-            if (const std::shared_ptr<Watched> one = weak.lock()) one->ended(gone);
+            if (const std::shared_ptr<Watched> one = weak.lock()) one->end(gone);
     }
 
     Command program_;
@@ -862,8 +862,8 @@ public:
 
     // Closes the document in its process and lets go of its reader.
     ~Opened() override {
-        engine_->told(generation_, Sort::close, rendering::Writing().u32(number_).done());
-        engine_->forgot(number_);
+        engine_->tell_process(generation_, Sort::close, rendering::Writing().u32(number_).done());
+        engine_->forget_document(number_);
     }
 
     // The pages and their sizes.
@@ -876,8 +876,8 @@ public:
     Task<media::Pixels> rendered(std::size_t page, media::Size size, Region region) override {
         if (page >= pages_.size()) throw Trouble{Kind::other, "No such page."};
 
-        sized(size);
-        within_page(region);
+        check_size(size);
+        check_within_page(region);
 
         Bytes payload = rendering::Writing()
                             .u32(number_)
@@ -914,7 +914,7 @@ public:
 
 private:
     // Throws `Trouble` (other) for a region not within the page or of no area.
-    static void within_page(const Region& region) {
+    static void check_within_page(const Region& region) {
         const bool fits = region.left >= 0 && region.top >= 0 && region.width > 0 && region.height > 0 && region.left + region.width <= 1 &&
                           region.top + region.height <= 1;
 
@@ -966,7 +966,7 @@ public:
 
             pages = engine_->believed(generation, [&got] { return rendering::paged(got.payload); });
         } catch (...) {
-            engine_->forgot(number);
+            engine_->forget_document(number);
 
             throw;
         }
@@ -1009,9 +1009,9 @@ public:
 
     // Dismisses the view in its process; whoever waits for a change of it gets `Trouble` broken.
     ~Viewed() override {
-        engine_->unwatched(generation_, number_);
-        watched_->ended(Trouble{Kind::broken, "The view was closed."});
-        engine_->told(generation_, Sort::dismiss, rendering::Writing().u32(number_).done());
+        engine_->forget_view(generation_, number_);
+        watched_->end(Trouble{Kind::broken, "The view was closed."});
+        engine_->tell_process(generation_, Sort::dismiss, rendering::Writing().u32(number_).done());
     }
 
     // The view taken to `address`, once the process has taken the way there (the page loads
@@ -1120,7 +1120,7 @@ public:
     // ceiling; what `Engine::asked` throws, broken among it when the process of the view has
     // ended.
     Task<void> resize(media::Size size) override {
-        sized(size);
+        check_size(size);
         (void)co_await engine_->asked(Sort::resize, rendering::Writing().u32(number_).u32(size.width).u32(size.height).done(), engine_->limits().answer,
                                       generation_);
 
@@ -1160,7 +1160,7 @@ public:
     // engine is not there, shows no pages, or cannot allow what `how` asks for; what
     // `Engine::asked` throws.
     Task<std::shared_ptr<Browsed>> open(std::string address, Browsing how, media::Size size) override {
-        sized(size);
+        check_size(size);
 
         const rendering::Hello hello = co_await engine_->greeted();
 
@@ -1191,8 +1191,8 @@ public:
         }
 
         if (refused) {
-            engine_->unwatched(generation, number);
-            engine_->told(generation, Sort::dismiss, rendering::Writing().u32(number).done());
+            engine_->forget_view(generation, number);
+            engine_->tell_process(generation, Sort::dismiss, rendering::Writing().u32(number).done());
 
             throw *refused;
         }
@@ -1219,7 +1219,7 @@ public:
     Task<media::Pixels> rendered(std::size_t page, media::Size size, Region) override {
         if (page >= pages_.size()) throw Trouble{Kind::other, "No such page."};
 
-        sized(size);
+        check_size(size);
         co_return toned(size, static_cast<std::uint8_t>(page));
     }
 
@@ -1299,12 +1299,12 @@ public:
     Shown(ScriptedBrowser& browser, std::string address, media::Size size) : browser_(browser), address_(std::move(address)), size_(size) {}
 
     // Closes the view: whoever waits for a change of it gets `Trouble` broken.
-    ~Shown() override { watched->ended(Trouble{Kind::broken, "The view was closed."}); }
+    ~Shown() override { watched->end(Trouble{Kind::broken, "The view was closed."}); }
 
     // The view in white, titled with its address, counted in the browser's `shots`. Throws what the
     // browser is to throw.
     Task<Shot> shot() override {
-        refusing();
+        throw_refusal();
         ++browser_.shots;
 
         Shot made;
@@ -1319,15 +1319,15 @@ public:
     // The view at `size`. Throws `Trouble` other for a size of no pixels or over the ceiling;
     // what the browser is to throw.
     Task<void> resize(media::Size size) override {
-        sized(size);
-        heard("resize " + std::to_string(size.width) + "x" + std::to_string(size.height));
+        check_size(size);
+        note("resize " + std::to_string(size.width) + "x" + std::to_string(size.height));
         size_ = size;
         co_return;
     }
 
     // Written down as "go" and the address, which the view then shows.
     Task<void> go_to(std::string address) override {
-        heard("go " + address);
+        note("go " + address);
         address_ = std::move(address);
         co_return;
     }
@@ -1336,19 +1336,19 @@ public:
     Task<void> step(Step step) override {
         constexpr std::string_view names[] = {"back", "forward", "reload", "stop"};
 
-        heard(std::string{names[static_cast<std::size_t>(step)]});
+        note(std::string{names[static_cast<std::size_t>(step)]});
         co_return;
     }
 
     // Written down as "click" and the point.
     Task<void> click(double x, double y) override {
-        heard("click " + spelled(x) + " " + spelled(y));
+        note("click " + spelled(x) + " " + spelled(y));
         co_return;
     }
 
     // Written down as "wheel" and the distance.
     Task<void> wheel(double dx, double dy) override {
-        heard("wheel " + spelled(dx) + " " + spelled(dy));
+        note("wheel " + spelled(dx) + " " + spelled(dy));
         co_return;
     }
 
@@ -1365,19 +1365,19 @@ public:
         if (key.letter() != 0) text::append_utf8(made, key.letter());
         else made += std::to_string(static_cast<int>(key.code()));
 
-        heard(std::move(made));
+        note(std::move(made));
         co_return;
     }
 
     // Written down as "type" and the text.
     Task<void> type(std::string text) override {
-        heard("type " + text);
+        note("type " + text);
         co_return;
     }
 
     // Written down as "zoom" and the factor.
     Task<void> zoom(double factor) override {
-        heard("zoom " + spelled(factor));
+        note("zoom " + spelled(factor));
         co_return;
     }
 
@@ -1388,13 +1388,13 @@ public:
 
 private:
     // `what` written down, unless the browser is to throw, which it does then.
-    void heard(std::string what) {
-        refusing();
+    void note(std::string what) {
+        throw_refusal();
         browser_.heard.push_back(std::move(what));
     }
 
     // Throws what the browser is to throw, if anything.
-    void refusing() const {
+    void throw_refusal() const {
         if (browser_.failing) throw *browser_.failing;
     }
 
@@ -1582,7 +1582,7 @@ Task<std::shared_ptr<Document>> ScriptedRenderer::opened(std::shared_ptr<meta::R
 // A view of `address` at `size`, kept in `addresses` and `ways`. Throws `Trouble` other for a
 // size of no pixels or over the ceiling.
 Task<std::shared_ptr<Browsed>> ScriptedBrowser::open(std::string address, Browsing how, media::Size size) {
-    sized(size);
+    check_size(size);
 
     if (failing) throw *failing;
 
@@ -1607,18 +1607,18 @@ void ScriptedBrowser::tell_changed(std::string title, std::string address, bool 
         told.loading = loading;
         told.back = back;
         told.forward = forward;
-        std::static_pointer_cast<Shown>(view)->watched->told(told);
+        std::static_pointer_cast<Shown>(view)->watched->take_change(told);
     }
 }
 
 // The last view opened, still open, told that it refused something.
 void ScriptedBrowser::tell_refused(Refusal refusal) {
-    if (const auto view = last()) std::static_pointer_cast<Shown>(view)->watched->refused(std::move(refusal));
+    if (const auto view = last()) std::static_pointer_cast<Shown>(view)->watched->take_refusal(std::move(refusal));
 }
 
 // The last view opened, still open, told that it is lost.
 void ScriptedBrowser::tell_lost() {
-    if (const auto view = last()) std::static_pointer_cast<Shown>(view)->watched->lost();
+    if (const auto view = last()) std::static_pointer_cast<Shown>(view)->watched->mark_lost();
 }
 
 // The last view opened, if it is still open.

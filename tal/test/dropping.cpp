@@ -99,7 +99,7 @@ struct Desk {
     Desk& operator=(const Desk&) = delete;
 
     // Lets the loop go until it is quiet.
-    void settled() { QUIETED(loop); }
+    void settle() { QUIETED(loop); }
 };
 
 }
@@ -110,13 +110,13 @@ TRIAL("Dropping: a drop of files that are there, a paste otherwise") {
     Desk desk;
 
     desk.document.paste("\"/d/a b.txt\" /d/c.txt /d ");
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard == (std::vector<std::string>{"drop /d/a b.txt /d/c.txt /d [\"/d/a b.txt\" /d/c.txt /d ]"}));
 
     desk.heard.clear();
     desk.document.paste("/d/c.txt /d/gone.txt");
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard == (std::vector<std::string>{"paste [/d/c.txt /d/gone.txt]"}));
 
@@ -128,7 +128,7 @@ TRIAL("Dropping: a drop of files that are there, a paste otherwise") {
     desk.heard.clear();
     desk.taking = false;
     desk.document.paste("file:///d/c.txt\r\n");
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard == (std::vector<std::string>{"drop /d/c.txt [file:///d/c.txt\r\n]", "paste [file:///d/c.txt\r\n]"}));
 }
@@ -150,7 +150,7 @@ TRIAL("Dropping: what comes meanwhile waits for the drop") {
 
     OUGHT(desk.heard.empty());
 
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard == (std::vector<std::string>{"drop /d/c.txt [/d/c.txt]", "key a", "mouse", "blurred", "drop /d/a b.txt [\"/d/a b.txt\"]",
                                                    "key b", "paste [plain]", "focused"}));
@@ -168,17 +168,17 @@ TRIAL("Dropping: files that hang make a paste in time") {
     desk.files->stuck = true;
     desk.document.paste("/d/c.txt");
     desk.document.deliver_key(tal::Key{U'a'});
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard.empty());
 
     desk.clock->advance(1499ms);
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard.empty());
 
     desk.clock->advance(1ms);
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard == (std::vector<std::string>{"paste [/d/c.txt]", "key a"}));
 }
@@ -214,7 +214,7 @@ TRIAL("Dropping: a field takes a drop as text, the window's focus is the documen
     OUGHT(field.focused());
 
     desk.document.paste("/d/c.txt");
-    desk.settled();
+    desk.settle();
     desk.document.tell_window_focus(true);
 
     SAME(*field.text, std::string{"/d/c.txt"});
@@ -223,7 +223,7 @@ TRIAL("Dropping: a field takes a drop as text, the window's focus is the documen
 
     (void)desk.document.children().remove(field);
     desk.document.paste("/d/c.txt");
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard.back() == "drop /d/c.txt [/d/c.txt]");
 }
@@ -240,7 +240,7 @@ TRIAL("Dropping: the mouse that waited comes as it was") {
     desk.document.mouse(tal::Press::down, tal::MouseButton::left, {1, 0});
     desk.document.mouse(tal::Press::up, tal::MouseButton::left, {1, 0});
     desk.document.mouse(tal::Press::wheel, tal::MouseButton::none, {0, 0}, tal::Mods{.ctrl = true}, 3, tal::Axis::horizontal);
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard == (std::vector<std::string>{"drop /d/c.txt [/d/c.txt]", "mouse", "mouse", "click", "mouse", "mouse", "click",
                                                    "wheel 3 across with ctrl"}));
@@ -262,7 +262,7 @@ TRIAL("Dropping: a handler's own input, and a handler that throws") {
     }));
     desk.document.paste("/d/c.txt");
     desk.document.deliver_key(tal::Key{U'a'});
-    desk.settled();
+    desk.settle();
 
     OUGHT(desk.heard == (std::vector<std::string>{"drop /d/c.txt [/d/c.txt]", "key z", "key a"}));
 
@@ -271,7 +271,7 @@ TRIAL("Dropping: a handler's own input, and a handler that throws") {
     desk.document.paste("/d/c.txt");
     desk.document.deliver_key(tal::Key{U'b'});
 
-    THREW(desk.settled());
+    THREW(desk.settle());
 
     desk.heard.clear();
     throwing = false;
@@ -292,9 +292,9 @@ TRIAL("Dropping: a document gone during the check") {
     alone->paste("/d/c.txt");
     alone->deliver_key(tal::Key{U'a'});
     alone.reset();
-    desk.settled();
+    desk.settle();
     desk.clock->advance(2s);
-    desk.settled();
+    desk.settle();
 
     SAME(heard, 0);
 }
@@ -322,9 +322,9 @@ TRIAL("Dropping: a document gone at any step of the answer") {
         const int before = heard;
 
         alone.reset();
-        desk.settled();
+        desk.settle();
         desk.clock->advance(2s);
-        desk.settled();
+        desk.settle();
 
         SAME(heard, before);
         OUGHT(heard <= 1);

@@ -121,7 +121,7 @@ public:
     virtual Task<std::optional<Frame>> next() = 0;
 
     // Writes `bytes` as they are.
-    virtual Task<void> sent(Bytes bytes) = 0;
+    virtual Task<void> send(Bytes bytes) = 0;
 };
 
 // The wire of a script: its input and output streams.
@@ -146,7 +146,7 @@ public:
     }
 
     // Writes to the script's output.
-    Task<void> sent(Bytes bytes) override { co_await running_.output.write(std::move(bytes)); }
+    Task<void> send(Bytes bytes) override { co_await running_.output.write(std::move(bytes)); }
 
 private:
     tal::Running& running_;
@@ -176,7 +176,7 @@ public:
     }
 
     // Writes to the standard output and flushes it.
-    Task<void> sent(Bytes bytes) override {
+    Task<void> send(Bytes bytes) override {
         (void)std::fwrite(bytes.data(), 1, bytes.size(), stdout);
         (void)std::fflush(stdout);
         co_return;
@@ -324,7 +324,7 @@ Task<int> toy(Wire& wire, Told told) {
     tal::rendering::Hello hello;
 
     if (!told.unavailable.empty()) {
-        co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, 0, failed_payload(Kind::unsupported, told.unavailable))));
+        co_await wire.send(tal::rendering::framed(frame_of(Sort::failed, 0, failed_payload(Kind::unsupported, told.unavailable))));
         co_return 6;
     }
 
@@ -334,9 +334,9 @@ Task<int> toy(Wire& wire, Told told) {
                                                 (told.scripts ? tal::rendering::scripts : 0) | (told.network ? tal::rendering::network : 0) |
                                                 (told.letters ? tal::rendering::letters : 0));
 
-    if (told.early) co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, 1, tal::rendering::greeted(hello))));
+    if (told.early) co_await wire.send(tal::rendering::framed(frame_of(Sort::done, 1, tal::rendering::greeted(hello))));
 
-    if (!told.silent) co_await wire.sent(tal::rendering::framed(frame_of(Sort::hello, 0, tal::rendering::greeted(hello))));
+    if (!told.silent) co_await wire.send(tal::rendering::framed(frame_of(Sort::hello, 0, tal::rendering::greeted(hello))));
 
     std::uint32_t reads = 0;
     std::vector<Frame> held;
@@ -360,36 +360,36 @@ Task<int> toy(Wire& wire, Told told) {
             std::optional<Bytes> refused;
 
             if (password != told.password) {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, got->id, tal::rendering::failed_with(tal::Trouble{tal::Kind::denied, tal::rendering::locked_said(password.empty())}))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::failed, got->id, tal::rendering::failed_with(tal::Trouble{tal::Kind::denied, tal::rendering::locked_said(password.empty())}))));
                 continue;
             }
 
             if (told.open == "greedy") {
-                co_await wire.sent(tal::rendering::framed(
+                co_await wire.send(tal::rendering::framed(
                     frame_of(Sort::read, ++reads, tal::rendering::Writing().u32(document).u64(0).u32(tal::rendering::widest_block + 1).done())));
 
                 std::optional<Frame> block = co_await wire.next();
 
                 if (!block) co_return 0;
 
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, pages_payload(block->payload))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, pages_payload(block->payload))));
                 continue;
             }
 
             if (told.open == "many") {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, tal::rendering::Writing().u32(0xFFFFFFFF).f64(1).f64(1).done())));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, tal::rendering::Writing().u32(0xFFFFFFFF).f64(1).f64(1).done())));
                 continue;
             }
 
             if (told.open == "flat") {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, tal::rendering::Writing().u32(1).f64(0).f64(10).done())));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, tal::rendering::Writing().u32(1).f64(0).f64(10).done())));
                 continue;
             }
 
             while (content.size() < size && !refused) {
                 const auto much = static_cast<std::uint32_t>(std::min<std::uint64_t>(5, size - content.size()));
 
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::read, ++reads, tal::rendering::Writing().u32(document).u64(content.size()).u32(much).done())));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::read, ++reads, tal::rendering::Writing().u32(document).u64(content.size()).u32(much).done())));
 
                 std::optional<Frame> block = co_await wire.next();
 
@@ -403,9 +403,9 @@ Task<int> toy(Wire& wire, Told told) {
             }
 
             if (refused) {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, got->id, *refused)));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::failed, got->id, *refused)));
             } else {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, pages_payload(content))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, pages_payload(content))));
             }
 
             while (told.deaf) std::this_thread::sleep_for(std::chrono::seconds{1});
@@ -446,32 +446,32 @@ Task<int> toy(Wire& wire, Told told) {
                     ++lied.height;
                 }
 
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, rendered_payload(page, lied, left, width))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, rendered_payload(page, lied, left, width))));
             } else if (told.render == "garbage") {
-                co_await wire.sent(tal::rendering::framed(frame_of(static_cast<Sort>(99), got->id)));
+                co_await wire.send(tal::rendering::framed(frame_of(static_cast<Sort>(99), got->id)));
             } else if (told.render == "orphan") {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id + 1000, rendered_payload(page, size, left, width))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id + 1000, rendered_payload(page, size, left, width))));
             } else if (told.render == "huge") {
-                co_await wire.sent(tal::rendering::Writing().u32(0xFFFFFFF0).done());
+                co_await wire.send(tal::rendering::Writing().u32(0xFFFFFFF0).done());
             } else if (told.render == "short") {
                 Bytes cut = rendered_payload(page, size, left, width);
 
                 cut.pop_back();
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, cut)));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, cut)));
             } else if (told.render == "oddity") {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, got->id, tal::rendering::Writing().u8(200).text("odd").done())));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::failed, got->id, tal::rendering::Writing().u8(200).text("odd").done())));
             } else if (told.render == "fail") {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, got->id, failed_payload(Kind::unsupported, "No such feature."))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::failed, got->id, failed_payload(Kind::unsupported, "No such feature."))));
             } else if (told.render == "reversed") {
                 held.push_back(frame_of(Sort::done, got->id, rendered_payload(page, size, left, width)));
 
                 if (held.size() == 2) {
-                    co_await wire.sent(tal::rendering::framed(held[1]));
-                    co_await wire.sent(tal::rendering::framed(held[0]));
+                    co_await wire.send(tal::rendering::framed(held[1]));
+                    co_await wire.send(tal::rendering::framed(held[0]));
                     held.clear();
                 }
             } else {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, rendered_payload(page, size, left, width))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, rendered_payload(page, size, left, width))));
             }
         } else if (got->sort == Sort::letters) {
             (void)from.u32();
@@ -479,7 +479,7 @@ Task<int> toy(Wire& wire, Told told) {
             const std::uint32_t page = from.u32();
             const tal::docs::Letter one{static_cast<char32_t>(U'A' + page), Region{0.1, 0.2, told.lettering == "outside" ? 0.95 : 0.3, 0.4}};
 
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, tal::rendering::letters_with({one}))));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, tal::rendering::letters_with({one}))));
         } else if (got->sort == Sort::navigate) {
             const std::uint32_t number = from.u32();
 
@@ -488,28 +488,28 @@ Task<int> toy(Wire& wire, Told told) {
             network = from.u8() != 0;
             view.width = from.u32();
             view.height = from.u32();
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id)));
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number, address, address))));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id)));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number, address, address))));
 
             for (int one = 0; told.flood && one < 20; ++one)
-                co_await wire.sent(tal::rendering::framed(
+                co_await wire.send(tal::rendering::framed(
                     frame_of(Sort::refused, 0, tal::rendering::refused_with(tal::rendering::Refused{number, 1, "https://example.test/" + std::to_string(one)}))));
 
-            if (told.stranger) co_await wire.sent(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number + 1000, "who", "?"))));
+            if (told.stranger) co_await wire.send(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number + 1000, "who", "?"))));
 
             if (told.bad_flag) {
                 Bytes flagged = changed_payload(number, "flag", address);
 
                 flagged.back() = std::byte{2};
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::changed, 0, std::move(flagged))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::changed, 0, std::move(flagged))));
             }
 
             if (told.bad_reason)
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::refused, 0, tal::rendering::refused_with(tal::rendering::Refused{number, 9, "x"}))));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::refused, 0, tal::rendering::refused_with(tal::rendering::Refused{number, 9, "x"}))));
 
-            if (told.numbered) co_await wire.sent(tal::rendering::framed(frame_of(Sort::changed, 7, changed_payload(number, "numbered", address))));
+            if (told.numbered) co_await wire.send(tal::rendering::framed(frame_of(Sort::changed, 7, changed_payload(number, "numbered", address))));
 
-            if (told.long_title) co_await wire.sent(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number, std::string((64 << 10) + 1, 'x'), "?"))));
+            if (told.long_title) co_await wire.send(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number, std::string((64 << 10) + 1, 'x'), "?"))));
         } else if (got->sort == Sort::go || got->sort == Sort::click || got->sort == Sort::wheel || got->sort == Sort::key || got->sort == Sort::type ||
                    got->sort == Sort::zoom) {
             const std::uint32_t number = from.u32();
@@ -524,7 +524,7 @@ Task<int> toy(Wire& wire, Told told) {
                     const std::string to = from.text();
 
                     if (to.starts_with("http") && !network) {
-                        co_await wire.sent(tal::rendering::framed(frame_of(Sort::failed, got->id, failed_payload(Kind::refused, "The view may not go there."))));
+                        co_await wire.send(tal::rendering::framed(frame_of(Sort::failed, got->id, failed_payload(Kind::refused, "The view may not go there."))));
                         continue;
                     }
 
@@ -548,14 +548,14 @@ Task<int> toy(Wire& wire, Told told) {
                 heard = "zoom " + std::to_string(from.f64());
             }
 
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id)));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id)));
 
             if (told.lose && got->sort == Sort::click) {
-                co_await wire.sent(tal::rendering::framed(frame_of(Sort::lost, 0, tal::rendering::Writing().u32(number).done())));
+                co_await wire.send(tal::rendering::framed(frame_of(Sort::lost, 0, tal::rendering::Writing().u32(number).done())));
                 continue;
             }
 
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number, heard, address))));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::changed, 0, changed_payload(number, heard, address))));
         } else if (got->sort == Sort::shot) {
             tal::rendering::Writing made;
             const std::string title = std::string{"scripts="} + (scripts ? "1" : "0") + " network=" + (network ? "1" : "0");
@@ -564,14 +564,14 @@ Task<int> toy(Wire& wire, Told told) {
 
             for (std::uint64_t at = 0; at < std::uint64_t{view.width} * view.height; ++at) made.u8(255).u8(255).u8(255).u8(255);
 
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id, made.done())));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id, made.done())));
         } else if (got->sort == Sort::resize) {
             (void)from.u32();
             view.width = from.u32();
             view.height = from.u32();
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id)));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id)));
         } else {
-            co_await wire.sent(tal::rendering::framed(frame_of(Sort::done, got->id)));
+            co_await wire.send(tal::rendering::framed(frame_of(Sort::done, got->id)));
         }
     }
 }
@@ -790,13 +790,13 @@ TRIAL("Rendering: frames whole and in pieces, their shapes checked") {
     SAME(from.u64(), std::uint64_t{1} << 40);
     SAME(from.f64(), -2.5);
     SAME(from.text(), std::string{"zażółć"});
-    from.ended();
+    from.check_ended();
     SAME(kind_of([&] { (void)from.u8(); }), std::optional<Kind>{Kind::malformed});
 
     tal::rendering::Reading left{payload};
 
     (void)left.u8();
-    SAME(kind_of([&] { left.ended(); }), std::optional<Kind>{Kind::malformed});
+    SAME(kind_of([&] { left.check_ended(); }), std::optional<Kind>{Kind::malformed});
 
     const Bytes nan = tal::rendering::Writing().u64(0x7FF8000000000000).done();
     tal::rendering::Reading odd{nan};

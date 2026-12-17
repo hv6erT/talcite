@@ -69,7 +69,7 @@ struct Sha256 {
     std::array<std::uint32_t, 8> state{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
 
     // Takes in the block at `at`.
-    void compressed(const std::byte* at) {
+    void compress(const std::byte* at) {
         std::array<std::uint32_t, 64> w{};
 
         for (std::size_t one = 0; one < 16; ++one) w[one] = big32(at + 4 * one);
@@ -130,7 +130,7 @@ struct Sha512 {
                                        0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179};
 
     // Takes in the block at `at`.
-    void compressed(const std::byte* at) {
+    void compress(const std::byte* at) {
         std::array<std::uint64_t, 80> w{};
 
         for (std::size_t one = 0; one < 16; ++one) w[one] = big64(at + 8 * one);
@@ -181,7 +181,7 @@ struct Sha1 {
     std::array<std::uint32_t, 5> state{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0};
 
     // Takes in the block at `at`.
-    void compressed(const std::byte* at) {
+    void compress(const std::byte* at) {
         std::array<std::uint32_t, 80> w{};
 
         for (std::size_t one = 0; one < 16; ++one) w[one] = big32(at + 4 * one);
@@ -243,7 +243,7 @@ struct Md5 {
     std::array<std::uint32_t, 4> state{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
 
     // Takes in the block at `at`.
-    void compressed(const std::byte* at) {
+    void compress(const std::byte* at) {
         std::array<std::uint32_t, 16> w{};
 
         for (std::size_t one = 0; one < 16; ++one)
@@ -307,7 +307,7 @@ public:
             what = what.subspan(much);
 
             if (filled_ == Core::block) {
-                core_.compressed(buffer_.data());
+                core_.compress(buffer_.data());
                 filled_ = 0;
             }
         }
@@ -332,7 +332,7 @@ public:
             if (Core::lengthed > 8) tail[room - 9 - one] = static_cast<std::byte>(over >> shift);
         }
 
-        for (std::size_t at = 0; at < room; at += Core::block) core_.compressed(tail.data() + at);
+        for (std::size_t at = 0; at < room; at += Core::block) core_.compress(tail.data() + at);
 
         return core_.out();
     }

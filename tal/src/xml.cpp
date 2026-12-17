@@ -145,12 +145,12 @@ private:
     }
 
     // Counts one more node or attribute against the limit.
-    void counted() {
+    void count() {
         if (++nodes_ > limits_.nodes) throw Trouble{::tal::Kind::malformed, located("the document holds more nodes than the limit")};
     }
 
     // Steps past `what`, which must stand here.
-    void expected(std::string_view what) {
+    void expect(std::string_view what) {
         if (!text_.substr(at_).starts_with(what)) throw Trouble{::tal::Kind::malformed, located("\"" + std::string{what} + "\" is expected")};
 
         at_ += what.size();
@@ -190,7 +190,7 @@ private:
     }
 
     // Appends `raw` to `into` with its line ends made "\n".
-    static void lined(std::string& into, std::string_view raw) {
+    static void append_lines(std::string& into, std::string_view raw) {
         for (std::size_t at = 0; at < raw.size(); ++at) {
             if (raw[at] == '\r') {
                 into += '\n';
@@ -205,7 +205,7 @@ private:
     // Appends to `into` the reference that starts at `raw[at]`, an '&', and steps `at` past it; a
     // reference to no known entity, or an '&' that starts none, stays as it stands. The ';' is
     // looked for among the next 40 bytes only, or many '&' and no ';' would take quadratic time.
-    void referred(std::string& into, std::string_view raw, std::size_t& at) const {
+    void append_reference(std::string& into, std::string_view raw, std::size_t& at) const {
         std::size_t end = raw.substr(at, 40).find(';');
 
         if (end != std::string_view::npos) end += at;
@@ -273,7 +273,7 @@ private:
             const char one = raw[at];
 
             if (one == '&') {
-                referred(made, raw, at);
+                append_reference(made, raw, at);
             } else if (one == '\r') {
                 made += attribute ? ' ' : '\n';
                 at += at + 1 < raw.size() && raw[at + 1] == '\n' ? 2 : 1;
@@ -297,13 +297,13 @@ private:
 
             if (!space) throw Trouble{::tal::Kind::malformed, located("white space is expected before an attribute")};
 
-            counted();
+            count();
 
             Attribute one;
 
             one.name = name();
             spaced();
-            expected("=");
+            expect("=");
             spaced();
 
             if (at_ >= text_.size() || (text_[at_] != '"' && text_[at_] != '\'')) throw Trouble{::tal::Kind::malformed, located("an attribute's value in quotes is expected")};
@@ -331,12 +331,12 @@ private:
     Node declaration() {
         Node made;
 
-        counted();
+        count();
         at_ += 2;
         made.kind = Kind::declaration;
         made.name = name();
         made.attributes = attributes();
-        expected("?>");
+        expect("?>");
 
         for (const Attribute& one : made.attributes)
             if (one.name == "encoding" && !utf8_named(one.value)) throw Trouble{::tal::Kind::unsupported, "The document is in " + one.value + ", not UTF-8."};
@@ -349,7 +349,7 @@ private:
     Node doctyped() {
         Node made;
 
-        counted();
+        count();
         at_ += 9;
         made.kind = Kind::doctype;
 
@@ -387,7 +387,7 @@ private:
         while (!raw.empty() && spacy(raw.front())) raw.remove_prefix(1);
         while (!raw.empty() && spacy(raw.back())) raw.remove_suffix(1);
 
-        lined(made.value, raw);
+        append_lines(made.value, raw);
 
         return made;
     }
@@ -405,7 +405,7 @@ private:
         while (top && spacy(raw.front())) raw.remove_prefix(1);
         while (top && spacy(raw.back())) raw.remove_suffix(1);
 
-        counted();
+        count();
 
         Node made;
 
@@ -420,12 +420,12 @@ private:
     Node node(int depth) {
         Node made;
 
-        counted();
+        count();
 
         if (text_.substr(at_).starts_with("<!--")) {
             at_ += 4;
             made.kind = Kind::comment;
-            lined(made.value, until("-->", "a comment"));
+            append_lines(made.value, until("-->", "a comment"));
 
             if (made.value.find("--") != std::string::npos || made.value.ends_with('-')) throw Trouble{::tal::Kind::malformed, located("\"--\" in a comment")};
 
@@ -445,7 +445,7 @@ private:
 
             if (!spaced() && !text_.substr(at_).starts_with("?>")) throw Trouble{::tal::Kind::malformed, located("white space is expected after an instruction's target")};
 
-            lined(made.value, until("?>", "an instruction"));
+            append_lines(made.value, until("?>", "an instruction"));
 
             return made;
         }
@@ -465,7 +465,7 @@ private:
             return made;
         }
 
-        expected(">");
+        expect(">");
 
         while (true) {
             if (at_ >= text_.size()) throw Trouble{::tal::Kind::malformed, located("the element \"" + made.name + "\" does not end")};
@@ -480,16 +480,16 @@ private:
                 if (name() != made.name) throw Trouble{::tal::Kind::malformed, located("the closing tag is not of \"" + made.name + "\"")};
 
                 spaced();
-                expected(">");
+                expect(">");
 
                 return made;
             } else if (text_.substr(at_).starts_with("<![CDATA[")) {
                 Node one;
 
-                counted();
+                count();
                 at_ += 9;
                 one.kind = Kind::cdata;
-                lined(one.value, until("]]>", "CDATA"));
+                append_lines(one.value, until("]]>", "CDATA"));
                 made.children.push_back(std::move(one));
             } else {
                 made.children.push_back(node(depth + 1));
@@ -504,7 +504,7 @@ private:
 };
 
 // `value` as text or, with `attribute`, as an attribute's value in double quotes.
-void escaped(std::string& into, std::string_view value, bool attribute) {
+void append_escaped(std::string& into, std::string_view value, bool attribute) {
     if (!text::valid(value)) throw std::invalid_argument{"XML cannot hold text that is not UTF-8"};
 
     for (const char one : value) {
@@ -523,13 +523,13 @@ void escaped(std::string& into, std::string_view value, bool attribute) {
 
 // `value` as text with its white space at both ends as references, which the reader keeps where it
 // drops white space: around text at the top level, and text of nothing else.
-void edged(std::string& into, std::string_view value) {
+void append_edged(std::string& into, std::string_view value) {
     const std::size_t first = std::min(value.find_first_not_of(" \t\r\n"), value.size());
     const std::size_t last = value.find_last_not_of(" \t\r\n") == std::string_view::npos ? value.size() : value.find_last_not_of(" \t\r\n") + 1;
 
     for (const char one : value.substr(0, first)) into += "&#" + std::to_string(static_cast<int>(one)) + ";";
 
-    escaped(into, value.substr(first, last - first), false);
+    append_escaped(into, value.substr(first, last - first), false);
 
     for (const char one : value.substr(last)) into += "&#" + std::to_string(static_cast<int>(one)) + ";";
 }
@@ -547,7 +547,7 @@ void put_attributes(std::string& into, const std::vector<Attribute>& all) {
         into += ' ';
         put_name(into, one.name);
         into += "=\"";
-        escaped(into, one.value, true);
+        append_escaped(into, one.value, true);
         into += '"';
     }
 }
@@ -559,8 +559,8 @@ void put(std::string& into, const Node& one, int depth, bool flat) {
 
     switch (one.kind) {
         case Kind::text:
-            if (!flat || std::all_of(one.value.begin(), one.value.end(), spacy)) edged(into, one.value);
-            else escaped(into, one.value, false);
+            if (!flat || std::all_of(one.value.begin(), one.value.end(), spacy)) append_edged(into, one.value);
+            else append_escaped(into, one.value, false);
 
             break;
         case Kind::cdata: {

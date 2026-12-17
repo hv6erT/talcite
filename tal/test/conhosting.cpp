@@ -75,7 +75,7 @@ public:
     [[nodiscard]] bool resumed() override { return false; }
 
     // Feeds the written bytes to the translated screen.
-    void write(std::string_view bytes) override { shown.fed(bytes); }
+    void write(std::string_view bytes) override { shown.feed(bytes); }
 
     // The screen's answers to the queries written so far.
     [[nodiscard]] std::string hear(std::optional<std::chrono::milliseconds>) override { return shown.answers(); }
@@ -91,7 +91,7 @@ public:
 TRIAL("Console without VT: text lands at the cursor, and CUP counts from one") {
     conhost::Screen one = screen();
 
-    one.fed("ab\x1b[3;5Hcd");
+    one.feed("ab\x1b[3;5Hcd");
 
     SAME(row(one, 0), std::u32string{U"ab"});
     SAME(row(one, 2), std::u32string{U"    cd"});
@@ -105,15 +105,15 @@ TRIAL("Console without VT: the cursor's shape is kept") {
 
     SAME(one.caret(), 0);
 
-    one.fed("\x1b[3 q");
+    one.feed("\x1b[3 q");
 
     SAME(one.caret(), 3);
 
-    one.fed("\x1b[6 q");
+    one.feed("\x1b[6 q");
 
     SAME(one.caret(), 6);
 
-    one.fed("\x1b[ q");
+    one.feed("\x1b[ q");
 
     SAME(one.caret(), 0);
 }
@@ -121,8 +121,8 @@ TRIAL("Console without VT: the cursor's shape is kept") {
 TRIAL("Console without VT: UTF-8 cut off halfway comes out as a question mark") {
     conhost::Screen one = screen();
 
-    one.fed("\xc4");
-    one.fed("\x85!\xc4x");
+    one.feed("\xc4");
+    one.feed("\x85!\xc4x");
 
     SAME(row(one, 0), std::u32string{U"ą!?x"});
 }
@@ -132,7 +132,7 @@ TRIAL("Console without VT: UTF-8 cut off halfway comes out as a question mark") 
 TRIAL("Console without VT: an overlong form and a surrogate are broken bytes") {
     conhost::Screen one = screen();
 
-    one.fed("\xc0\xaf|\xed\xa0\x80|");
+    one.feed("\xc0\xaf|\xed\xa0\x80|");
 
     SAME(row(one, 0), std::u32string{U"??|???|"});
 }
@@ -140,7 +140,7 @@ TRIAL("Console without VT: an overlong form and a surrogate are broken bytes") {
 TRIAL("Console without VT: a Chinese character takes two cells, the second empty and marked") {
     conhost::Screen one = screen();
 
-    one.fed("a你b");
+    one.feed("a你b");
 
     SAME(one.at(1, 0).glyph, U'你');
     OUGHT(!one.at(1, 0).trailing);
@@ -152,7 +152,7 @@ TRIAL("Console without VT: a Chinese character takes two cells, the second empty
 TRIAL("Console without VT: covering half of a wide character clears the other half") {
     conhost::Screen one = screen();
 
-    one.fed("你好\x1b[1;2Hx\x1b[1;3Hy");
+    one.feed("你好\x1b[1;2Hx\x1b[1;3Hy");
 
     SAME(row(one, 0), std::u32string{U" xy"});
     OUGHT(!one.at(2, 0).trailing);
@@ -162,7 +162,7 @@ TRIAL("Console without VT: covering half of a wide character clears the other ha
 TRIAL("Console without VT: a mark joins the glyph written last unless it widens it, until the cursor moves or a cell covers it") {
     conhost::Screen one = screen();
 
-    one.fed("e\xcc\x81x\xcc\x81\x1b[1;5H\xcc\x81?\xcc\x81");
+    one.feed("e\xcc\x81x\xcc\x81\x1b[1;5H\xcc\x81?\xcc\x81");
 
     SAME(one.at(0, 0).glyph, U'e');
     SAME(one.at(0, 0).marks, std::u32string{U"́"});
@@ -171,17 +171,17 @@ TRIAL("Console without VT: a mark joins the glyph written last unless it widens 
     OUGHT(one.at(4, 0).marks.empty());
     OUGHT(one.at(3, 0).marks.empty());
 
-    one.fed("\x1b[1;1Hy");
+    one.feed("\x1b[1;1Hy");
 
     SAME(one.at(0, 0).glyph, U'y');
     OUGHT(one.at(0, 0).marks.empty());
 
-    one.fed("\x1b[2;1H\xe4\xbd\xa0\xcc\x81\x1b[2;2Hz");
+    one.feed("\x1b[2;1H\xe4\xbd\xa0\xcc\x81\x1b[2;2Hz");
 
     SAME(one.at(0, 1).glyph, U' ');
     OUGHT(one.at(0, 1).marks.empty());
 
-    one.fed("\x1b[3;1H\xe2\x98\xba\xef\xb8\x8f");
+    one.feed("\x1b[3;1H\xe2\x98\xba\xef\xb8\x8f");
 
     SAME(one.at(0, 2).glyph, U'\u263a');
     OUGHT(one.at(0, 2).marks.empty());
@@ -190,7 +190,7 @@ TRIAL("Console without VT: a mark joins the glyph written last unless it widens 
 TRIAL("Console without VT: a character outside the BMP lands as a question mark on two cells") {
     conhost::Screen one = screen();
 
-    one.fed("\xf0\x9f\xac\x80|");
+    one.feed("\xf0\x9f\xac\x80|");
 
     SAME(row(one, 0), std::u32string{U"? |"});
     OUGHT(one.at(1, 0).trailing);
@@ -199,7 +199,7 @@ TRIAL("Console without VT: a character outside the BMP lands as a question mark 
 TRIAL("Console without VT: without wrapping the last column takes the following characters") {
     conhost::Screen one = screen(4, 2);
 
-    one.fed("\x1b[?7labcdef");
+    one.feed("\x1b[?7labcdef");
 
     SAME(row(one, 0), std::u32string{U"abcf"});
     SAME(row(one, 1), std::u32string{});
@@ -208,7 +208,7 @@ TRIAL("Console without VT: without wrapping the last column takes the following 
 TRIAL("Console without VT: with wrapping text moves a row down, and at the bottom the grid scrolls up") {
     conhost::Screen one = screen(3, 2);
 
-    one.fed("abcdefg");
+    one.feed("abcdefg");
 
     SAME(row(one, 0), std::u32string{U"def"});
     SAME(row(one, 1), std::u32string{U"g"});
@@ -217,15 +217,15 @@ TRIAL("Console without VT: with wrapping text moves a row down, and at the botto
 TRIAL("Console without VT: ECH blanks cells from the cursor without moving it, up to the edge") {
     conhost::Screen one = screen(6, 1);
 
-    one.fed("abcdef\x1b[1;2H\x1b[3Xz");
+    one.feed("abcdef\x1b[1;2H\x1b[3Xz");
 
     SAME(row(one, 0), std::u32string{U"az  ef"});
 
-    one.fed("\x1b[1;5H\x1b[9X");
+    one.feed("\x1b[1;5H\x1b[9X");
 
     SAME(row(one, 0), std::u32string{U"az"});
 
-    one.fed("\x1b[1;1H\x1b[X");
+    one.feed("\x1b[1;1H\x1b[X");
 
     SAME(row(one, 0), std::u32string{U" z"});
 }
@@ -233,20 +233,20 @@ TRIAL("Console without VT: ECH blanks cells from the cursor without moving it, u
 TRIAL("Console without VT: EL and ED clear from the cursor, up to the cursor and everything") {
     conhost::Screen one = screen(6, 3);
 
-    one.fed("abcdef\r\nghijkl\r\nmnopqr");
-    one.fed("\x1b[1;3H\x1b[K\x1b[2;3H\x1b[1K\x1b[3;4H\x1b[J");
+    one.feed("abcdef\r\nghijkl\r\nmnopqr");
+    one.feed("\x1b[1;3H\x1b[K\x1b[2;3H\x1b[1K\x1b[3;4H\x1b[J");
 
     SAME(row(one, 0), std::u32string{U"ab"});
     SAME(row(one, 1), std::u32string{U"   jkl"});
     SAME(row(one, 2), std::u32string{U"mno"});
 
-    one.fed("\x1b[2;5H\x1b[J");
+    one.feed("\x1b[2;5H\x1b[J");
 
     SAME(row(one, 1), std::u32string{U"   j"});
     SAME(row(one, 2), std::u32string{});
     SAME(row(one, 0), std::u32string{U"ab"});
 
-    one.fed("\x1b[2J");
+    one.feed("\x1b[2J");
 
     for (int y = 0; y < 3; ++y) SAME(row(one, y), std::u32string{});
 }
@@ -256,7 +256,7 @@ TRIAL("Console without VT: changed rows come out once, in ascending order") {
 
     (void)one.dirty();
 
-    one.fed("\x1b[3;1Hx\x1b[1;1Hy");
+    one.feed("\x1b[3;1Hx\x1b[1;1Hy");
 
     OUGHT(one.dirty() == std::vector<int>{0, 2});
     OUGHT(one.dirty().empty());
@@ -267,7 +267,7 @@ TRIAL("Console without VT: changed rows come out once, in ascending order") {
 TRIAL("Console without VT: ANSI SGR maps to console bits, and bold brightens") {
     conhost::Screen one = screen();
 
-    one.fed("\x1b[0;31;44ma\x1b[0;1;32mb\x1b[0;93;100mc\x1b[0md");
+    one.feed("\x1b[0;31;44ma\x1b[0;1;32mb\x1b[0;93;100mc\x1b[0md");
 
     SAME(int{one.at(0, 0).ink}, 4);
     SAME(int{one.at(0, 0).paper}, 1);
@@ -281,7 +281,7 @@ TRIAL("Console without VT: ANSI SGR maps to console bits, and bold brightens") {
 TRIAL("Console without VT: reverse swaps ink and paper, and the underline stays on the cell") {
     conhost::Screen one = screen();
 
-    one.fed("\x1b[0;4;7;31ma");
+    one.feed("\x1b[0;4;7;31ma");
 
     SAME(int{one.at(0, 0).ink}, 0);
     SAME(int{one.at(0, 0).paper}, 4);
@@ -291,7 +291,7 @@ TRIAL("Console without VT: reverse swaps ink and paper, and the underline stays 
 TRIAL("Console without VT: 256 colors and RGB go to the nearest console color") {
     conhost::Screen one = screen();
 
-    one.fed("\x1b[0;38;5;196ma\x1b[0;38;2;0;0;140mb\x1b[0;48;5;9mc\x1b[0;38;5;244md");
+    one.feed("\x1b[0;38;5;196ma\x1b[0;38;2;0;0;140mb\x1b[0;48;5;9mc\x1b[0;38;5;244md");
 
     SAME(int{one.at(0, 0).ink}, 12);
     SAME(int{one.at(1, 0).ink}, 1);
@@ -313,12 +313,12 @@ TRIAL("Console without VT: the nearest color takes the first of equally near one
 TRIAL("Console without VT: cursor and mouse modes follow DECSET and DECRST") {
     conhost::Screen one = screen();
 
-    one.fed("\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h");
+    one.feed("\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h");
 
     OUGHT(!one.shown());
     OUGHT(one.tracking() == conhost::Tracking{true, true, false, true});
 
-    one.fed("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1003h\x1b[?25h");
+    one.feed("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1003h\x1b[?25h");
 
     OUGHT(one.shown());
     OUGHT(one.tracking() == conhost::Tracking{false, false, true, false});
@@ -327,17 +327,17 @@ TRIAL("Console without VT: cursor and mouse modes follow DECSET and DECRST") {
 TRIAL("Console without VT: the alternate screen clears and asks for a full rewrite, returning gives back the old one without rewriting") {
     conhost::Screen one = screen(6, 3);
 
-    one.fed("main\r\n\x1b[2;3H");
+    one.feed("main\r\n\x1b[2;3H");
     (void)one.dirty();
 
-    one.fed("\x1b[?1049h");
+    one.feed("\x1b[?1049h");
 
     OUGHT(one.apart());
     SAME(row(one, 0), std::u32string{});
     OUGHT(one.dirty() == std::vector<int>{0, 1, 2});
 
-    one.fed("\x1b[3;1Hapart");
-    one.fed("\x1b[?1049l");
+    one.feed("\x1b[3;1Hapart");
+    one.feed("\x1b[?1049l");
 
     OUGHT(!one.apart());
     SAME(row(one, 0), std::u32string{U"main"});
@@ -348,9 +348,9 @@ TRIAL("Console without VT: the alternate screen clears and asks for a full rewri
 TRIAL("Console without VT: resizing on the alternate screen also clips the main one") {
     conhost::Screen one = screen(6, 3);
 
-    one.fed("abcdef\x1b[?1049h");
+    one.feed("abcdef\x1b[?1049h");
     one.resize({3, 2});
-    one.fed("\x1b[?1049l");
+    one.feed("\x1b[?1049l");
 
     SAME(one.size(), (Size{3, 2}));
     SAME(row(one, 0), std::u32string{U"abc"});
@@ -360,7 +360,7 @@ TRIAL("Console without VT: resizing on the alternate screen also clips the main 
 TRIAL("Console without VT: a too long CSI sequence vanishes entirely and does not leak into the text") {
     conhost::Screen one = screen();
 
-    one.fed("\x1b[" + std::string(100, '1') + "mx");
+    one.feed("\x1b[" + std::string(100, '1') + "mx");
 
     SAME(row(one, 0), std::u32string{U"x"});
 }
@@ -368,7 +368,7 @@ TRIAL("Console without VT: a too long CSI sequence vanishes entirely and does no
 TRIAL("Console without VT: resizing keeps what fits and asks for a full rewrite") {
     conhost::Screen one = screen(6, 3);
 
-    one.fed("abcdef\x1b[3;6H");
+    one.feed("abcdef\x1b[3;6H");
     (void)one.dirty();
 
     one.resize({4, 2});
@@ -383,7 +383,7 @@ TRIAL("Console without VT: resizing keeps what fits and asks for a full rewrite"
 TRIAL("Console without VT: DECRQM knows only what the translation can do") {
     conhost::Screen one = screen();
 
-    one.fed("\x1b[?1006$p\x1b[?1049$p\x1b[?2004$p\x1b[?2026$p\x1b[?1004$p\x1b[?25$p");
+    one.feed("\x1b[?1006$p\x1b[?1049$p\x1b[?2004$p\x1b[?2026$p\x1b[?1004$p\x1b[?25$p");
 
     SAME(one.answers(), std::string{"\x1b[?1006;2$y\x1b[?1049;2$y\x1b[?2004;0$y\x1b[?2026;0$y\x1b[?1004;0$y\x1b[?25;1$y"});
     SAME(one.answers(), std::string{});
@@ -392,13 +392,13 @@ TRIAL("Console without VT: DECRQM knows only what the translation can do") {
 TRIAL("Console without VT: CPR, DA1, 16t and OSC 11 answer, DA2, APC and DCS stay silent") {
     conhost::Screen one{{20, 5}, 7, 1};
 
-    one.fed("\x1b[>c\x1b_Gi=31,a=q;AAAA\x1b\\\x1bP+q5463\x1b\\\x1b[16t\x1b]11;?\x1b\\\x1b[2;4H\x1b[6n\x1b[c");
+    one.feed("\x1b[>c\x1b_Gi=31,a=q;AAAA\x1b\\\x1bP+q5463\x1b\\\x1b[16t\x1b]11;?\x1b\\\x1b[2;4H\x1b[6n\x1b[c");
 
     SAME(one.answers(), std::string{"\x1b]11;rgb:0000/0000/8080\x1b\\\x1b[2;4R\x1b[?62;22c"});
     SAME(row(one, 0), std::u32string{});
 
     one.set_pixels({8, 16});
-    one.fed("\x1b[18t\x1b[16t");
+    one.feed("\x1b[18t\x1b[16t");
 
     SAME(one.answers(), std::string{"\x1b[6;16;8t"});
 }
@@ -406,12 +406,12 @@ TRIAL("Console without VT: CPR, DA1, 16t and OSC 11 answer, DA2, APC and DCS sta
 TRIAL("Console without VT: the title comes from OSC 0 and OSC 2, ended by ST or BEL") {
     conhost::Screen one = screen();
 
-    one.fed("\x1b]0;twa \xe2\x80\x94 filmy\x1b\\");
+    one.feed("\x1b]0;twa \xe2\x80\x94 filmy\x1b\\");
 
     OUGHT(one.title() == std::optional<std::string>{"twa \xe2\x80\x94 filmy"});
     OUGHT(!one.title().has_value());
 
-    one.fed("\x1b]2;drugi\x07x");
+    one.feed("\x1b]2;drugi\x07x");
 
     OUGHT(one.title() == std::optional<std::string>{"drugi"});
     SAME(row(one, 0), std::u32string{U"x"});

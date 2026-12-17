@@ -628,17 +628,17 @@ TRIAL("Archive: room and FAT before the first byte; times held within the clock'
     volume.free = 1000;
     volume.format = "ext4";
 
-    tal::archive::archiving::fits(volume, 1000, std::uint64_t{1} << 40, Path{"/x"});
-    THREW(tal::archive::archiving::fits(volume, 1001, 1, Path{"/x"}));
+    tal::archive::archiving::check_fits(volume, 1000, std::uint64_t{1} << 40, Path{"/x"});
+    THREW(tal::archive::archiving::check_fits(volume, 1001, 1, Path{"/x"}));
 
     volume.free = std::uint64_t{1} << 40;
 
     for (const char* fat : {"vfat", "FAT32", "fat", "msdos"}) {
         volume.format = fat;
-        tal::archive::archiving::fits(volume, 1, (std::uint64_t{1} << 32) - 1, Path{"/x"});
+        tal::archive::archiving::check_fits(volume, 1, (std::uint64_t{1} << 32) - 1, Path{"/x"});
 
         try {
-            tal::archive::archiving::fits(volume, 1, std::uint64_t{1} << 32, Path{"/x"});
+            tal::archive::archiving::check_fits(volume, 1, std::uint64_t{1} << 32, Path{"/x"});
             OUGHT(false);
         } catch (const tal::Trouble& why) {
             SAME(named(why.kind()), named(Kind::unsupported));
@@ -647,7 +647,7 @@ TRIAL("Archive: room and FAT before the first byte; times held within the clock'
 
     try {
         volume.free = 5;
-        tal::archive::archiving::fits(volume, 6, 1, Path{"/x"});
+        tal::archive::archiving::check_fits(volume, 6, 1, Path{"/x"});
         OUGHT(false);
     } catch (const tal::Trouble& why) {
         SAME(named(why.kind()), named(Kind::full));

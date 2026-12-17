@@ -106,7 +106,7 @@ template <typename Fn>
 auto settled(Loop& loop, Spool& one, Fn fn, std::source_location where = std::source_location::current()) {
     std::optional<decltype(fn())> got;
 
-    tal::testing::waited(where.file_name(), static_cast<int>(where.line()), "the spool never settled", loop, [&] {
+    tal::testing::wait_until(where.file_name(), static_cast<int>(where.line()), "the spool never settled", loop, [&] {
         got = fn();
 
         return !one.stalled();

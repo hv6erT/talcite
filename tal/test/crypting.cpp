@@ -381,6 +381,6 @@ TRIAL("Cipher: the built-in one passes the trials of the port; a build without o
         return;
     }
 
-    tal::testing::ciphered(*builtin);
-    tal::testing::ciphered(*tal::Port<tal::crypto::Cipher>{});
+    tal::testing::check_cipher(*builtin);
+    tal::testing::check_cipher(*tal::Port<tal::crypto::Cipher>{});
 }

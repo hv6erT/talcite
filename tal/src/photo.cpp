@@ -55,13 +55,13 @@ constexpr std::size_t most_extents = 64;
 [[nodiscard]] std::string_view text_of(std::span<const std::byte> given) { return {reinterpret_cast<const char*>(given.data()), given.size()}; }
 
 // Reads a TIFF structure held in memory.
-[[nodiscard]] Task<void> held_exif(Bytes data, Gathered& out, Shot& shot) {
+[[nodiscard]] Task<void> read_held_exif(Bytes data, Gathered& out, Shot& shot) {
     Held held{std::move(data)};
     const std::uint64_t size = co_await held.size();
 
     const bool read = co_await exif(held, size, 0, size, false, out, shot);
 
-    if (!read) out.damaged();
+    if (!read) out.damage();
 }
 
 // The pieces of an extended XMP packet: their full length and the bytes that came, by offset.
@@ -74,7 +74,7 @@ struct Extension {
 // length, which is at most `most_packet`, and does not overlap a piece kept before, so that what
 // is kept is never more than the packet. A piece that breaks this is left, and the packet will
 // not be whole.
-void placed(Extension& extension, std::uint64_t length, std::uint64_t at, std::span<const std::byte> piece) {
+void keep_piece(Extension& extension, std::uint64_t length, std::uint64_t at, std::span<const std::byte> piece) {
     if (length > most_packet || (extension.length != 0 && extension.length != length) || at > length || piece.size() > length - at) return;
 
     extension.length = length;
@@ -222,8 +222,8 @@ struct Meta {
 }
 
 // The item information (iinf): each infe of version 2 or 3, its number, type and content type.
-[[nodiscard]] Task<void> informed(Walk& body, Meta& meta, Gathered& out) {
-    co_await body.need(4 + 4);
+[[nodiscard]] Task<void> read_item_info(Walk& body, Meta& meta, Gathered& out) {
+    co_await body.load(4 + 4);
 
     const std::uint8_t version = body.u8();
 
@@ -241,7 +241,7 @@ struct Meta {
 
         if (infe.left() > most_text) continue;
 
-        co_await infe.need(static_cast<std::size_t>(infe.left()));
+        co_await infe.load(static_cast<std::size_t>(infe.left()));
 
         const std::uint8_t kind = infe.u8();
 
@@ -265,10 +265,10 @@ struct Meta {
 }
 
 // The item locations (iloc), versions 0 to 2.
-[[nodiscard]] Task<void> located(Walk& body, Meta& meta, Gathered& out) {
+[[nodiscard]] Task<void> read_locations(Walk& body, Meta& meta, Gathered& out) {
     if (body.left() > most_block) co_return;
 
-    co_await body.need(static_cast<std::size_t>(body.left()));
+    co_await body.load(static_cast<std::size_t>(body.left()));
 
     const std::uint8_t version = body.u8();
 
@@ -308,12 +308,12 @@ struct Meta {
         if (!body.spoiled()) meta.places[number] = std::move(place);
     }
 
-    if (body.spoiled()) out.damaged();
+    if (body.spoiled()) out.damage();
 }
 
 // The item properties (iprp): the dimensions in ipco (ispe), by number, and which properties
 // each item has (ipma).
-[[nodiscard]] Task<void> propertied(Walk& body, Meta& meta, Gathered& out) {
+[[nodiscard]] Task<void> read_properties(Walk& body, Meta& meta, Gathered& out) {
     while (true) {
         std::optional<Box> box = co_await boxed(body, out);
 
@@ -331,7 +331,7 @@ struct Meta {
 
                 if (property->type != "ispe") continue;
 
-                co_await property->body.need(4 + 8);
+                co_await property->body.load(4 + 8);
                 property->body.skip(4);
 
                 const std::uint32_t width = property->body.be32();
@@ -344,7 +344,7 @@ struct Meta {
 
             if (map.left() > most_block) continue;
 
-            co_await map.need(static_cast<std::size_t>(map.left()));
+            co_await map.load(static_cast<std::size_t>(map.left()));
 
             const std::uint8_t version = map.u8();
             const std::uint32_t flags = map.be24();
@@ -442,25 +442,25 @@ bool xmp_marked(std::string_view head) {
 
 // A sidecar of XMP, the file beside a photo that holds its metadata: its packet whole (at most
 // `most_packet`; a larger one damages it), read as a photo's XMP.
-Task<void> sidecar(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_sidecar(Reader& from, std::uint64_t size, Gathered& out) {
     Shot shot;
 
     out.into.type = "application/rdf+xml";
 
     if (size > most_packet) {
-        out.damaged();
+        out.damage();
 
         co_return;
     }
 
     const Bytes packet = co_await from.read(0, static_cast<std::size_t>(size));
 
-    xmp(text_of(packet), out, shot);
+    read_xmp(text_of(packet), out, shot);
     out.into.photo = photo_of(shot);
 }
 
 // A JPEG file: its segments up to the scan.
-Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_jpeg(Reader& from, std::uint64_t size, Gathered& out) {
     Walk walk{from, size, 0, size};
     Shot shot;
     Bytes photoshop;
@@ -470,14 +470,14 @@ Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out) {
 
     out.into.type = "image/jpeg";
 
-    co_await walk.need(2);
+    co_await walk.load(2);
     walk.skip(2);
 
     while (walk.left() >= 2 && !out.done()) {
-        co_await walk.need(4);
+        co_await walk.load(4);
 
         if (walk.u8() != 0xFF) {
-            out.damaged();
+            out.damage();
 
             break;
         }
@@ -485,12 +485,12 @@ Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out) {
         std::uint8_t marker = walk.u8();
 
         while (marker == 0xFF && walk.left() > 0) {
-            co_await walk.need(1);
+            co_await walk.load(1);
             marker = walk.u8();
         }
 
         if (marker != 0xED && !photoshop.empty()) {
-            resources(photoshop, out, shot);
+            read_resources(photoshop, out, shot);
             photoshop.clear();
         }
 
@@ -498,12 +498,12 @@ Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out) {
 
         if ((marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) continue;
 
-        co_await walk.need(2);
+        co_await walk.load(2);
 
         const std::uint16_t length = walk.be16();
 
         if (length < 2) {
-            out.damaged();
+            out.damage();
 
             break;
         }
@@ -517,12 +517,12 @@ Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out) {
             continue;
         }
 
-        co_await walk.need(much);
+        co_await walk.load(much);
 
         const Bytes payload = walk.bytes(much);
 
         if (payload.size() < much) {
-            out.damaged();
+            out.damage();
 
             break;
         }
@@ -533,34 +533,34 @@ Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out) {
                 width = (sample(payload[3]) << 8) | sample(payload[4]);
             }
         } else if (marker == 0xE1 && marked(payload, exif_mark)) {
-            co_await held_exif(Bytes(payload.begin() + exif_mark.size(), payload.end()), out, shot);
+            co_await read_held_exif(Bytes(payload.begin() + exif_mark.size(), payload.end()), out, shot);
         } else if (marker == 0xE1 && marked(payload, xmp_mark)) {
-            xmp(text_of(payload).substr(xmp_mark.size()), out, shot);
+            read_xmp(text_of(payload).substr(xmp_mark.size()), out, shot);
         } else if (marker == 0xE1 && marked(payload, extension_mark) && much >= extension_mark.size() + 40) {
             const std::span<const std::byte> rest = std::span<const std::byte>{payload}.subspan(extension_mark.size());
             const std::uint64_t whole = (std::uint64_t{sample(rest[32])} << 24) | (sample(rest[33]) << 16) | (sample(rest[34]) << 8) | sample(rest[35]);
             const std::uint64_t at = (std::uint64_t{sample(rest[36])} << 24) | (sample(rest[37]) << 16) | (sample(rest[38]) << 8) | sample(rest[39]);
 
-            if (!shot.extended.empty() && text_of(rest.first(32)) == shot.extended) placed(extension, whole, at, rest.subspan(40));
+            if (!shot.extended.empty() && text_of(rest.first(32)) == shot.extended) keep_piece(extension, whole, at, rest.subspan(40));
         } else if (marker == 0xED && marked(payload, photoshop_mark) && photoshop.size() + much <= most_block) {
             photoshop.insert(photoshop.end(), payload.begin() + static_cast<std::ptrdiff_t>(photoshop_mark.size()), payload.end());
         }
     }
 
-    if (!photoshop.empty()) resources(photoshop, out, shot);
+    if (!photoshop.empty()) read_resources(photoshop, out, shot);
 
     if (!shot.extended.empty()) {
         const std::optional<std::string> packet = joined(extension);
 
-        if (packet) xmp(*packet, out, shot);
-        else out.damaged();
+        if (packet) read_xmp(*packet, out, shot);
+        else out.damage();
     }
 
     out.into.photo = shaped(shot, width, height);
 }
 
 // A PNG file: its chunks.
-Task<void> png(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_png(Reader& from, std::uint64_t size, Gathered& out) {
     Walk walk{from, size, 8, size};
     Shot shot;
     std::uint32_t width = 0;
@@ -569,13 +569,13 @@ Task<void> png(Reader& from, std::uint64_t size, Gathered& out) {
     out.into.type = "image/png";
 
     while (walk.left() >= 12 && !out.done()) {
-        co_await walk.need(8);
+        co_await walk.load(8);
 
         const std::uint32_t length = walk.be32();
         const std::string type = walk.chars(4);
 
         if (length > walk.left()) {
-            out.damaged();
+            out.damage();
 
             break;
         }
@@ -583,7 +583,7 @@ Task<void> png(Reader& from, std::uint64_t size, Gathered& out) {
         const bool text = type == "tEXt" || type == "zTXt" || type == "iTXt";
 
         if (type == "IHDR" && length >= 8) {
-            co_await walk.need(8);
+            co_await walk.load(8);
             width = walk.be32();
             height = walk.be32();
             walk.skip(length - 8 + 4);
@@ -604,13 +604,13 @@ Task<void> png(Reader& from, std::uint64_t size, Gathered& out) {
         walk.skip(4);
 
         if (data.size() < length) {
-            out.damaged();
+            out.damage();
 
             break;
         }
 
         if (type == "eXIf") {
-            co_await held_exif(data, out, shot);
+            co_await read_held_exif(data, out, shot);
 
             continue;
         }
@@ -641,13 +641,13 @@ Task<void> png(Reader& from, std::uint64_t size, Gathered& out) {
         }
 
         if (!content) {
-            if (keyword == "XML:com.adobe.xmp" || keyword.starts_with("Raw profile type ")) out.damaged();
+            if (keyword == "XML:com.adobe.xmp" || keyword.starts_with("Raw profile type ")) out.damage();
 
             continue;
         }
 
         if (keyword == "XML:com.adobe.xmp") {
-            xmp(text_of(*content), out, shot);
+            read_xmp(text_of(*content), out, shot);
 
             continue;
         }
@@ -658,20 +658,20 @@ Task<void> png(Reader& from, std::uint64_t size, Gathered& out) {
         const std::optional<Bytes> profile = raw_profile(text_of(*content));
 
         if (!profile) {
-            out.damaged();
+            out.damage();
 
             continue;
         }
 
         if ((kind == "exif" || kind == "APP1") && marked(*profile, exif_mark)) {
-            co_await held_exif(Bytes(profile->begin() + exif_mark.size(), profile->end()), out, shot);
+            co_await read_held_exif(Bytes(profile->begin() + exif_mark.size(), profile->end()), out, shot);
         } else if (kind == "exif") {
-            co_await held_exif(*profile, out, shot);
+            co_await read_held_exif(*profile, out, shot);
         } else if (kind == "xmp" || (kind == "APP1" && marked(*profile, xmp_mark))) {
-            xmp(text_of(*profile).substr(kind == "xmp" ? 0 : xmp_mark.size()), out, shot);
+            read_xmp(text_of(*profile).substr(kind == "xmp" ? 0 : xmp_mark.size()), out, shot);
         } else if (kind == "iptc" || kind == "8bim") {
-            if (marked(*profile, "8BIM")) resources(*profile, out, shot);
-            else iim(*profile, out, shot);
+            if (marked(*profile, "8BIM")) read_resources(*profile, out, shot);
+            else read_iim(*profile, out, shot);
         }
     }
 
@@ -679,7 +679,7 @@ Task<void> png(Reader& from, std::uint64_t size, Gathered& out) {
 }
 
 // A WebP file: its chunks inside RIFF.
-Task<void> webp(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_webp(Reader& from, std::uint64_t size, Gathered& out) {
     Walk file{from, size, 0, size};
     Shot shot;
     std::uint32_t width = 0;
@@ -688,7 +688,7 @@ Task<void> webp(Reader& from, std::uint64_t size, Gathered& out) {
 
     out.into.type = "image/webp";
 
-    co_await file.need(12);
+    co_await file.load(12);
     file.skip(4);
 
     const std::uint32_t riff = file.le32();
@@ -698,16 +698,16 @@ Task<void> webp(Reader& from, std::uint64_t size, Gathered& out) {
     Walk walk = file.part(riff >= 4 ? riff - 4u : 0u);
 
     while (walk.left() >= 8 && !out.done()) {
-        co_await walk.need(8);
+        co_await walk.load(8);
 
         const std::string type = walk.chars(4);
         const std::uint32_t length = walk.le32();
         const std::uint64_t padded = std::uint64_t{length} + (length & 1u);
 
-        if (length > walk.left()) out.damaged();
+        if (length > walk.left()) out.damage();
 
         if (type == "VP8X" || type == "VP8 " || type == "VP8L") {
-            co_await walk.need(10);
+            co_await walk.load(10);
 
             Walk chunk = walk.part(padded);
 
@@ -750,34 +750,34 @@ Task<void> webp(Reader& from, std::uint64_t size, Gathered& out) {
         walk.skip(length & 1u);
 
         if (data.size() < length) {
-            out.damaged();
+            out.damage();
 
             break;
         }
 
-        if (type == "XMP ") xmp(text_of(data), out, shot);
-        else if (marked(data, exif_mark)) co_await held_exif(Bytes(data.begin() + exif_mark.size(), data.end()), out, shot);
-        else co_await held_exif(data, out, shot);
+        if (type == "XMP ") read_xmp(text_of(data), out, shot);
+        else if (marked(data, exif_mark)) co_await read_held_exif(Bytes(data.begin() + exif_mark.size(), data.end()), out, shot);
+        else co_await read_held_exif(data, out, shot);
     }
 
     out.into.photo = shaped(shot, width, height);
 }
 
 // A TIFF file, or a raw file built on TIFF: the structure is the file, and the image.
-Task<void> tiff(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_tiff(Reader& from, std::uint64_t size, Gathered& out) {
     Shot shot;
 
     out.into.type = "image/tiff";
 
     const bool read = co_await exif(from, size, 0, size, true, out, shot);
 
-    if (!read) out.damaged();
+    if (!read) out.damage();
 
     out.into.photo = photo_of(shot);
 }
 
 // A HEIF or AVIF file: the items of its meta box.
-Task<void> heif(Reader& from, std::uint64_t size, bool avif, Gathered& out) {
+Task<void> read_heif(Reader& from, std::uint64_t size, bool avif, Gathered& out) {
     Walk file{from, size, 0, size};
     Shot shot;
     Meta meta;
@@ -791,7 +791,7 @@ Task<void> heif(Reader& from, std::uint64_t size, bool avif, Gathered& out) {
 
         if (top->type != "meta") continue;
 
-        co_await top->body.need(4);
+        co_await top->body.load(4);
         top->body.skip(4);
 
         while (true) {
@@ -800,18 +800,18 @@ Task<void> heif(Reader& from, std::uint64_t size, bool avif, Gathered& out) {
             if (!box) break;
 
             if (box->type == "pitm") {
-                co_await box->body.need(4 + 4);
+                co_await box->body.load(4 + 4);
 
                 const std::uint8_t version = box->body.u8();
 
                 box->body.skip(3);
                 meta.primary = version == 0 ? box->body.be16() : box->body.be32();
             } else if (box->type == "iinf") {
-                co_await informed(box->body, meta, out);
+                co_await read_item_info(box->body, meta, out);
             } else if (box->type == "iloc") {
-                co_await located(box->body, meta, out);
+                co_await read_locations(box->body, meta, out);
             } else if (box->type == "iprp") {
-                co_await propertied(box->body, meta, out);
+                co_await read_properties(box->body, meta, out);
             } else if (box->type == "idat") {
                 meta.idat = std::pair{box->body.at(), box->body.left()};
             }
@@ -844,19 +844,19 @@ Task<void> heif(Reader& from, std::uint64_t size, bool avif, Gathered& out) {
         const std::optional<Bytes> data = co_await item_data(from, size, meta, number, budget);
 
         if (!data) {
-            out.damaged();
+            out.damage();
 
             continue;
         }
 
         if (xmp_item) {
-            xmp(text_of(*data), out, shot);
+            read_xmp(text_of(*data), out, shot);
 
             continue;
         }
 
         if (data->size() < 4) {
-            out.damaged();
+            out.damage();
 
             continue;
         }
@@ -864,12 +864,12 @@ Task<void> heif(Reader& from, std::uint64_t size, bool avif, Gathered& out) {
         const std::uint64_t skip = (std::uint64_t{sample((*data)[0])} << 24) | (sample((*data)[1]) << 16) | (sample((*data)[2]) << 8) | sample((*data)[3]);
 
         if (skip > data->size() - 4) {
-            out.damaged();
+            out.damage();
 
             continue;
         }
 
-        co_await held_exif(Bytes(data->begin() + static_cast<std::ptrdiff_t>(4 + skip), data->end()), out, shot);
+        co_await read_held_exif(Bytes(data->begin() + static_cast<std::ptrdiff_t>(4 + skip), data->end()), out, shot);
     }
 
     out.into.photo = photo_of(shot);
@@ -1141,7 +1141,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
     Gathered aside{seen};
     Shot shot;
 
-    xmp(packet, aside, shot);
+    read_xmp(packet, aside, shot);
 
     if (shot.extended.empty()) return {};
 
@@ -1155,7 +1155,7 @@ template <typename Changes> void pruned(Changes& changes, bool present) {
         const std::uint64_t whole = (std::uint64_t{sample(rest[32])} << 24) | (sample(rest[33]) << 16) | (sample(rest[34]) << 8) | sample(rest[35]);
         const std::uint64_t at = (std::uint64_t{sample(rest[36])} << 24) | (sample(rest[37]) << 16) | (sample(rest[38]) << 8) | sample(rest[39]);
 
-        placed(extension, whole, at, rest.subspan(40));
+        keep_piece(extension, whole, at, rest.subspan(40));
     }
 
     std::optional<std::string> made = joined(extension);

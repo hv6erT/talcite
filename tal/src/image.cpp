@@ -178,8 +178,8 @@ void Image::arrange(Area inside) {
 
 // Frames are made again only when the room, the characters or the cell changed: a photo is not to
 // go through the filter at every frame of the screen. A change of the terminal
-// (`Document::set_display`) lays every node out again, and the comparison sees it with nobody telling
-// anyone.
+// (`Document::set_display`) lays every node out again, and the comparison sees it with nobody
+// telling anyone.
 //
 // Bytes are decoded on the pool, one order at a time: a new one leaves the old's result unused,
 // known by its number. Until the frames come the image paints what it had, the old frames at
@@ -396,7 +396,7 @@ void Image::paint(Canvas& onto) const {
     const Spot at{(given.wide - placed_.wide) / 2, (given.high - placed_.high) / 2};
     const Display& shown = display();
 
-    mosaicking::drawn(onto, at, fine_ != Graphics::none ? coarse_ : fit_, shown_, made_, look(), shown.colors, unicode_);
+    mosaicking::draw_mosaic(onto, at, fine_ != Graphics::none ? coarse_ : fit_, shown_, made_, look(), shown.colors, unicode_);
 
     if (shown_ < pictures_.size()) onto.mark_picture({at, placed_}, pictures_[shown_]);
 }

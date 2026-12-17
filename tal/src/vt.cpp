@@ -153,11 +153,11 @@ Csi parsed(std::string_view body, char last) {
 Reader::Reader(bool raw) : raw_(raw) {}
 
 // Reads the bytes that came at `now` and appends the finished tokens. An unfinished token waits
-// for the next feed or for `lapsed`.
-void Reader::fed(std::string_view bytes, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
+// for the next feed or for `settle_lapsed`.
+void Reader::feed(std::string_view bytes, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
     if (bytes.empty()) return;
 
-    for (const char one : bytes) stepped(static_cast<unsigned char>(one), now, into);
+    for (const char one : bytes) step(static_cast<unsigned char>(one), now, into);
 
     since_ = now;
 }
@@ -181,7 +181,7 @@ std::optional<std::chrono::steady_clock::time_point> Reader::due() const {
 // Settles what has waited long enough by `now`: a lone Esc, an unfinished escape as Alt with its
 // second byte and the rest as ordinary input, rxvt's `CSI n $`, and a paste without its end. What
 // is not due yet stays.
-void Reader::lapsed(std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
+void Reader::settle_lapsed(std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
     const std::optional<std::chrono::steady_clock::time_point> when = due();
 
     if (!when.has_value() || now < *when) return;
@@ -206,7 +206,7 @@ void Reader::lapsed(std::chrono::steady_clock::time_point now, std::vector<Token
         std::string raw = raw_ ? std::string{paste_start} + made.text : std::string{};
 
         reset();
-        sent(Token{std::move(made), std::move(raw)}, into);
+        emit(Token{std::move(made), std::move(raw)}, into);
 
         return;
     }
@@ -214,7 +214,7 @@ void Reader::lapsed(std::chrono::steady_clock::time_point now, std::vector<Token
     reset();
 
     if (was == State::escaped) {
-        sent(Token{Lone{}, std::move(held)}, into);
+        emit(Token{Lone{}, std::move(held)}, into);
 
         return;
     }
@@ -223,14 +223,14 @@ void Reader::lapsed(std::chrono::steady_clock::time_point now, std::vector<Token
 
     if (was == State::csi && held.size() > 3 && held.back() == '$' &&
         std::all_of(held.begin() + 2, held.end() - 1, [](char one) { return one >= '0' && one <= '9'; })) {
-        sent(Token{parsed(std::string_view{held}.substr(2, held.size() - 3), '$'), held}, into);
+        emit(Token{parsed(std::string_view{held}.substr(2, held.size() - 3), '$'), held}, into);
 
         return;
     }
 
-    sent(Token{Plain{static_cast<unsigned char>(held[1]), true}, held.substr(0, 2)}, into);
+    emit(Token{Plain{static_cast<unsigned char>(held[1]), true}, held.substr(0, 2)}, into);
 
-    for (std::size_t at = 2; at < held.size(); ++at) stepped(static_cast<unsigned char>(held[at]), now, into);
+    for (std::size_t at = 2; at < held.size(); ++at) step(static_cast<unsigned char>(held[at]), now, into);
 
     since_ = now;
 }
@@ -251,7 +251,7 @@ std::string Reader::drained() {
 }
 
 // Appends a finished token, without its bytes unless they were asked for.
-void Reader::sent(Token made, std::vector<Token>& into) {
+void Reader::emit(Token made, std::vector<Token>& into) {
     if (!raw_) made.raw.clear();
 
     into.push_back(std::move(made));
@@ -260,7 +260,7 @@ void Reader::sent(Token made, std::vector<Token>& into) {
 // A byte outside any sequence: Esc starts one, a control character and ASCII are tokens at once,
 // a UTF-8 lead starts a character (`leading`), and anything else is dropped. `alt` marks a
 // character that came right after Esc.
-void Reader::grounded(unsigned char byte, bool alt, std::vector<Token>& into) {
+void Reader::read_ground(unsigned char byte, bool alt, std::vector<Token>& into) {
     std::string raw = alt ? std::string{static_cast<char>(esc)} : std::string{};
 
     raw += static_cast<char>(byte);
@@ -276,7 +276,7 @@ void Reader::grounded(unsigned char byte, bool alt, std::vector<Token>& into) {
         state_ = State::ground;
         pending_.clear();
 
-        sent(Token{Steered{byte, alt}, std::move(raw)}, into);
+        emit(Token{Steered{byte, alt}, std::move(raw)}, into);
 
         return;
     }
@@ -285,7 +285,7 @@ void Reader::grounded(unsigned char byte, bool alt, std::vector<Token>& into) {
         state_ = State::ground;
         pending_.clear();
 
-        sent(Token{Plain{byte, alt}, std::move(raw)}, into);
+        emit(Token{Plain{byte, alt}, std::move(raw)}, into);
 
         return;
     }
@@ -304,7 +304,7 @@ void Reader::grounded(unsigned char byte, bool alt, std::vector<Token>& into) {
 
 // The final byte of a CSI: an X10 mouse report goes on for three bytes, the start of a paste
 // switches to the paste, anything else is a finished sequence.
-void Reader::finished(unsigned char last, std::vector<Token>& into) {
+void Reader::finish_csi(unsigned char last, std::vector<Token>& into) {
     const std::string_view body = std::string_view{pending_}.substr(2);
 
     if (body.empty() && last == 'M') {
@@ -333,13 +333,13 @@ void Reader::finished(unsigned char last, std::vector<Token>& into) {
     state_ = State::ground;
     pending_.clear();
 
-    sent(Token{std::move(made), std::move(raw)}, into);
+    emit(Token{std::move(made), std::move(raw)}, into);
 }
 
 // A byte of a paste. The end marker may come cut between feeds, so its possible beginning waits in
 // `tail_`; only bytes that cannot start the marker go into the text. The marker starts with Esc and
 // holds no other Esc, so dropping the first byte of a tail that stopped matching is enough.
-void Reader::glued(unsigned char byte, std::vector<Token>& into) {
+void Reader::read_paste(unsigned char byte, std::vector<Token>& into) {
     tail_ += static_cast<char>(byte);
 
     while (!tail_.empty() && paste_end.substr(0, tail_.size()) != tail_) {
@@ -360,11 +360,11 @@ void Reader::glued(unsigned char byte, std::vector<Token>& into) {
     tail_.clear();
     overflowed_ = false;
 
-    sent(Token{std::move(made), std::move(raw)}, into);
+    emit(Token{std::move(made), std::move(raw)}, into);
 }
 
 // Back on the ground, with nothing pending.
-void Reader::ground() {
+void Reader::return_to_ground() {
     state_ = State::ground;
     pending_.clear();
 }
@@ -373,32 +373,32 @@ void Reader::ground() {
 std::string Reader::taken(unsigned char last) {
     std::string raw = std::move(pending_) + static_cast<char>(last);
 
-    ground();
+    return_to_ground();
 
     return raw;
 }
 
 // One byte, in the state the reader is in.
-void Reader::stepped(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
+void Reader::step(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
     switch (state_) {
-        case State::ground: grounded(byte, false, into); return;
-        case State::lettered: in_letter(byte, now, into); return;
-        case State::escaped: in_escape(byte, into); return;
-        case State::csi: in_csi(byte, into); return;
-        case State::csi_ignored: in_ignored_csi(byte); return;
-        case State::linux_keyed: in_linux_key(byte, now, into); return;
-        case State::ss3: in_ss3(byte, now, into); return;
-        case State::told: in_string(byte, into); return;
-        case State::told_escaped: in_string_escape(byte, now, into); return;
-        case State::told_ignored: in_ignored_string(byte); return;
-        case State::tracked: in_mouse(byte, into); return;
-        case State::glued: glued(byte, into); return;
+        case State::ground: read_ground(byte, false, into); return;
+        case State::lettered: read_letter(byte, now, into); return;
+        case State::escaped: read_escape(byte, into); return;
+        case State::csi: read_csi(byte, into); return;
+        case State::csi_ignored: skip_csi(byte); return;
+        case State::linux_keyed: read_linux_key(byte, now, into); return;
+        case State::ss3: read_ss3(byte, now, into); return;
+        case State::told: read_string(byte, into); return;
+        case State::told_escaped: read_string_escape(byte, now, into); return;
+        case State::told_ignored: skip_string(byte); return;
+        case State::tracked: read_mouse(byte, into); return;
+        case State::glued: read_paste(byte, into); return;
     }
 }
 
 // The bytes of a character, by the one rule (`text::span`): what the rule does not let through is
 // dropped, since no key types it, and the byte that broke it off is read anew.
-void Reader::in_letter(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
+void Reader::read_letter(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
     pending_ += static_cast<char>(byte);
 
     const std::size_t from = alt_ ? 1 : 0;
@@ -415,19 +415,19 @@ void Reader::in_letter(unsigned char byte, std::chrono::steady_clock::time_point
 
     std::string raw = std::move(pending_);
 
-    ground();
+    return_to_ground();
     alt_ = false;
 
-    if (got.kind == text::Span::Kind::whole) sent(Token{Plain{made, alt}, std::move(raw)}, into);
-    else if (broken) stepped(byte, now, into);
+    if (got.kind == text::Span::Kind::whole) emit(Token{Plain{made, alt}, std::move(raw)}, into);
+    else if (broken) step(byte, now, into);
 }
 
 // After Esc: a second Esc is a lone Esc, `[` opens a CSI, `O` a single shift, a string introducer a
 // string; a character or the start of one is that character with Alt; anything else ends the escape
 // as a lone Esc.
-void Reader::in_escape(unsigned char byte, std::vector<Token>& into) {
+void Reader::read_escape(unsigned char byte, std::vector<Token>& into) {
     if (byte == esc) {
-        sent(Token{Lone{}, std::string{static_cast<char>(esc)}}, into);
+        emit(Token{Lone{}, std::string{static_cast<char>(esc)}}, into);
 
         return;
     }
@@ -440,21 +440,21 @@ void Reader::in_escape(unsigned char byte, std::vector<Token>& into) {
     }
 
     if (byte < 0x80 || leading(byte)) {
-        grounded(byte, true, into);
+        read_ground(byte, true, into);
 
         return;
     }
 
-    ground();
+    return_to_ground();
 
-    sent(Token{Lone{}, std::string{static_cast<char>(esc)}}, into);
+    emit(Token{Lone{}, std::string{static_cast<char>(esc)}}, into);
 }
 
 // Inside a CSI: `[` right after it is a key of the Linux console, a final byte ends it, parameters
 // and intermediates gather (a sequence too long is read on but ignored), Esc starts anew, CAN and
 // SUB cancel it, DEL is dropped, and a control character inside it is a control character of its
 // own, as in a terminal's parser. Anything else ends it and is read on the ground.
-void Reader::in_csi(unsigned char byte, std::vector<Token>& into) {
+void Reader::read_csi(unsigned char byte, std::vector<Token>& into) {
     if (pending_.size() == 2 && byte == '[') {
         state_ = State::linux_keyed;
         pending_ += static_cast<char>(byte);
@@ -463,7 +463,7 @@ void Reader::in_csi(unsigned char byte, std::vector<Token>& into) {
     }
 
     if (final_byte(byte)) {
-        finished(byte, into);
+        finish_csi(byte, into);
 
         return;
     }
@@ -487,7 +487,7 @@ void Reader::in_csi(unsigned char byte, std::vector<Token>& into) {
     }
 
     if (byte == can || byte == sub) {
-        ground();
+        return_to_ground();
 
         return;
     }
@@ -495,18 +495,18 @@ void Reader::in_csi(unsigned char byte, std::vector<Token>& into) {
     if (byte == del) return;
 
     if (byte < 0x20) {
-        sent(Token{Steered{byte, false}, std::string{static_cast<char>(byte)}}, into);
+        emit(Token{Steered{byte, false}, std::string{static_cast<char>(byte)}}, into);
 
         return;
     }
 
-    ground();
+    return_to_ground();
 
-    grounded(byte, false, into);
+    read_ground(byte, false, into);
 }
 
 // A CSI too long to keep, read to its end: a final byte, CAN or SUB end it, Esc starts anew.
-void Reader::in_ignored_csi(unsigned char byte) {
+void Reader::skip_csi(unsigned char byte) {
     if (final_byte(byte) || byte == can || byte == sub) {
         state_ = State::ground;
 
@@ -521,30 +521,30 @@ void Reader::in_ignored_csi(unsigned char byte) {
 
 // A key of the Linux console (CSI [ A): a final byte ends it; anything else ends it unread and
 // is read on the ground.
-void Reader::in_linux_key(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
+void Reader::read_linux_key(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
     if (final_byte(byte)) {
         Csi made;
         made.lead = '[';
         made.last = static_cast<char>(byte);
 
-        sent(Token{std::move(made), taken(byte)}, into);
+        emit(Token{std::move(made), taken(byte)}, into);
 
         return;
     }
 
-    ground();
+    return_to_ground();
 
-    stepped(byte, now, into);
+    step(byte, now, into);
 }
 
 // A single shift (SS3): digits and semicolons gather (too many give up), a final byte ends it
 // with the last number; anything else means Alt+O was typed, and whatever came after it goes on
 // as input.
-void Reader::in_ss3(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
+void Reader::read_ss3(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
     if ((byte >= '0' && byte <= '9') || byte == ';') {
         pending_ += static_cast<char>(byte);
 
-        if (pending_.size() > longest_shift) ground();
+        if (pending_.size() > longest_shift) return_to_ground();
 
         return;
     }
@@ -558,35 +558,35 @@ void Reader::in_ss3(unsigned char byte, std::chrono::steady_clock::time_point no
             else made.number = std::min(made.number * 10 + (pending_[at] - '0'), most_value);
         }
 
-        sent(Token{made, taken(byte)}, into);
+        emit(Token{made, taken(byte)}, into);
 
         return;
     }
 
     const std::string held = std::move(pending_);
 
-    ground();
+    return_to_ground();
 
-    sent(Token{Plain{U'O', true}, held.substr(0, 2)}, into);
+    emit(Token{Plain{U'O', true}, held.substr(0, 2)}, into);
 
-    for (std::size_t at = 2; at < held.size(); ++at) stepped(static_cast<unsigned char>(held[at]), now, into);
+    for (std::size_t at = 2; at < held.size(); ++at) step(static_cast<unsigned char>(held[at]), now, into);
 
-    stepped(byte, now, into);
+    step(byte, now, into);
 }
 
 // Inside a string (OSC and its kin): BEL ends it, CAN and SUB cancel it, Esc may start its
 // terminator, and a string too long is read on but ignored.
-void Reader::in_string(unsigned char byte, std::vector<Token>& into) {
+void Reader::read_string(unsigned char byte, std::vector<Token>& into) {
     if (byte == bel) {
         Told made{pending_[1], pending_.substr(2)};
 
-        sent(Token{std::move(made), taken(byte)}, into);
+        emit(Token{std::move(made), taken(byte)}, into);
 
         return;
     }
 
     if (byte == can || byte == sub) {
-        ground();
+        return_to_ground();
 
         return;
     }
@@ -607,17 +607,17 @@ void Reader::in_string(unsigned char byte, std::vector<Token>& into) {
 
 // Esc inside a string: a backslash makes the terminator (ST) and ends the string; anything else
 // ends the string unfinished and starts a new escape, as in a terminal's own parser.
-void Reader::in_string_escape(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
+void Reader::read_string_escape(unsigned char byte, std::chrono::steady_clock::time_point now, std::vector<Token>& into) {
     if (byte == '\\') {
         if (pending_.size() < 3) {
-            ground();
+            return_to_ground();
 
             return;
         }
 
         Told made{pending_[1], pending_.substr(2, pending_.size() - 3)};
 
-        sent(Token{std::move(made), taken(byte)}, into);
+        emit(Token{std::move(made), taken(byte)}, into);
 
         return;
     }
@@ -625,11 +625,11 @@ void Reader::in_string_escape(unsigned char byte, std::chrono::steady_clock::tim
     state_ = State::escaped;
     pending_ = std::string{static_cast<char>(esc)};
 
-    stepped(byte, now, into);
+    step(byte, now, into);
 }
 
 // A string too long to keep, read to its end: BEL, CAN and SUB end it, Esc may start ST.
-void Reader::in_ignored_string(unsigned char byte) {
+void Reader::skip_string(unsigned char byte) {
     if (byte == bel || byte == can || byte == sub) {
         state_ = State::ground;
 
@@ -644,7 +644,7 @@ void Reader::in_ignored_string(unsigned char byte) {
 
 // A mouse report in the old encoding (CSI M and three bytes): the button and the cell, each
 // offset by 32.
-void Reader::in_mouse(unsigned char byte, std::vector<Token>& into) {
+void Reader::read_mouse(unsigned char byte, std::vector<Token>& into) {
     pending_ += static_cast<char>(byte);
 
     if (pending_.size() < 6) return;
@@ -654,9 +654,9 @@ void Reader::in_mouse(unsigned char byte, std::vector<Token>& into) {
 
     std::string raw = std::move(pending_);
 
-    ground();
+    return_to_ground();
 
-    sent(Token{made, std::move(raw)}, into);
+    emit(Token{made, std::move(raw)}, into);
 }
 
 }

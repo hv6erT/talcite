@@ -647,7 +647,7 @@ protected:
 // Renders and turns the loop until the image is no longer busy; the trial fails where it asked
 // when that does not come within ten seconds.
 void settled(Loop& loop, ui::Root& top, const ui::Image& one, std::source_location where = std::source_location::current()) {
-    tal::testing::waited(where.file_name(), static_cast<int>(where.line()), "the image never settled", loop, [&] {
+    tal::testing::wait_until(where.file_name(), static_cast<int>(where.line()), "the image never settled", loop, [&] {
         (void)top.render({{0, 0}, {20, 6}});
 
         return !one.busy();

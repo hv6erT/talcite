@@ -99,20 +99,20 @@ TRIAL("Telling: the terminal's notifier writes on its loop") {
     SAME(console->written, std::string{"\x1b]9;T: thread\x07"});
 
     console->written.clear();
-    nine.away(true);
+    nine.set_away(true);
     tal::wait(loop, nine.tell({"W", "0"}));
 
     while (loop.turn()) {}
 
     SAME(console->written, std::string{});
 
-    nine.away(false);
+    nine.set_away(false);
 
     SAME(console->written, std::string{"\x1b]9;W: 0\x07"});
 
     console->written.clear();
     tal::wait(loop, nine.tell({"C", "3"}));
-    nine.closed();
+    nine.close();
 
     SAME(console->written, std::string{"\x1b]9;C: 3\x07"});
 

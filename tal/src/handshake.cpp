@@ -36,16 +36,16 @@ constexpr std::string_view refusal = "The other side does not share the key.";
 constexpr std::size_t wide = 32;
 
 // Appends `what` to `into`.
-void appended(Bytes& into, const Bytes& what) { into.insert(into.end(), what.begin(), what.end()); }
+void append(Bytes& into, const Bytes& what) { into.insert(into.end(), what.begin(), what.end()); }
 
 // Appends `what` to `into` after its length in four bytes, so that two ways of cutting one text
 // give HKDF different input.
-void framed(Bytes& into, const Bytes& what) {
+void append_framed(Bytes& into, const Bytes& what) {
     const auto much = static_cast<std::uint32_t>(what.size());
 
     for (int shift = 24; shift >= 0; shift -= 8) into.push_back(static_cast<std::byte>((much >> shift) & 0xff));
 
-    appended(into, what);
+    append(into, what);
 }
 
 // `much` bytes of `from` at `at`; a message too short is the refusal.
@@ -95,7 +95,7 @@ public:
 
             Bytes made = answering_;
 
-            appended(made, confirm_answering_);
+            append(made, confirm_answering_);
 
             return made;
         }
@@ -118,7 +118,7 @@ public:
 
             calling_ = one;
             answering_ = mine_->mine();
-            derived_from(one);
+            derive_from(one);
             step_ = 1;
 
             return;
@@ -128,7 +128,7 @@ public:
             if (one.size() != 2 * wide) throw Trouble{Kind::denied, std::string{refusal}};
 
             answering_ = slice(one, 0, wide);
-            derived_from(answering_);
+            derive_from(answering_);
 
             if (!crypto::same(slice(one, wide, wide), confirm_answering_)) throw Trouble{Kind::denied, std::string{refusal}};
 
@@ -161,16 +161,16 @@ public:
 
 private:
     // The keys and confirmations from the other side's ephemeral half `theirs`.
-    void derived_from(const Bytes& theirs) {
+    void derive_from(const Bytes& theirs) {
         std::optional<Bytes> shared = mine_->shared(theirs);
 
         if (!shared) throw Trouble{Kind::denied, std::string{refusal}};
 
         Bytes info = bytes("talcite keyed 1");
 
-        framed(info, bytes(context_));
-        framed(info, calling_);
-        framed(info, answering_);
+        append_framed(info, bytes(context_));
+        append_framed(info, calling_);
+        append_framed(info, answering_);
 
         Bytes made = crypto::derived(crypto::Sum::sha512, key_, *shared, info, 4 * wide);
         const Bytes calling = slice(made, 0, wide);

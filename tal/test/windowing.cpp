@@ -119,14 +119,14 @@ struct Program {
         first = &row.children().add<tal::Button>(left);
         second = &row.children().add<tal::Button>(right);
 
-        heard(left);
-        heard(right);
+        note_run(left);
+        note_run(right);
 
         scene.show(document);
     }
 
     // Records the runs of `one` by its text.
-    void heard(const std::shared_ptr<Action>& one) {
+    void note_run(const std::shared_ptr<Action>& one) {
         hooks.add(one->on<Run>([this](Run& what) { ran.push_back(what.action.text()); }));
     }
 
@@ -134,7 +134,7 @@ struct Program {
     std::shared_ptr<Action> action(std::string text, std::optional<char32_t> letter = std::nullopt) {
         auto made = std::make_shared<Action>(std::move(text), letter);
 
-        heard(made);
+        note_run(made);
 
         return made;
     }
@@ -353,7 +353,7 @@ TRIAL("Window: bound actions run on their shortcuts and letters") {
     auto save = std::make_shared<Action>("Save", U's', Key{Code::f2});
     auto gone = program.action("Gone", U'g');
 
-    program.heard(save);
+    program.note_run(save);
     gone->enable(false);
 
     auto made = std::make_shared<Window>("Edit", Modal::yes);

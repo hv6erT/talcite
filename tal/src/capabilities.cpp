@@ -397,7 +397,7 @@ void Capabilities::parse_answers(std::string_view bytes) const {
 
     std::vector<vt::Token> tokens;
 
-    held.reader.fed(bytes, std::chrono::steady_clock::now(), tokens);
+    held.reader.feed(bytes, std::chrono::steady_clock::now(), tokens);
 
     for (const vt::Token& one : tokens) {
         if (const auto* csi = std::get_if<vt::Csi>(&one.what)) {

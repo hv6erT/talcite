@@ -14,7 +14,7 @@
 // What the bytes from the terminal mean: keys, the mouse, the wheel, pastes and the terminal's
 // focus. The syntax is read by `vt::Reader`; here each token gets its meaning, or none when it is
 // a terminal's answer or something no key sends. The decoder knows neither the tree nor the clock:
-// it gets bytes with the moment they came and gives values, and `dispatched` turns a value into an
+// it gets bytes with the moment they came and gives values, and `dispatch` turns a value into an
 // event for a root. `Term` can thus take the current root for every value, and a key in the middle
 // of a read that switches the screen sends the rest to the new one.
 //
@@ -453,13 +453,13 @@ Decoder::Decoder() : held_(std::make_unique<Held>()) {}
 
 // SGR reports read as pixels of `cell`, which the terminal was asked for (1016), or as cells again
 // with none. A report then gives its cell and the pixel itself.
-void Decoder::pixels(std::optional<Size> cell) { held_->cell = cell && cell->wide > 0 && cell->high > 0 ? cell : std::nullopt; }
+void Decoder::set_pixel_cell(std::optional<Size> cell) { held_->cell = cell && cell->wide > 0 && cell->high > 0 ? cell : std::nullopt; }
 
 // While on, a measurement of the cell (`Measured`) becomes the cell of the SGR pixel reports at
 // once, so that a report in the same read right behind it counts by the new cell already. The
 // application turns it on when it takes measurements itself and tells the decoder the same cell
 // afterwards.
-void Decoder::following(bool on) { held_->following = on; }
+void Decoder::set_following(bool on) { held_->following = on; }
 
 Decoder::~Decoder() = default;
 
@@ -468,7 +468,7 @@ Decoder::~Decoder() = default;
 std::vector<Heard> Decoder::fed(std::string_view bytes, std::chrono::steady_clock::time_point now) {
     std::vector<vt::Token> tokens;
 
-    held_->reader.fed(bytes, now, tokens);
+    held_->reader.feed(bytes, now, tokens);
 
     return held_->heard(tokens);
 }
@@ -482,14 +482,14 @@ std::optional<std::chrono::steady_clock::time_point> Decoder::due() const { retu
 std::vector<Heard> Decoder::lapsed(std::chrono::steady_clock::time_point now) {
     std::vector<vt::Token> tokens;
 
-    held_->reader.lapsed(now, tokens);
+    held_->reader.settle_lapsed(now, tokens);
 
     return held_->heard(tokens);
 }
 
 // Delivers a value to the document: a key, the mouse, the wheel (along its axis), a paste or the
 // focus of the terminal's window. A measurement is the application's, and the document gets none.
-void dispatched(const Heard& one, Document& onto) {
+void dispatch(const Heard& one, Document& onto) {
     static_assert(std::variant_size_v<Heard> == 6, "every value a decoder gives is delivered here");
 
     if (const auto* struck = std::get_if<Struck>(&one)) {

@@ -17,10 +17,10 @@ public:
     Watch(const Watch&) = delete;
     Watch& operator=(const Watch&) = delete;
 
-    void begun(std::string_view named);
+    void begin(std::string_view named);
 
 private:
-    void watched();
+    void watch();
 
     std::chrono::seconds limit_;
     std::mutex guard_;

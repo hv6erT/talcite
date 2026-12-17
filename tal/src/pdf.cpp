@@ -544,7 +544,7 @@ Task<Bytes> File::fetched(std::uint64_t at, std::size_t much) {
 
     if (clamped > first_window) {
         if (clamped > budget_ - fetched_) {
-            out_.damaged();
+            out_.damage();
 
             co_return Bytes{};
         }
@@ -566,7 +566,7 @@ std::optional<std::uint64_t> File::shifted(std::uint64_t at) const {
 
 // The header: where "%PDF-" stands among the first bytes, which is where the file starts, and the
 // version after it.
-Task<void> File::headed() {
+Task<void> File::read_header() {
     const Bytes head = co_await fetched(0, head_room);
     const std::optional<std::size_t> at = found(head, "%PDF-");
 
@@ -627,7 +627,7 @@ Task<bool> File::chained(std::uint64_t first) {
         if (!got && moved) got = co_await section(*moved);
 
         if (!got) {
-            if (any) out_.damaged();
+            if (any) out_.damage();
 
             break;
         }
@@ -643,12 +643,12 @@ Task<bool> File::chained(std::uint64_t first) {
 
             if (!stream && stream_moved) stream = co_await streamed(*stream_moved);
 
-            if (stream) placed(stream->entries);
-            else out_.damaged();
+            if (stream) place_entries(stream->entries);
+            else out_.damage();
         }
 
-        placed(got->entries);
-        merged(got->trailer);
+        place_entries(got->entries);
+        merge_trailer(got->trailer);
 
         any = true;
 
@@ -823,7 +823,7 @@ Task<std::optional<Section>> File::streamed(std::uint64_t at) {
 
     for (const auto& [start, count] : ranges) {
         if (start < 0 || count < 0 || static_cast<std::uint64_t>(start) + static_cast<std::uint64_t>(count) > most_numbers) {
-            out_.damaged();
+            out_.damage();
 
             break;
         }
@@ -835,7 +835,7 @@ Task<std::optional<Section>> File::streamed(std::uint64_t at) {
         const auto after = given.lower_bound(from);
 
         if ((after != given.end() && after->first < to) || (after != given.begin() && std::prev(after)->second > from)) {
-            out_.damaged();
+            out_.damage();
 
             break;
         }
@@ -865,7 +865,7 @@ Task<std::optional<Section>> File::streamed(std::uint64_t at) {
         }
 
         if (short_of) {
-            out_.damaged();
+            out_.damage();
 
             break;
         }
@@ -878,7 +878,7 @@ Task<std::optional<Section>> File::streamed(std::uint64_t at) {
 
 // Takes the entries of a section for every object not yet placed: sections come newest first, so
 // what is already there is newer.
-void File::placed(const std::vector<std::pair<std::uint32_t, Place>>& entries) {
+void File::place_entries(const std::vector<std::pair<std::uint32_t, Place>>& entries) {
     for (const auto& [number, place] : entries) places_.try_emplace(number, place);
 }
 
@@ -886,7 +886,7 @@ void File::placed(const std::vector<std::pair<std::uint32_t, Place>>& entries) {
 // trailer of a quarter of a million keys, merged key by key into one that keeps them all, would
 // make tens of billions of comparisons. Each key is a step, and so is each comparison with a key
 // kept.
-void File::merged(const Dict& older) {
+void File::merge_trailer(const Dict& older) {
     for (const Entry& one : older.entries) {
         ++looks_;
 
@@ -914,7 +914,7 @@ Task<void> File::rebuild() {
     if (rebuilt_) co_return;
 
     rebuilt_ = true;
-    out_.damaged();
+    out_.damage();
 
     if (size_ > most_scanned) co_return;
 
@@ -928,7 +928,7 @@ Task<void> File::rebuild() {
         const Bytes text = co_await fetched(at, scan_chunk);
         const bool last = text.size() < scan_chunk;
 
-        scanned(text, at, last ? text.size() : scan_chunk - scan_overlap / 2, scan);
+        scan_text(text, at, last ? text.size() : scan_chunk - scan_overlap / 2, scan);
 
         if (last) break;
     }
@@ -954,7 +954,7 @@ Task<void> File::rebuild() {
 
             std::optional<Object> one = syntax.object();
 
-            if (one && std::holds_alternative<Dict>(one->value)) merged(std::get<Dict>(one->value));
+            if (one && std::holds_alternative<Dict>(one->value)) merge_trailer(std::get<Dict>(one->value));
 
             continue;
         }
@@ -964,10 +964,10 @@ Task<void> File::rebuild() {
         const std::optional<Object> one = co_await indirect(head.first, *head.second);
         const Stream* stream = one ? pdf::stream_of(*one) : nullptr;
 
-        if (stream != nullptr && pdf::named(stream->dict.find("Type"), "XRef")) merged(stream->dict);
+        if (stream != nullptr && pdf::named(stream->dict.find("Type"), "XRef")) merge_trailer(stream->dict);
     }
 
-    merged(before);
+    merge_trailer(before);
 
     std::size_t indexed = 0;
 
@@ -1031,7 +1031,7 @@ Task<bool> File::catalogued(std::uint32_t number) {
 // Words in the first half of the overlap of a chunk after the first belong to the chunk before.
 // The number and generation before "obj" are looked for at most half the overlap back, wherever
 // the word lies, so that every word is judged on bytes its own chunk holds.
-void File::scanned(const Bytes& text, std::uint64_t at, std::size_t to, Scan& into) {
+void File::scan_text(const Bytes& text, std::uint64_t at, std::size_t to, Scan& into) {
     const std::size_t from = at == 0 ? 0 : scan_overlap / 2;
 
     for (std::optional<std::size_t> word = found(text, "trailer", from); word && *word < to; word = found(text, "trailer", *word + 1)) {
@@ -1212,7 +1212,7 @@ Task<const Object*> File::numbered(std::uint32_t number) {
     Loaded made = co_await loaded(number);
 
     if (!made.object && !made.missing) {
-        out_.damaged();
+        out_.damage();
 
         if (!rebuilt_ && !settled_) {
             co_await rebuild();
@@ -1297,12 +1297,12 @@ Task<const Packed*> File::unpacked(std::uint32_t number) {
         const std::optional<std::int64_t> offset = inside ? syntax.integer() : std::nullopt;
 
         if (!offset || *inside < 0 || static_cast<std::uint64_t>(*inside) >= most_numbers || *offset < 0) {
-            out_.damaged();
+            out_.damage();
 
             break;
         }
 
-        if (*offset >= objects) out_.damaged();
+        if (*offset >= objects) out_.damage();
 
         const auto begins = static_cast<std::uint32_t>(std::min<std::int64_t>(*offset, objects));
 
@@ -1321,7 +1321,7 @@ Task<const Packed*> File::unpacked(std::uint32_t number) {
         Slot& slot = pack.table[order[one]];
 
         if (one > 0 && pack.table[order[one - 1]].at == slot.at) {
-            out_.damaged();
+            out_.damage();
 
             continue;
         }
@@ -1394,7 +1394,7 @@ Task<std::optional<Bytes>> File::ended(std::uint64_t at) {
             if (!made.empty() && made.back() == std::byte{'\n'}) made.pop_back();
             if (!made.empty() && made.back() == std::byte{'\r'}) made.pop_back();
 
-            out_.damaged();
+            out_.damage();
 
             co_return made;
         }
@@ -1489,17 +1489,17 @@ std::optional<Bytes> File::inflated(const Bytes& packed) {
 
     try {
         for (std::size_t at = 0; at < packed.size() && !inflater.ended() && made.size() <= most; at += piece)
-            inflater.fed(std::span<const std::byte>{packed}.subspan(at, std::min(piece, packed.size() - at)), made);
+            inflater.feed(std::span<const std::byte>{packed}.subspan(at, std::min(piece, packed.size() - at)), made);
     } catch (const Trouble&) {
         whole = false;
     }
 
-    out_.unpacked(made.size());
+    out_.count_unpacked(made.size());
 
     if (made.size() > most_packet || made.size() > left) return std::nullopt;
 
     if (!whole || !inflater.ended()) {
-        out_.damaged();
+        out_.damage();
 
         if (made.empty()) return std::nullopt;
     }
@@ -1514,7 +1514,7 @@ std::optional<Bytes> File::charged(std::optional<Bytes> data) {
 
     const std::uint64_t left = out_.unpackable();
 
-    out_.unpacked(data->size());
+    out_.count_unpacked(data->size());
 
     if (data->size() > most_packet || data->size() > left) return std::nullopt;
 
@@ -1550,7 +1550,7 @@ Task<std::vector<Leaf>> File::paged(const Object& root) {
 
         if (ref) {
             if (!visited.insert(ref->number).second) {
-                out_.damaged();
+                out_.damage();
 
                 continue;
             }
@@ -1593,7 +1593,7 @@ Task<std::vector<Leaf>> File::paged(const Object& root) {
         if (list == nullptr) continue;
 
         if (step.depth >= tree_depth || !walked.insert(list).second) {
-            out_.damaged();
+            out_.damage();
 
             continue;
         }
@@ -1603,7 +1603,7 @@ Task<std::vector<Leaf>> File::paged(const Object& root) {
 
             const std::optional<Ref> child = pdf::ref_of(*kid);
 
-            if (child && visited.contains(child->number)) out_.damaged();
+            if (child && visited.contains(child->number)) out_.damage();
             else steps.push_back(Step{&*kid, here, step.depth + 1});
         }
     }
@@ -1623,7 +1623,7 @@ Task<std::vector<Leaf>> File::leaves(const Dict& catalog) {
 // One page: its size as shown (the crop box within the media box, times the user unit, turned by
 // the rotation), whether it carries text, and its links. A size that overflows is no size; the page
 // still counts. An array of annotations that pages share (a broken file) is counted once.
-Task<void> File::page(const Dict& leaf, const Inherited& from) {
+Task<void> File::read_page(const Dict& leaf, const Inherited& from) {
     Box shown = from.media;
 
     if (from.crop) {
@@ -1646,7 +1646,7 @@ Task<void> File::page(const Dict& leaf, const Inherited& from) {
 
     if (turned == 90 || turned == 270) std::swap(width, height);
 
-    if (std::isfinite(width) && std::isfinite(height)) sheet(width, height);
+    if (std::isfinite(width) && std::isfinite(height)) count_sheet(width, height);
 
     ++document_.pages;
 
@@ -1671,7 +1671,7 @@ Task<void> File::page(const Dict& leaf, const Inherited& from) {
 
 // Counts a page of the size into its sheet: sizes within a point of each other are one size,
 // because writers round differently (595.276 and 595.28 are both A4).
-void File::sheet(double width, double height) {
+void File::count_sheet(double width, double height) {
     for (Sheet& one : document_.sheets) {
         if (std::abs(one.width - width) < 1 && std::abs(one.height - height) < 1) {
             ++one.pages;
@@ -1705,7 +1705,7 @@ Task<bool> File::lettered(const Object* resources, std::size_t depth) {
         for (const Entry& one : fonts->entries) {
             ++looks_;
 
-            co_await font(one.value);
+            co_await count_font(one.value);
         }
 
     if (depth < form_depth) {
@@ -1770,7 +1770,7 @@ Task<bool> File::formed(const Object& value, std::size_t depth) {
 // Counts a font once, and whether it is embedded. One by reference is known by its number; one
 // written directly is met only from the dictionary of fonts that holds it, which `lettered` goes
 // through once.
-Task<void> File::font(const Object& value) {
+Task<void> File::count_font(const Object& value) {
     const std::optional<Ref> ref = pdf::ref_of(value);
 
     if (ref && !fonts_.insert(ref->number).second) co_return;
@@ -1819,7 +1819,7 @@ Task<bool> File::embedded(const Dict* font) {
 // Counts the bookmarks (the outline items, ISO 32000-2, 12.3.3) by walking them, children and
 // siblings, because `/Count` says how many are open, not how many there are. An item met twice is a
 // loop and marks the file damaged.
-Task<void> File::bookmarked(const Dict& catalog) {
+Task<void> File::count_bookmarks(const Dict& catalog) {
     const Object* listed = co_await resolved(catalog.find("Outlines"));
     const Dict* outlines = pdf::dict_of(*listed);
 
@@ -1840,7 +1840,7 @@ Task<void> File::bookmarked(const Dict& catalog) {
         const std::optional<Ref> ref = pdf::ref_of(*item);
 
         if (ref && !seen.insert(ref->number).second) {
-            out_.damaged();
+            out_.damage();
 
             continue;
         }
@@ -1859,7 +1859,7 @@ Task<void> File::bookmarked(const Dict& catalog) {
 
 // The fields of the document information dictionary, in file order, as text: dates stay as PDF
 // writes them ("D:20260302141137+01'00'"), because the meaning is the caller's.
-Task<void> File::informed() {
+Task<void> File::read_info() {
     const Object* listed = co_await resolved(trailer_.find("Info"));
     const Dict* info = pdf::dict_of(*listed);
 
@@ -1870,8 +1870,8 @@ Task<void> File::informed() {
 
         const Object* value = co_await resolved(&one.value);
 
-        if (const std::string* text = pdf::string_of(*value)) out_.field(Scheme::pdf, cleaned(one.key), pdf::text_of(*text));
-        else if (const Name* name = pdf::name_of(*value)) out_.field(Scheme::pdf, cleaned(one.key), cleaned(name->text));
+        if (const std::string* text = pdf::string_of(*value)) out_.add_field(Scheme::pdf, cleaned(one.key), pdf::text_of(*text));
+        else if (const Name* name = pdf::name_of(*value)) out_.add_field(Scheme::pdf, cleaned(one.key), cleaned(name->text));
     }
 }
 
@@ -1881,7 +1881,7 @@ Task<void> File::informed() {
 // the root itself was being read, which found the catalog that the trailer now names. Gives the
 // catalog, or nothing for an encrypted file or one without a catalog.
 Task<const Dict*> File::opened() {
-    co_await headed();
+    co_await read_header();
 
     const std::optional<std::uint64_t> start = co_await started();
 
@@ -1936,7 +1936,7 @@ Task<void> File::read() {
 
         const std::vector<Leaf> pages = co_await leaves(*catalog);
 
-        for (const Leaf& one : pages) co_await page(*one.page, one.from);
+        for (const Leaf& one : pages) co_await read_page(*one.page, one.from);
 
         if (document_.pages == 0) {
             const Object* tree = co_await resolved(catalog->find("Pages"));
@@ -1952,7 +1952,7 @@ Task<void> File::read() {
             if (count && *count > 0) document_.pages = static_cast<std::uint32_t>(std::min<std::int64_t>(*count, most_pages));
         }
 
-        co_await bookmarked(*catalog);
+        co_await count_bookmarks(*catalog);
 
         const Object* acro = co_await resolved(catalog->find("AcroForm"));
         const Dict* form = pdf::dict_of(*acro);
@@ -1965,7 +1965,7 @@ Task<void> File::read() {
         }
     }
 
-    co_await informed();
+    co_await read_info();
 
     out_.into.document = std::move(document_);
 }
@@ -1988,7 +1988,7 @@ Task<bool> pdf_at(Reader& from, std::uint64_t size) {
 
 // Describes a PDF document of `size` bytes; a request for a picture gets nothing, because a
 // document's pictures are not embedded metadata.
-Task<void> pdf_document(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_pdf(Reader& from, std::uint64_t size, Gathered& out) {
     if (out.wanted) co_return;
 
     File file{from, size, out};

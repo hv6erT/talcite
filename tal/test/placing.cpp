@@ -81,7 +81,7 @@ struct Laid {
     }
 
     // Makes a frame.
-    void framed() { (void)document.make_frame(); }
+    void make_frame() { (void)document.make_frame(); }
 };
 
 // Children with weight 0 get what they want in order, those with a weight their least and then the
@@ -94,7 +94,7 @@ TRIAL("Row: fixed children first, then the weighted share the rest by their weig
     Block& two = laid.block({1, 1}, Share{2, 0});
     Block& last = laid.block({5, 1});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(fixed.area() == (Area{{0, 0}, {4, 3}}));
     OUGHT(one.area() == (Area{{5, 0}, {8, 3}}));
@@ -139,7 +139,7 @@ TRIAL("Row: without room the first children take what there is") {
     Block& weighted = laid.block({1, 1}, Share{1, 3});
     Block& second = laid.block({6, 1});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(first.area() == (Area{{0, 0}, {6, 1}}));
     OUGHT(second.area() == (Area{{8, 0}, {2, 1}}));
@@ -150,7 +150,7 @@ TRIAL("Row: without room the first children take what there is") {
     Block& greedy = two.block({1, 1}, Share{1, 3});
     Block& after = two.block({1, 1}, Share{1, 0});
 
-    two.framed();
+    two.make_frame();
 
     OUGHT(fixed.area() == (Area{{0, 0}, {3, 1}}));
     OUGHT(greedy.area() == (Area{{3, 0}, {2, 1}}));
@@ -167,28 +167,28 @@ TRIAL("Row: children that yield give up their place first when the room is short
     Block& size = laid.block({5, 1}, Share{0, 0, 1});
     Block& date = laid.block({6, 1}, Share{0, 0, 2});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(name.area() == (Area{{0, 0}, {8, 1}}));
     OUGHT(size.area() == (Area{{9, 0}, {5, 1}}));
     OUGHT(date.area() == (Area{{15, 0}, {6, 1}}));
 
     laid.document.set_display({.screen = {15, 1}, .colors = Colors::rgb, .unicode = true});
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(name.area() == (Area{{0, 0}, {9, 1}}));
     OUGHT(size.area() == (Area{{10, 0}, {5, 1}}));
     OUGHT(date.area().size == (Size{0, 0}));
 
     laid.document.set_display({.screen = {9, 1}, .colors = Colors::rgb, .unicode = true});
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(name.area() == (Area{{0, 0}, {9, 1}}));
     OUGHT(size.area().size == (Size{0, 0}));
     OUGHT(date.area().size == (Size{0, 0}));
 
     laid.document.set_display({.screen = {5, 1}, .colors = Colors::rgb, .unicode = true});
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(name.area() == (Area{{0, 0}, {5, 1}}));
 
@@ -197,7 +197,7 @@ TRIAL("Row: children that yield give up their place first when the room is short
     Block& second = equal.block({4, 1}, Share{0, 0, 1});
     Block& third = equal.block({4, 1});
 
-    equal.framed();
+    equal.make_frame();
 
     OUGHT(first.area() == (Area{{0, 0}, {4, 1}}));
     OUGHT(second.area().size == (Size{0, 0}));
@@ -212,7 +212,7 @@ TRIAL("Column: children down by the same rule, the content over its bars") {
     Block& rule = laid.block({20, 1});
     Block& status = laid.block({5, 1});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(content.area() == (Area{{0, 0}, {20, 8}}));
     OUGHT(rule.area() == (Area{{0, 8}, {20, 1}}));
@@ -227,7 +227,7 @@ TRIAL("Share: a new share lays the parent out again, negative parts count as zer
     Block& one = laid.block({2, 1});
     Block& two = laid.block({2, 1});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(two.area() == (Area{{2, 0}, {2, 1}}));
 
@@ -235,7 +235,7 @@ TRIAL("Share: a new share lays the parent out again, negative parts count as zer
 
     OUGHT(laid.document.due());
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(one.area() == (Area{{0, 0}, {10, 1}}));
     OUGHT(two.area() == (Area{{10, 0}, {2, 1}}));
@@ -258,7 +258,7 @@ TRIAL("Grid: tracks by their children and weights, cells put and cells taken in 
     laid.layout->at(spanning, Spot{1, 2}, Size{2, 1});
     laid.layout->at(corner, Spot{2, 0});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(wide.area() == (Area{{0, 0}, {4, 2}}));
     OUGHT(corner.area() == (Area{{18, 0}, {2, 2}}));
@@ -277,7 +277,7 @@ TRIAL("Grid: children without a free cell get no room") {
     laid.layout->at(two, Spot{0, 0});
     laid.layout->at(three, Spot{0, 0});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(two.area() == (Area{{0, 0}, {1, 1}}));
     OUGHT(one.area() == (Area{{1, 0}, {1, 1}}));
@@ -285,7 +285,7 @@ TRIAL("Grid: children without a free cell get no room") {
 
     laid.layout->at(three, Spot{1, 0});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(three.area() == (Area{{1, 0}, {1, 1}}));
     OUGHT(one.area().size == (Size{0, 0}));
@@ -303,7 +303,7 @@ TRIAL("Grid: a spanning child does not size its tracks") {
     laid.layout->at(left, Spot{0, 1});
     laid.layout->at(right, Spot{1, 1});
 
-    laid.framed();
+    laid.make_frame();
 
     OUGHT(spanning.area() == (Area{{0, 0}, {7, 1}}));
     OUGHT(right.area() == (Area{{3, 1}, {4, 1}}));
@@ -336,7 +336,7 @@ TRIAL("Align: the child at an edge or in the middle along the axis") {
         Laid<Align> laid{Size{11, 5}, axis, where};
         Block& one = laid.block({4, 2});
 
-        laid.framed();
+        laid.make_frame();
 
         return one.area();
     };
@@ -350,7 +350,7 @@ TRIAL("Align: the child at an edge or in the middle along the axis") {
     Laid<Align> big{Size{3, 3}, Axis::horizontal, Edge::end};
     Block& wide = big.block({8, 1});
 
-    big.framed();
+    big.make_frame();
 
     OUGHT(wide.area() == (Area{{0, 0}, {3, 3}}));
     OUGHT(big.layout->measured(Limits{{0, 0}, {3, 3}}) == (Size{3, 1}));

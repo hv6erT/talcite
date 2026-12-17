@@ -127,7 +127,7 @@ struct Told {
 // The extra fields `field` of an entry into `told`: the ZIP64 sizes and offset in the order the
 // format gives them, each only where its 32-bit field is full; the extended timestamp; and the
 // Unicode path, which counts only when its CRC-32 is that of the stored name.
-void extras(std::span<const std::byte> field, Told& told) {
+void read_extras(std::span<const std::byte> field, Told& told) {
     for (std::size_t at = 0; at + 4 <= field.size();) {
         const std::uint64_t id = le(field, at, 2);
         const auto much = static_cast<std::size_t>(le(field, at + 2, 2));
@@ -187,7 +187,7 @@ Member member_of(const Told& told) {
 // least its fixed part) and packed data end before the next member's header begins, and the last
 // before the central directory at `directory`. One packed kernel read as thousands of members is
 // the trick of a zip bomb (petabytes out of megabytes), never the work of a packer.
-void apart_in(const Archive::Held& held, std::uint64_t directory) {
+void check_apart(const Archive::Held& held, std::uint64_t directory) {
     std::vector<std::pair<std::uint64_t, std::uint64_t>> spans;
 
     spans.reserve(held.spots.size());
@@ -281,7 +281,7 @@ Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size) {
         if (at + central_size + name + extra + comment > table.size()) throw Trouble{Kind::malformed, "The central directory is damaged.", held.where.text()};
 
         told.raw = text::of(std::span<const std::byte>{table}.subspan(at + central_size, name));
-        extras(std::span<const std::byte>{table}.subspan(at + central_size + name, extra), told);
+        read_extras(std::span<const std::byte>{table}.subspan(at + central_size + name, extra), told);
 
         held.members.push_back(member_of(told));
         held.spots.push_back(Spot{told.offset + shift, told.packed, told.crc, static_cast<std::uint16_t>(told.method)});
@@ -289,7 +289,7 @@ Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size) {
         at += central_size + name + extra + comment;
     }
 
-    apart_in(held, offset + shift);
+    check_apart(held, offset + shift);
 }
 
 }

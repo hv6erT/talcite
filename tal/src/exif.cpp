@@ -241,15 +241,15 @@ private:
 
     [[nodiscard]] Task<std::optional<Bytes>> data(const Entry& entry);
 
-    [[nodiscard]] Task<void> fields(std::string_view group, const std::vector<Entry>& entries);
+    [[nodiscard]] Task<void> read_fields(std::string_view group, const std::vector<Entry>& entries);
 
-    [[nodiscard]] Task<void> dimensions(const std::vector<Entry>& entries);
+    [[nodiscard]] Task<void> read_dimensions(const std::vector<Entry>& entries);
 
-    [[nodiscard]] Task<void> thumbnail(const std::vector<Entry>& entries);
+    [[nodiscard]] Task<void> read_thumbnail(const std::vector<Entry>& entries);
 
-    void previewing(const std::vector<Entry>& entries, bool sub);
+    void note_preview(const std::vector<Entry>& entries, bool sub);
 
-    [[nodiscard]] Task<void> jpeg_at(std::uint64_t offset, std::uint64_t length, std::string_view said);
+    [[nodiscard]] Task<void> enter_jpeg_at(std::uint64_t offset, std::uint64_t length, std::string_view said);
 
     [[nodiscard]] std::uint32_t number(const Entry& entry) const;
 
@@ -270,7 +270,7 @@ private:
 // The header: "II" or "MM", 42 (or the marks of raw files built on TIFF: "RO" of Olympus, "SR" of
 // Olympus too, 0x55 of Panasonic), and the offset of IFD0. False when there is no TIFF here.
 Task<bool> Tiff::headed() {
-    co_await walk_.need(8);
+    co_await walk_.load(8);
 
     const Bytes head = walk_.bytes(8);
 
@@ -316,12 +316,12 @@ Task<std::optional<std::vector<Entry>>> Tiff::directory(std::uint64_t offset, st
     if (offset == 0 || offset >= walk_.end() - base_ || !seen_.insert(offset).second) co_return std::nullopt;
 
     walk_.seek(base_ + offset);
-    co_await walk_.need(2);
+    co_await walk_.load(2);
 
     const Bytes head = walk_.bytes(2);
 
     if (head.size() < 2) {
-        out_.damaged();
+        out_.damage();
 
         co_return std::nullopt;
     }
@@ -329,12 +329,12 @@ Task<std::optional<std::vector<Entry>>> Tiff::directory(std::uint64_t offset, st
     const auto many = static_cast<std::size_t>(unsigned_at(head, 0, 2, big_));
 
     if (many > most_entries) {
-        out_.damaged();
+        out_.damage();
 
         co_return std::nullopt;
     }
 
-    co_await walk_.need(12 * many + 4);
+    co_await walk_.load(12 * many + 4);
 
     const Bytes body = walk_.bytes(12 * many);
     std::vector<Entry> made;
@@ -355,7 +355,7 @@ Task<std::optional<std::vector<Entry>>> Tiff::directory(std::uint64_t offset, st
         *following = next.size() == 4 ? unsigned_at(next, 0, 4, big_) : 0;
     }
 
-    if (body.size() < 12 * many) out_.damaged();
+    if (body.size() < 12 * many) out_.damage();
 
     co_return made;
 }
@@ -377,7 +377,7 @@ Task<std::optional<Bytes>> Tiff::data(const Entry& entry) {
     const std::uint64_t offset = unsigned_at(entry.raw, 0, 4, big_);
 
     if (offset > walk_.end() - base_ || much > walk_.end() - base_ - offset || much > walk_.end() - base_ + most_spare - read_) {
-        out_.damaged();
+        out_.damage();
 
         co_return std::nullopt;
     }
@@ -388,7 +388,7 @@ Task<std::optional<Bytes>> Tiff::data(const Entry& entry) {
     Bytes made = co_await walk_.take(much);
 
     if (made.size() < much) {
-        out_.damaged();
+        out_.damage();
 
         co_return std::nullopt;
     }
@@ -401,7 +401,7 @@ Task<std::optional<Bytes>> Tiff::data(const Entry& entry) {
 // to the EXIF or the GPS directory, or to the interoperability directory in EXIF, reads that
 // directory where the pointer stands, so the fields come in the order exiv2 gives them. XMP, IPTC
 // and Photoshop's resources standing in IFD0 are kept to be read after the structure.
-Task<void> Tiff::fields(std::string_view group, const std::vector<Entry>& entries) {
+Task<void> Tiff::read_fields(std::string_view group, const std::vector<Entry>& entries) {
     std::optional<double> latitude;
     std::optional<double> longitude;
     std::optional<double> altitude;
@@ -419,7 +419,7 @@ Task<void> Tiff::fields(std::string_view group, const std::vector<Entry>& entrie
         if (exif_pointer || gps_pointer || iop_pointer) {
             const std::optional<std::vector<Entry>> inner = co_await directory(number(entry), nullptr);
 
-            if (inner) co_await fields(exif_pointer ? "Photo" : gps_pointer ? "GPSInfo" : "Iop", *inner);
+            if (inner) co_await read_fields(exif_pointer ? "Photo" : gps_pointer ? "GPSInfo" : "Iop", *inner);
 
             continue;
         }
@@ -492,7 +492,7 @@ Task<void> Tiff::fields(std::string_view group, const std::vector<Entry>& entrie
             if (under != 0) altitude = static_cast<double>(unsigned_at(*given, 0, 4, big_)) / static_cast<double>(under);
         }
 
-        out_.field(Scheme::exif, key, std::move(*value));
+        out_.add_field(Scheme::exif, key, std::move(*value));
     }
 
     if (group == "Photo" && !stamp.empty()) shot_.exif.taken = iso(stamp, offset);
@@ -508,8 +508,8 @@ Task<void> Tiff::fields(std::string_view group, const std::vector<Entry>& entrie
 
 // The dimensions of the image a TIFF file holds: IFD0's, unless IFD0 says it is a reduced image
 // (bit 0 of NewSubfileType), as DNG's preview is; then the first sub-image that is not reduced. On
-// the way the previews of IFD0 and of the sub-images are noted (`previewing`).
-Task<void> Tiff::dimensions(const std::vector<Entry>& entries) {
+// the way the previews of IFD0 and of the sub-images are noted (`note_preview`).
+Task<void> Tiff::read_dimensions(const std::vector<Entry>& entries) {
     const auto sized = [this](const std::vector<Entry>& those) {
         const Entry* wide = found(those, 0x0100);
         const Entry* high = found(those, 0x0101);
@@ -525,7 +525,7 @@ Task<void> Tiff::dimensions(const std::vector<Entry>& entries) {
     const bool reduced = kind != nullptr && (number(*kind) & 1) != 0;
     bool full = false;
 
-    previewing(entries, false);
+    note_preview(entries, false);
 
     if (!reduced) {
         sized(entries);
@@ -545,7 +545,7 @@ Task<void> Tiff::dimensions(const std::vector<Entry>& entries) {
 
         const Entry* sub_kind = found(*sub, 0x00fe);
 
-        previewing(*sub, true);
+        note_preview(*sub, true);
 
         if (!full && (sub_kind == nullptr || (number(*sub_kind) & 1) == 0)) {
             sized(*sub);
@@ -557,7 +557,7 @@ Task<void> Tiff::dimensions(const std::vector<Entry>& entries) {
 // Notes the preview in JPEG of a directory, when it holds one: old JPEG (Compression 6), or JPEG
 // (7) of an image that says it is reduced (NewSubfileType), at JPEGInterchangeFormat or in a single
 // strip. `sub` says the directory is a sub-image, which must say it is reduced in any case.
-void Tiff::previewing(const std::vector<Entry>& entries, bool sub) {
+void Tiff::note_preview(const std::vector<Entry>& entries, bool sub) {
     const Entry* compression = found(entries, 0x0103);
     const Entry* kind = found(entries, 0x00fe);
     const bool reduced = kind != nullptr && (number(*kind) & 1) != 0;
@@ -581,20 +581,20 @@ void Tiff::previewing(const std::vector<Entry>& entries, bool sub) {
 
 // The thumbnail of IFD1: a JPEG at JPEGInterchangeFormat, as long as JPEGInterchangeFormatLength,
 // entered as a picture and handed over when its bytes are wanted.
-Task<void> Tiff::thumbnail(const std::vector<Entry>& entries) {
+Task<void> Tiff::read_thumbnail(const std::vector<Entry>& entries) {
     const Entry* at = found(entries, 0x0201);
     const Entry* long_ = found(entries, 0x0202);
 
     if (at == nullptr || long_ == nullptr) co_return;
 
-    co_await jpeg_at(number(*at), number(*long_), "thumbnail");
+    co_await enter_jpeg_at(number(*at), number(*long_), "thumbnail");
 }
 
 // A JPEG of `length` bytes at `offset` of the structure, entered as a picture said `said` and
 // handed over when its bytes are wanted; one that does not lie within the structure is damage.
-Task<void> Tiff::jpeg_at(std::uint64_t offset, std::uint64_t length, std::string_view said) {
+Task<void> Tiff::enter_jpeg_at(std::uint64_t offset, std::uint64_t length, std::string_view said) {
     if (length == 0 || offset > walk_.end() - base_ || length > walk_.end() - base_ - offset) {
-        out_.damaged();
+        out_.damage();
 
         co_return;
     }
@@ -606,12 +606,12 @@ Task<void> Tiff::jpeg_at(std::uint64_t offset, std::uint64_t length, std::string
     Bytes taken = co_await walk_.take(static_cast<std::size_t>(length));
 
     if (taken.size() < length) {
-        out_.damaged();
+        out_.damage();
 
         co_return;
     }
 
-    out_.took(std::move(taken));
+    out_.hand_over(std::move(taken));
 }
 
 // Reads IFD0 and IFD1 and the directories IFD0 and EXIF point to; with `whole` the TIFF is the
@@ -622,28 +622,28 @@ Task<void> Tiff::read(bool whole) {
     const std::optional<std::vector<Entry>> zero = co_await directory(first_, &second);
 
     if (!zero) {
-        out_.damaged();
+        out_.damage();
 
         co_return;
     }
 
-    co_await fields("Image", *zero);
+    co_await read_fields("Image", *zero);
 
-    if (whole) co_await dimensions(*zero);
+    if (whole) co_await read_dimensions(*zero);
 
     const std::optional<std::vector<Entry>> one = co_await directory(second, nullptr);
 
     if (one) {
-        co_await fields("Thumbnail", *one);
-        co_await thumbnail(*one);
+        co_await read_fields("Thumbnail", *one);
+        co_await read_thumbnail(*one);
     }
 
-    for (const auto& [offset, length] : previews_) co_await jpeg_at(offset, length, "preview");
+    for (const auto& [offset, length] : previews_) co_await enter_jpeg_at(offset, length, "preview");
 
     for (const auto& [tag, given] : blocks_) {
-        if (tag == 0x02bc) xmp(std::string_view{reinterpret_cast<const char*>(given.data()), given.size()}, out_, shot_);
-        else if (tag == 0x83bb) iim(given, out_, shot_);
-        else resources(given, out_, shot_);
+        if (tag == 0x02bc) read_xmp(std::string_view{reinterpret_cast<const char*>(given.data()), given.size()}, out_, shot_);
+        else if (tag == 0x83bb) read_iim(given, out_, shot_);
+        else read_resources(given, out_, shot_);
     }
 }
 

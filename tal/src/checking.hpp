@@ -108,7 +108,7 @@ private:
     std::vector<std::vector<std::int64_t>> channels_;
 };
 
-void harmed(Check& check, std::uint64_t at, std::uint64_t samples, std::uint32_t rate);
+void note_damage(Check& check, std::uint64_t at, std::uint64_t samples, std::uint32_t rate);
 
 [[nodiscard]] Task<Check> flac_checked(Source& source);
 

@@ -43,7 +43,7 @@ struct Ticking::Held {
 
     // The thread: waits for work, takes the changes, steps while steps are owed, hands the state
     // over.
-    void worked() {
+    void work() {
         std::unique_lock<std::mutex> lock{mutex};
 
         for (;;) {
@@ -117,7 +117,7 @@ Ticking::Ticking(double dt, std::function<void()> step, std::function<void()> se
     held_->settle = std::move(settle);
     held_->length = std::chrono::nanoseconds{std::max<long long>(1, std::llround(dt * 1e9))};
     held_->length_seconds = dt;
-    held_->thread = std::thread{[held = held_.get()] { held->worked(); }};
+    held_->thread = std::thread{[held = held_.get()] { held->work(); }};
 }
 
 // Stops the thread and waits for it.

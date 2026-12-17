@@ -104,7 +104,7 @@ private:
     std::string name_;
 };
 
-void decoded(std::span<const std::byte> given, const Taking& each, Optional<Decoding> decoding = Optional<Decoding>{defaults().get<Decoding>()}, Size most = {});
+void decode(std::span<const std::byte> given, const Taking& each, Optional<Decoding> decoding = Optional<Decoding>{defaults().get<Decoding>()}, Size most = {});
 
 [[nodiscard]] Task<Pixels> decoded(Bytes given, Size want = {}, Optional<Decoding> decoding = Optional<Decoding>{defaults().get<Decoding>()}, std::size_t most = 0);
 
@@ -114,7 +114,7 @@ void decoded(std::span<const std::byte> given, const Taking& each, Optional<Deco
 
 [[nodiscard]] Task<Pixels> thumbnailed(Path where, std::uint32_t side, Port<fs::Files> files = {});
 
-[[nodiscard]] Task<void> trimmed(std::uint64_t most = std::uint64_t{256} << 20, Port<fs::Files> files = {});
+[[nodiscard]] Task<void> trim(std::uint64_t most = std::uint64_t{256} << 20, Port<fs::Files> files = {});
 
 [[nodiscard]] std::uint64_t hashed(const Pixels& pixels);
 

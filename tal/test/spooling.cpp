@@ -62,7 +62,7 @@ public:
             made.push_back(raw_[static_cast<std::size_t>(at)]);
 
         read_ += made.size();
-        one.arrived(order->from, std::move(made));
+        one.take_window(order->from, std::move(made));
 
         return true;
     }
@@ -218,7 +218,7 @@ TRIAL("Spool: the first question orders a window") {
     OUGHT(!texts(one, 0, 5));
     OUGHT(!one.ordered());
 
-    one.arrived(0, tal::bytes(many(50)));
+    one.take_window(0, tal::bytes(many(50)));
 
     const std::vector<std::string> got = *texts(one, 0, 5);
 
@@ -256,7 +256,7 @@ TRIAL("Spool: counting to the end") {
     Tape tape{many(30000)};
     Reel one{tape.whole(), {}};
 
-    one.counting();
+    one.count_lines();
 
     while (!one.counted() && tape.served(one)) {
     }
@@ -269,7 +269,7 @@ TRIAL("Spool: counting to the end") {
     SAME(rolled(tape, one, 29999, 1), (std::vector<std::string>{"line 29999"}));
     SAME(tape.calls(), calls);
 
-    one.counting();
+    one.count_lines();
     one.learn_count(5);
 
     SAME(one.counted(), std::optional<std::size_t>{30000});
@@ -282,7 +282,7 @@ TRIAL("Spool: jumps and steps back as in a document at hand") {
     Reel one{tape.whole(), {}};
     Reel known{tal::bytes(said)};
 
-    one.screen(40);
+    one.set_screen_height(40);
 
     for (const std::size_t which : {0U, 15000U, 14999U, 1U, 19999U, 19000U}) {
         SAME(rolled(tape, one, which, 2), *texts(known, which, 2));
@@ -399,7 +399,7 @@ TRIAL("Spool: lines longer than the window") {
 
     const int was = back.calls();
 
-    behind.screen(1);
+    behind.set_screen_height(1);
 
     SAME(*placed(back, behind, 1), Offset{2});
     OUGHT(back.calls() - was <= 2 * 1024 / 64 + 4);
@@ -527,7 +527,7 @@ TRIAL("Spool: the document as it is, whatever is asked in whatever order") {
                         break;
                     }
                     case 5:
-                        one.counting();
+                        one.count_lines();
 
                         while (!one.counted() && tape.served(one)) {
                         }
@@ -536,7 +536,7 @@ TRIAL("Spool: the document as it is, whatever is asked in whatever order") {
 
                         break;
                     default:
-                        one.screen(static_cast<int>(random() % 100));
+                        one.set_screen_height(static_cast<int>(random() % 100));
 
                         (void)tape.served(one);
                 }
@@ -560,7 +560,7 @@ TRIAL("Spool: the windows a walk reads") {
         Tape tape{doc};
         Reel one{tape.whole(), {}};
 
-        one.screen(40);
+        one.set_screen_height(40);
 
         for (std::size_t which = 0; which < 300; ++which) (void)rolled(tape, one, which, 1);
 
@@ -635,7 +635,7 @@ TRIAL("Spool: stepping back over a long line") {
     Tape back{far};
     Reel steps{back.whole(), {}};
 
-    steps.screen(10000);
+    steps.set_screen_height(10000);
 
     SAME(placed(back, steps, 5001), known_far.at(5001));
 
@@ -649,7 +649,7 @@ TRIAL("Spool: stepping back over a long line") {
     Tape up{middle};
     Reel over{up.whole(), {}};
 
-    over.screen(1000000);
+    over.set_screen_height(1000000);
 
     SAME(placed(up, over, 10001), known_middle.at(10001));
 
@@ -673,7 +673,7 @@ TRIAL("Spool: the windows a walk through a large document reads") {
         Tape tape{doc};
         Reel one{tape.whole(), {}};
 
-        one.screen(lines > 1000 ? 1000 : 3);
+        one.set_screen_height(lines > 1000 ? 1000 : 3);
 
         for (const std::size_t which : {lines * 3 / 4, lines / 4, lines * 3 / 4 - 5, lines / 2, lines / 4 + 7, lines - 1, std::size_t{3}})
             SAME(placed(tape, one, which), known.at(which));
@@ -701,7 +701,7 @@ TRIAL("Spool: going on from where it got") {
     Tape tape{doc};
     Reel one{tape.whole(), {}};
 
-    one.screen(1000000);
+    one.set_screen_height(1000000);
 
     SAME(placed(tape, one, 100001), known.at(100001));
 
@@ -758,9 +758,9 @@ TRIAL("Lines: the lines of a text, each with its end") {
     OUGHT(!one.ordered().has_value());
 
     one.learn_count(7);
-    one.counting();
-    one.screen(50);
-    one.arrived(0, tal::bytes("x"));
+    one.count_lines();
+    one.set_screen_height(50);
+    one.take_window(0, tal::bytes("x"));
 
     SAME(one.counted(), std::optional<std::size_t>{3});
     SAME(one.whole(), Offset{6});
@@ -777,7 +777,7 @@ TRIAL("Lines: the lines of a text, each with its end") {
 TRIAL("Lines: following the changes of a text") {
     const auto text = std::make_shared<Text>("first\nsecond line\n\nlast");
     Lines one{text};
-    tal::Hook hook = text->on<Edited>([&one](Edited& what) { one.edited(what.from.line, what.upto.line, what.end.line); });
+    tal::Hook hook = text->on<Edited>([&one](Edited& what) { one.follow_edit(what.from.line, what.upto.line, what.end.line); });
     std::mt19937 random{7};
     const std::vector<std::string> pieces{"x", "yz", "\n", "a\nb", "", "\n\n", "long piece of text"};
 

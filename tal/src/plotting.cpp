@@ -322,7 +322,7 @@ constexpr std::size_t most_nodes = std::size_t{1} << 26;
 
 // Throws Trouble malformed unless `field` has two columns and two rows of nodes at least and a
 // value for each, and Trouble full past `most_nodes` nodes.
-void shaped(const Field& field) {
+void check_field(const Field& field) {
     if (field.columns < 2 || field.rows < 2) throw Trouble{tal::Kind::malformed, "A field of fewer than two columns or two rows."};
 
     if (field.columns > most_nodes / field.rows) throw Trouble{tal::Kind::full, "A field of more than " + std::to_string(most_nodes) + " nodes."};
@@ -432,9 +432,9 @@ Point Field::node(std::size_t column, std::size_t row) const {
 
 // The value of the field at `at` (x and y): that of the nearest node, or, `smooth`, weighed
 // between the four around it (bilinearly, as their places lie along each scale); not a number
-// outside the field or where the nearest node has no finite value. Throws as `shaped`.
+// outside the field or where the nearest node has no finite value. Throws as `check_field`.
 double Field::value(Point at, bool smooth) const {
-    shaped(*this);
+    check_field(*this);
 
     const double across = x.placed(at.x, 0, static_cast<double>(columns - 1));
     const double up = y.placed(at.y, 0, static_cast<double>(rows - 1));
@@ -451,9 +451,9 @@ double Field::value(Point at, bool smooth) const {
 // corners on the other side of the level from the mean of its four values. The pieces are joined
 // where they meet into lines: open ones from an edge of the field or a node without a value, then
 // closed ones, whose last point is their first. None for a level that is not a number or is
-// endless, since every node then lies on one side of it. Throws as `shaped`.
+// endless, since every node then lies on one side of it. Throws as `check_field`.
 std::vector<std::vector<Point>> contoured(const Field& field, double level) {
-    shaped(field);
+    check_field(field);
 
     std::vector<std::vector<Point>> made;
     const std::size_t columns = field.columns;
@@ -693,14 +693,14 @@ std::vector<Block> blocked(const Plot& plot, double floor) {
 double wide(const Font& font, std::string_view text, double size) { return font.measured(text, size).wide; }
 
 // `text` filled in `ink` at `at` as aligned.
-void written(Pen& pen, const Font& font, std::string_view text, double size, Point at, Align align, Baseline baseline, const Color& ink) {
+void write_text(Pen& pen, const Font& font, std::string_view text, double size, Point at, Align align, Baseline baseline, const Color& ink) {
     if (text.empty()) return;
 
     pen.fill(font.outlined(text, size, at, align, baseline), ink);
 }
 
 // A line from `from` to `to` of `width` in `ink`.
-void ruled(Pen& pen, Point from, Point to, double width, const Color& ink) {
+void rule(Pen& pen, Point from, Point to, double width, const Color& ink) {
     Path line;
 
     line.move(from);
@@ -756,7 +756,7 @@ std::vector<Point> thinned(const std::vector<Point>& run, double tolerance) {
 }
 
 // The mark `mark` of `size` around `at` in `ink`.
-void marked(Pen& pen, Mark mark, double size, Point at, const Color& ink) {
+void draw_mark(Pen& pen, Mark mark, double size, Point at, const Color& ink) {
     const double half = size / 2;
     Path shape;
 
@@ -779,8 +779,8 @@ void marked(Pen& pen, Mark mark, double size, Point at, const Color& ink) {
         pen.fill(shape, ink);
         return;
     case Mark::cross:
-        ruled(pen, Point{at.x - half, at.y - half}, Point{at.x + half, at.y + half}, std::max(1.0, size / 5), ink);
-        ruled(pen, Point{at.x - half, at.y + half}, Point{at.x + half, at.y - half}, std::max(1.0, size / 5), ink);
+        rule(pen, Point{at.x - half, at.y - half}, Point{at.x + half, at.y + half}, std::max(1.0, size / 5), ink);
+        rule(pen, Point{at.x - half, at.y + half}, Point{at.x + half, at.y - half}, std::max(1.0, size / 5), ink);
         return;
     }
 }
@@ -923,14 +923,14 @@ Spread spread(const Scale& scale, double room, double least) {
 }
 
 // The plot `plot` laid out in `area` with `font`: margins from the labels as they measure, the
-// ticks of x as far apart as their widest label and a letter, of y two and a half letters, at
-// least two each. The labels of x depend on its ticks and the room for them on the margins, so the
-// layout is sought again until a round changes nothing, the least distance only growing and the
-// room the ticks are spread over only shrinking, so that it cannot swing between two. Over a field
-// the axes not given take its scales as they are, so that a heat map fills the data; the bar of
-// colors of a heat stands right of the data, as high, its ticks as far apart as those of y, the
-// right margin wide enough for it, its labels and the title of the heat. Throws as `shaped` for a
-// field of the heat or of contours.
+// ticks of x as far apart as their widest label and a letter, of y two and a half letters, at least
+// two each. The labels of x depend on its ticks and the room for them on the margins, so the layout
+// is sought again until a round changes nothing, the least distance only growing and the room the
+// ticks are spread over only shrinking, so that it cannot swing between two. Over a field the axes
+// not given take its scales as they are, so that a heat map fills the data; the bar of colors of a
+// heat stands right of the data, as high, its ticks as far apart as those of y, the right margin
+// wide enough for it, its labels and the title of the heat. Throws as `check_field` for a field of
+// the heat or of contours.
 Laid laying(const Plot& plot, const Font& font, Rect area) {
     const double letters = plot.letters;
     const double gap = letters * 0.4;
@@ -951,9 +951,9 @@ Laid laying(const Plot& plot, const Font& font, Rect area) {
 
     const Field* field = ground(plot);
 
-    if (plot.heat) shaped(plot.heat->field);
+    if (plot.heat) check_field(plot.heat->field);
 
-    for (const Contours& one : plot.contours) shaped(one.field);
+    for (const Contours& one : plot.contours) check_field(one.field);
 
     const bool bar = plot.heat && plot.heat->bar;
 
@@ -1086,7 +1086,7 @@ Corner cornered(const Plot& plot, const Laid& laid, double wide_, double high_) 
 
 // The legend of `plot` placed in `laid`: its box and its corner, none when no series has a name,
 // the legend is not wanted, or the box does not fit in the data.
-void legended(const Plot& plot, const Font& font, Laid& laid) {
+void place_legend(const Plot& plot, const Font& font, Laid& laid) {
     const double gap = plot.letters * 0.4;
     double widest = 0;
     std::size_t named = 0;
@@ -1193,7 +1193,7 @@ constexpr std::size_t shades = 1024;
 // measures no more than `most_side`; else of `most_side` stretched over it), each the color of the
 // field's value at its middle, from the nearest node or smoothed as the heat asks; clear outside
 // the field and where it has no value. Values beyond the range take the color of its end.
-void heated(Pen& pen, const Heat& heat, const Scale& range, const Layout& layout) {
+void draw_heat(Pen& pen, const Heat& heat, const Scale& range, const Layout& layout) {
     const Rect& data = layout.data;
     const Field& field = heat.field;
     double left = std::floor(data.at.x);
@@ -1277,7 +1277,7 @@ std::string level_text(double level, std::vector<double> levels, const text::Lan
 // wider than `reach`, thinned as series are; labelled, where asked, with the level in the middle of
 // each line long enough to hold three of its label, where the label lies within the data and clear
 // of the others (64 at most), the lines broken around the labels.
-void contoured_lines(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, double reach) {
+void draw_contours(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, double reach) {
     constexpr std::size_t most_labels = 64;
     const Rect& data = laid.layout.data;
     const double size = plot.letters * 0.85;
@@ -1389,13 +1389,13 @@ void contoured_lines(Pen& pen, const Font& font, const Plot& plot, const Laid& l
     pen.restore();
 
     for (const Label& label : labels)
-        written(pen, font, label.text, size, Point{label.box.at.x + label.box.wide / 2, label.box.at.y + label.box.high / 2}, Align::center, Baseline::middle, label.color);
+        write_text(pen, font, label.text, size, Point{label.box.at.x + label.box.wide / 2, label.box.at.y + label.box.high / 2}, Align::center, Baseline::middle, label.color);
 }
 
 // The bar of colors of the heat of `plot` drawn with `pen` at the bar of `laid`: the palette from
 // the bottom up, a frame, the ticks of the values on its right with their labels, their common
 // power above it, and the title of the heat at the right of `area`, turned to read upward.
-void barred(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, Rect area) {
+void draw_bar(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, Rect area) {
     const Rect& bar = *laid.layout.bar;
     const double letters = plot.letters;
     const double gap = letters * 0.4;
@@ -1430,16 +1430,16 @@ void barred(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, Rect
     for (std::size_t index = 0; index < laid.value_ticks.size(); ++index) {
         const double where = std::round(laid.range.placed(laid.value_ticks[index], bar.at.y + bar.high, bar.at.y) - 0.5) + 0.5;
 
-        ruled(pen, Point{right, where}, Point{right + tick, where}, 1, ink);
-        written(pen, font, laid.value_labels.said[index], letters, Point{right + tick + gap, where}, Align::left, Baseline::middle, ink);
+        rule(pen, Point{right, where}, Point{right + tick, where}, 1, ink);
+        write_text(pen, font, laid.value_labels.said[index], letters, Point{right + tick + gap, where}, Align::left, Baseline::middle, ink);
     }
 
-    if (laid.value_labels.power != 0) written(pen, font, "×10" + raised(laid.value_labels.power), letters, Point{left, top - gap}, Align::left, Baseline::bottom, ink);
+    if (laid.value_labels.power != 0) write_text(pen, font, "×10" + raised(laid.value_labels.power), letters, Point{left, top - gap}, Align::left, Baseline::bottom, ink);
 
     if (!plot.heat->title.empty()) {
         pen.save();
         pen.place(Matrix::turned(-std::numbers::pi / 2).then(Matrix::moved(area.at.x + area.wide - gap, (top + bottom) / 2)).then(pen.placed()));
-        written(pen, font, plot.heat->title, letters, Point{0, 0}, Align::center, Baseline::bottom, ink);
+        write_text(pen, font, plot.heat->title, letters, Point{0, 0}, Align::center, Baseline::bottom, ink);
         pen.restore();
     }
 }
@@ -1547,7 +1547,7 @@ void read(const Plot& plot, Pen& pen, const Font& font, const Laid& laid) {
     if (plot.cursor_line) {
         const double where = std::round(plot.cursor->x - 0.5) + 0.5;
 
-        ruled(pen, Point{where, std::round(data.at.y) + 0.5}, Point{where, std::round(data.at.y + data.high) - 0.5}, 1, Color{ink.r, ink.g, ink.b, ink.a * 0.5F});
+        rule(pen, Point{where, std::round(data.at.y) + 0.5}, Point{where, std::round(data.at.y + data.high) - 0.5}, 1, Color{ink.r, ink.g, ink.b, ink.a * 0.5F});
     }
 
     Stroke ring;
@@ -1589,11 +1589,11 @@ void read(const Plot& plot, Pen& pen, const Font& font, const Laid& laid) {
         double left = box.at.x + gap;
 
         if (one.color) {
-            ruled(pen, Point{left, middle}, Point{left + swatch, middle}, 2, *one.color);
+            rule(pen, Point{left, middle}, Point{left + swatch, middle}, 2, *one.color);
             left += swatch + gap;
         }
 
-        written(pen, font, one.text, letters, Point{left, middle}, Align::left, Baseline::middle, ink);
+        write_text(pen, font, one.text, letters, Point{left, middle}, Align::left, Baseline::middle, ink);
     }
 }
 
@@ -1688,7 +1688,7 @@ void draw_series(Pen& pen, const Plot& plot, const Laid& laid, double reach) {
         }
 
         for (const Point& point : points)
-            if (std::isfinite(point.x) && std::isfinite(point.y)) marked(pen, one.mark, std::min(one.size, reach), point, color);
+            if (std::isfinite(point.x) && std::isfinite(point.y)) draw_mark(pen, one.mark, std::min(one.size, reach), point, color);
     }
 }
 
@@ -1713,39 +1713,39 @@ void draw_frame(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, 
     thin.width = 1;
     pen.stroke(frame, ink, thin);
 
-    for (const double one : laid.x_minor) ruled(pen, Point{sharp(at(laid.layout.x, one, data, true)), bottom}, Point{sharp(at(laid.layout.x, one, data, true)), bottom + tick / 2}, 1, ink);
+    for (const double one : laid.x_minor) rule(pen, Point{sharp(at(laid.layout.x, one, data, true)), bottom}, Point{sharp(at(laid.layout.x, one, data, true)), bottom + tick / 2}, 1, ink);
 
-    for (const double one : laid.y_minor) ruled(pen, Point{left - tick / 2, sharp(at(laid.layout.y, one, data, false))}, Point{left, sharp(at(laid.layout.y, one, data, false))}, 1, ink);
+    for (const double one : laid.y_minor) rule(pen, Point{left - tick / 2, sharp(at(laid.layout.y, one, data, false))}, Point{left, sharp(at(laid.layout.y, one, data, false))}, 1, ink);
 
     for (std::size_t index = 0; index < laid.x_ticks.size(); ++index) {
         const double where = sharp(at(laid.layout.x, laid.x_ticks[index], data, true));
 
-        ruled(pen, Point{where, bottom}, Point{where, bottom + tick}, 1, ink);
-        written(pen, font, laid.x_labels.said[index], letters, Point{where, bottom + tick + gap}, Align::center, Baseline::top, ink);
+        rule(pen, Point{where, bottom}, Point{where, bottom + tick}, 1, ink);
+        write_text(pen, font, laid.x_labels.said[index], letters, Point{where, bottom + tick + gap}, Align::center, Baseline::top, ink);
     }
 
     for (std::size_t index = 0; index < laid.y_ticks.size(); ++index) {
         const double where = sharp(at(laid.layout.y, laid.y_ticks[index], data, false));
 
-        ruled(pen, Point{left - tick, where}, Point{left, where}, 1, ink);
-        written(pen, font, laid.y_labels.said[index], letters, Point{left - tick - gap, where}, Align::right, Baseline::middle, ink);
+        rule(pen, Point{left - tick, where}, Point{left, where}, 1, ink);
+        write_text(pen, font, laid.y_labels.said[index], letters, Point{left - tick - gap, where}, Align::right, Baseline::middle, ink);
     }
 
     if (laid.x_labels.power != 0)
-        written(pen, font, "×10" + raised(laid.x_labels.power), letters, Point{right + gap + wide(font, laid.x_labels.said.empty() ? std::string{} : laid.x_labels.said.back(), letters) / 2, bottom + tick + gap}, Align::left, Baseline::top, ink);
+        write_text(pen, font, "×10" + raised(laid.x_labels.power), letters, Point{right + gap + wide(font, laid.x_labels.said.empty() ? std::string{} : laid.x_labels.said.back(), letters) / 2, bottom + tick + gap}, Align::left, Baseline::top, ink);
 
-    if (laid.y_labels.power != 0) written(pen, font, "×10" + raised(laid.y_labels.power), letters, Point{left, top - gap}, Align::left, Baseline::bottom, ink);
+    if (laid.y_labels.power != 0) write_text(pen, font, "×10" + raised(laid.y_labels.power), letters, Point{left, top - gap}, Align::left, Baseline::bottom, ink);
 
-    if (!plot.x.title.empty()) written(pen, font, plot.x.title, letters, Point{(left + right) / 2, area.at.y + area.high - gap}, Align::center, Baseline::bottom, ink);
+    if (!plot.x.title.empty()) write_text(pen, font, plot.x.title, letters, Point{(left + right) / 2, area.at.y + area.high - gap}, Align::center, Baseline::bottom, ink);
 
     if (!plot.y.title.empty()) {
         pen.save();
         pen.place(Matrix::turned(-std::numbers::pi / 2).then(Matrix::moved(area.at.x + gap, (top + bottom) / 2)).then(pen.placed()));
-        written(pen, font, plot.y.title, letters, Point{0, 0}, Align::center, Baseline::top, ink);
+        write_text(pen, font, plot.y.title, letters, Point{0, 0}, Align::center, Baseline::top, ink);
         pen.restore();
     }
 
-    if (!plot.title.empty()) written(pen, font, plot.title, letters * 1.1, Point{(left + right) / 2, area.at.y + gap}, Align::center, Baseline::top, ink);
+    if (!plot.title.empty()) write_text(pen, font, plot.title, letters * 1.1, Point{(left + right) / 2, area.at.y + gap}, Align::center, Baseline::top, ink);
 }
 
 // Draws the legend of `plot` in its box laid as `laid`: a row for each series named, its sample no
@@ -1781,11 +1781,11 @@ void draw_legend(Pen& pen, const Font& font, const Plot& plot, const Laid& laid)
             swatch.rectangle(Rect{Point{origin.x + gap + sample / 2 - letters * 0.4, middle - letters * 0.4}, letters * 0.8, letters * 0.8});
             pen.fill(swatch, color);
         } else if (one.line) {
-            ruled(pen, Point{origin.x + gap, middle}, Point{origin.x + gap + sample, middle}, std::min(one.width, letters / 2), color);
+            rule(pen, Point{origin.x + gap, middle}, Point{origin.x + gap + sample, middle}, std::min(one.width, letters / 2), color);
         }
 
-        marked(pen, one.mark, std::min(one.size, letters), Point{origin.x + gap + sample / 2, middle}, color);
-        written(pen, font, one.name, letters, Point{origin.x + gap + sample + gap, middle}, Align::left, Baseline::middle, ink);
+        draw_mark(pen, one.mark, std::min(one.size, letters), Point{origin.x + gap + sample / 2, middle}, color);
+        write_text(pen, font, one.name, letters, Point{origin.x + gap + sample + gap, middle}, Align::left, Baseline::middle, ink);
         ++index;
     }
 }
@@ -2006,13 +2006,13 @@ Theme light() {
 Layout Plot::laid(const Font& font, Rect area) const {
     Laid made = laying(*this, font, area);
 
-    legended(*this, font, made);
+    place_legend(*this, font, made);
 
     return made.layout;
 }
 
 // The plot drawn with `pen` in `area`, in `font`: the paper, the grid, clipped to the data the heat
-// map and the contours (`heated`, `contoured_lines`), then the series (`draw_bars`, `draw_series`:
+// map and the contours (`draw_heat`, `draw_contours`), then the series (`draw_bars`, `draw_series`:
 // lines and marks no wider than twice the diagonal of the data, past which they only bury the plot,
 // so that a stroke of any width costs no more than that), the frame with its ticks and labels, the
 // common powers, the titles (`draw_frame`), the bar of colors of the heat, the legend
@@ -2021,7 +2021,7 @@ Layout Plot::laid(const Font& font, Rect area) const {
 Layout Plot::drawn(Pen& pen, const Font& font, Rect area) const {
     Laid laid = laying(*this, font, area);
 
-    legended(*this, font, laid);
+    place_legend(*this, font, laid);
 
     const Rect& data = laid.layout.data;
 
@@ -2040,10 +2040,10 @@ Layout Plot::drawn(Pen& pen, const Font& font, Rect area) const {
     const double bottom = std::round(data.at.y + data.high) - 0.5;
 
     if (x.grid)
-        for (const double one : laid.x_ticks) ruled(pen, Point{sharp(at(laid.layout.x, one, data, true)), top}, Point{sharp(at(laid.layout.x, one, data, true)), bottom}, 1, theme.grid);
+        for (const double one : laid.x_ticks) rule(pen, Point{sharp(at(laid.layout.x, one, data, true)), top}, Point{sharp(at(laid.layout.x, one, data, true)), bottom}, 1, theme.grid);
 
     if (y.grid)
-        for (const double one : laid.y_ticks) ruled(pen, Point{left, sharp(at(laid.layout.y, one, data, false))}, Point{right, sharp(at(laid.layout.y, one, data, false))}, 1, theme.grid);
+        for (const double one : laid.y_ticks) rule(pen, Point{left, sharp(at(laid.layout.y, one, data, false))}, Point{right, sharp(at(laid.layout.y, one, data, false))}, 1, theme.grid);
 
     const double reach = 2 * std::hypot(data.wide, data.high);
 
@@ -2054,16 +2054,16 @@ Layout Plot::drawn(Pen& pen, const Font& font, Rect area) const {
     inside.rectangle(data);
     pen.clip(inside);
 
-    if (heat) heated(pen, *heat, laid.range, laid.layout);
+    if (heat) draw_heat(pen, *heat, laid.range, laid.layout);
 
-    if (!contours.empty()) contoured_lines(pen, font, *this, laid, reach);
+    if (!contours.empty()) draw_contours(pen, font, *this, laid, reach);
 
     draw_bars(pen, *this, laid);
     draw_series(pen, *this, laid, reach);
     pen.restore();
     draw_frame(pen, font, *this, laid, area);
 
-    if (laid.layout.bar) barred(pen, font, *this, laid, area);
+    if (laid.layout.bar) draw_bar(pen, font, *this, laid, area);
 
     if (laid.layout.legend != Corner::none) draw_legend(pen, font, *this, laid);
 

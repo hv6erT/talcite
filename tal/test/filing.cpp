@@ -624,7 +624,7 @@ TRIAL("Memory: a reader waiting on a watch wakes when a change comes from anothe
 namespace {
 
 // Awaits the next changes of a watch and counts a cancellation.
-tal::Task<void> counted(tal::Task<std::vector<Change>> next, std::atomic<int>& cancelled) {
+tal::Task<void> count_change(tal::Task<std::vector<Change>> next, std::atomic<int>& cancelled) {
     try {
         (void)co_await std::move(next);
     } catch (const tal::Cancelled&) {
@@ -644,7 +644,7 @@ TRIAL("Memory: a reader cancelled while it waits leaves the watch, and no change
     {
         tal::Scope scope{desk.loop};
 
-        scope.run(counted(watch.next(), cancelled));
+        scope.run(count_change(watch.next(), cancelled));
 
         QUIETED(desk.loop);
 
@@ -667,7 +667,7 @@ TRIAL("Memory: a watch ended while its reader waits cancels the reader; a second
     std::atomic<int> cancelled{0};
     auto watch = std::make_unique<tal::fs::Watch>(desk.run(desk.memory.watch(Path{"/"})));
 
-    scope.run(counted(watch->next(), cancelled));
+    scope.run(count_change(watch->next(), cancelled));
 
     QUIETED(desk.loop);
 
@@ -678,7 +678,7 @@ TRIAL("Memory: a watch ended while its reader waits cancels the reader; a second
     UNTIL(desk.loop, cancelled.load() == 1);
 
 
-    scope.run(counted(watch->next(), cancelled));
+    scope.run(count_change(watch->next(), cancelled));
 
     QUIETED(desk.loop);
 

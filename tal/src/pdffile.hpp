@@ -100,7 +100,7 @@ private:
 
     [[nodiscard]] std::optional<std::uint64_t> shifted(std::uint64_t at) const;
 
-    [[nodiscard]] Task<void> headed();
+    [[nodiscard]] Task<void> read_header();
 
     [[nodiscard]] Task<std::optional<std::uint64_t>> started();
 
@@ -112,15 +112,15 @@ private:
 
     [[nodiscard]] Task<std::optional<Section>> streamed(std::uint64_t at);
 
-    void placed(const std::vector<std::pair<std::uint32_t, Place>>& entries);
+    void place_entries(const std::vector<std::pair<std::uint32_t, Place>>& entries);
 
-    void merged(const Dict& older);
+    void merge_trailer(const Dict& older);
 
     [[nodiscard]] Task<void> rebuild();
 
     [[nodiscard]] Task<bool> catalogued(std::uint32_t number);
 
-    void scanned(const Bytes& text, std::uint64_t at, std::size_t to, Scan& into);
+    void scan_text(const Bytes& text, std::uint64_t at, std::size_t to, Scan& into);
 
     [[nodiscard]] Task<std::optional<Object>> indirect(std::uint64_t at, std::optional<std::uint32_t> number);
 
@@ -140,9 +140,9 @@ private:
 
     [[nodiscard]] Task<std::vector<Leaf>> paged(const Object& root);
 
-    [[nodiscard]] Task<void> page(const Dict& leaf, const Inherited& from);
+    [[nodiscard]] Task<void> read_page(const Dict& leaf, const Inherited& from);
 
-    void sheet(double width, double height);
+    void count_sheet(double width, double height);
 
     [[nodiscard]] Task<bool> lettered(const Object* resources, std::size_t depth);
 
@@ -150,13 +150,13 @@ private:
 
     [[nodiscard]] Task<bool> formed(const Object& value, std::size_t depth);
 
-    [[nodiscard]] Task<void> font(const Object& value);
+    [[nodiscard]] Task<void> count_font(const Object& value);
 
     [[nodiscard]] Task<bool> embedded(const Dict* font);
 
-    [[nodiscard]] Task<void> bookmarked(const Dict& catalog);
+    [[nodiscard]] Task<void> count_bookmarks(const Dict& catalog);
 
-    [[nodiscard]] Task<void> informed();
+    [[nodiscard]] Task<void> read_info();
 
     Reader& from_;
     std::uint64_t size_;

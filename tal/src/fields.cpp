@@ -70,7 +70,7 @@ struct Field::Edit : Step {
     // Puts `one` into the line of `field` with the cursor after it, as a step of the field's
     // history of the kind `kind`; nothing when neither the text nor the cursor would change, as
     // Backspace at the start.
-    static void made(Field& field, lining::Doing kind, lining::Piece<std::size_t> one) {
+    static void make_step(Field& field, lining::Doing kind, lining::Piece<std::size_t> one) {
         const std::size_t was = field.at();
 
         if (one.gone == one.came && lining::ended(one.from, one.came) == was) return;
@@ -220,7 +220,7 @@ std::optional<Caret> Field::caret() const { return Caret{Spot{origin() + column(
 
 // Sets the text to `said` with the cursor at its end, as an edit to undo on its own, since an edit
 // of another kind joins nothing: a history walked, a guess taken in by the program.
-void Field::put(std::string said) { Edit::made(*this, lining::Doing::other, lining::Piece<std::size_t>{0, *text, std::move(said)}); }
+void Field::put(std::string said) { Edit::make_step(*this, lining::Doing::other, lining::Piece<std::size_t>{0, *text, std::move(said)}); }
 
 // The cursor as it stands: on the border of a cluster, not past the end.
 std::size_t Field::at() const {
@@ -293,7 +293,7 @@ void Field::type(std::string_view what) {
         if (!asked.taken()) kept.append(what.substr(from, at - from));
     }
 
-    Edit::made(*this, lining::Doing::typing, lining::Piece<std::size_t>{at(), {}, std::move(kept)});
+    Edit::make_step(*this, lining::Doing::typing, lining::Piece<std::size_t>{at(), {}, std::move(kept)});
 }
 
 // Erases the bytes from `from` to `upto`: back, as Backspace does, when they end at the cursor, and
@@ -301,7 +301,7 @@ void Field::type(std::string_view what) {
 void Field::erase(std::size_t from, std::size_t upto) {
     const lining::Doing kind = upto == at() ? lining::Doing::back : lining::Doing::forth;
 
-    Edit::made(*this, kind, lining::Piece<std::size_t>{from, text->substr(from, upto - from), {}});
+    Edit::make_step(*this, kind, lining::Piece<std::size_t>{from, text->substr(from, upto - from), {}});
 }
 
 // Sets the text and the cursor from an edit, keeps the cursor in view and asks for a guess.
@@ -369,7 +369,7 @@ public:
 
 protected:
     // Puts the entry `row` in the field.
-    void taken(Node& owner, std::size_t row) override {
+    void take_row(Node& owner, std::size_t row) override {
         auto& field = static_cast<HistoryField&>(owner);
         const std::string chosen = field.history_.at(row);
 

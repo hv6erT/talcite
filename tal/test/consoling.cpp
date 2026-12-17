@@ -91,7 +91,7 @@ public:
     Piped& operator=(const Piped&) = delete;
 
     // Writes `text` to the pipe, for the console to hear.
-    void said(std::string_view text) { OUGHT(::write(ends_[1], text.data(), text.size()) == static_cast<ssize_t>(text.size())); }
+    void say(std::string_view text) { OUGHT(::write(ends_[1], text.data(), text.size()) == static_cast<ssize_t>(text.size())); }
 
 private:
     int ends_[2] = {-1, -1};
@@ -117,7 +117,7 @@ TRIAL("System console: an interruption from another thread ends a hearing withou
 
     const bool ended = tal::testing::came([&] { return done.load(); }, 5s);
 
-    if (!ended) input.said("x");
+    if (!ended) input.say("x");
 
     listening.join();
 
@@ -142,7 +142,7 @@ TRIAL("System console: an interruption while nobody hears ends the next hearing,
     SAME(console->hear(30ms), std::string{});
     OUGHT(std::chrono::steady_clock::now() - then >= 30ms);
 
-    input.said("ab");
+    input.say("ab");
 
     SAME(console->hear(1s), std::string{"ab"});
 }

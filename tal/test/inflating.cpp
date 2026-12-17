@@ -106,7 +106,7 @@ Bytes fed(Inflater& inflater, const Bytes& given, std::size_t piece) {
     Bytes made;
 
     for (std::size_t at = 0; at < given.size(); at += piece) {
-        const Bytes got = inflater.fed(std::span<const std::byte>{given}.subspan(at, std::min(piece, given.size() - at)));
+        const Bytes got = inflater.feed(std::span<const std::byte>{given}.subspan(at, std::min(piece, given.size() - at)));
 
         made.insert(made.end(), got.begin(), got.end());
     }
@@ -119,7 +119,7 @@ std::string inflated(const Bytes& given, Wrapping how = Wrapping::raw) {
     Inflater one{how};
 
     try {
-        const Bytes made = one.fed(given);
+        const Bytes made = one.feed(given);
 
         return tal::text::of(made) + (one.ended() ? "" : "...");
     } catch (const tal::Trouble& why) {
@@ -132,14 +132,14 @@ class Bits {
 public:
     // Appends the `many` low bits of `value`, the lowest first.
     Bits& put(std::uint32_t value, int many) {
-        for (int one = 0; one < many; ++one) bit((value >> one) & 1U);
+        for (int one = 0; one < many; ++one) put_bit((value >> one) & 1U);
 
         return *this;
     }
 
     // Appends the code `code` of `length` bits, the highest first.
     Bits& code(std::uint32_t code, int length) {
-        for (int one = length - 1; one >= 0; --one) bit((code >> one) & 1U);
+        for (int one = length - 1; one >= 0; --one) put_bit((code >> one) & 1U);
 
         return *this;
     }
@@ -157,7 +157,7 @@ public:
 
     // Pads to a whole byte and appends `bytes`.
     Bits& bytes(const Bytes& given) {
-        while (used_ != 0) bit(0);
+        while (used_ != 0) put_bit(0);
 
         made_.insert(made_.end(), given.begin(), given.end());
 
@@ -166,14 +166,14 @@ public:
 
     // What was written, padded to a whole byte.
     [[nodiscard]] Bytes done() {
-        while (used_ != 0) bit(0);
+        while (used_ != 0) put_bit(0);
 
         return made_;
     }
 
 private:
     // Appends one bit.
-    void bit(std::uint32_t one) {
+    void put_bit(std::uint32_t one) {
         if (used_ == 0) made_.push_back(std::byte{0});
 
         made_.back() |= static_cast<std::byte>(one << used_);
@@ -245,7 +245,7 @@ TRIAL("Inflate: CRC-32 of the check string, and streams zlib made: stored, fixed
     Inflater part{Wrapping::raw};
     const Bytes dynamic = unhexed(dynamic_vector);
 
-    OUGHT(part.fed(std::span<const std::byte>{dynamic}.subspan(0, 500)).size() < 3000);
+    OUGHT(part.feed(std::span<const std::byte>{dynamic}.subspan(0, 500)).size() < 3000);
     OUGHT(!part.ended());
 }
 
@@ -355,11 +355,11 @@ TRIAL("Inflate: gzip skips its header's fields, checks the trailer, reads member
 
     Inflater two{Wrapping::gzip};
 
-    SAME(tal::text::of(two.fed(gzipped("Ariadne"))), std::string{"Ariadne"});
+    SAME(tal::text::of(two.feed(gzipped("Ariadne"))), std::string{"Ariadne"});
     OUGHT(two.ended());
     const Bytes oliver = gzipped("Oliver");
 
-    SAME(tal::text::of(two.fed(Bytes(oliver.begin(), oliver.begin() + 12))), std::string{});
+    SAME(tal::text::of(two.feed(Bytes(oliver.begin(), oliver.begin() + 12))), std::string{});
     OUGHT(!two.ended());
 
     const auto broken = [](Bytes given) {
@@ -432,7 +432,7 @@ TRIAL("Inflate: codes of fifteen bits, the window to its last byte, and codes le
 
     Inflater windowed{Wrapping::raw};
 
-    SAME(windowed.fed(far.done()), wanted);
+    SAME(windowed.feed(far.done()), wanted);
     OUGHT(windowed.ended());
 
     // The code of code lengths: 0, 1, 2 and 18 of two bits each, so 00, 01, 10 and 11.
@@ -500,7 +500,7 @@ TRIAL("Inflate: zlib checks its two bytes and its Adler-32, whole and byte by by
     const auto said = [](const Bytes& given) {
         try {
             Inflater one{Wrapping::zlib};
-            const Bytes made = one.fed(given);
+            const Bytes made = one.feed(given);
 
             return std::string{one.ended() ? "ended " : "open "} + std::to_string(made.size());
         } catch (const tal::Trouble& why) {
@@ -512,7 +512,7 @@ TRIAL("Inflate: zlib checks its two bytes and its Adler-32, whole and byte by by
     Bytes pieces;
 
     for (const std::byte one : whole) {
-        const Bytes got = piecemeal.fed(std::span<const std::byte>{&one, 1});
+        const Bytes got = piecemeal.feed(std::span<const std::byte>{&one, 1});
 
         pieces.insert(pieces.end(), got.begin(), got.end());
     }
@@ -551,9 +551,9 @@ TRIAL("Inflate: zlib with the rest left ends at its Adler-32 and leaves what fol
 
     Inflater lenient{Wrapping::zlib, Rest::left};
 
-    OUGHT(lenient.fed(after) == cells());
+    OUGHT(lenient.feed(after) == cells());
     OUGHT(lenient.ended());
-    OUGHT(lenient.fed(tal::bytes("more")).empty());
+    OUGHT(lenient.feed(tal::bytes("more")).empty());
     OUGHT(lenient.ended());
 
     Bytes summed = unhexed(zlib_vector);
@@ -562,18 +562,18 @@ TRIAL("Inflate: zlib with the rest left ends at its Adler-32 and leaves what fol
 
     Inflater checked{Wrapping::zlib, Rest::left};
 
-    THREW((void)checked.fed(summed));
+    THREW((void)checked.feed(summed));
 
     // Fed into a buffer of the caller's, what was decoded before the damage stays there.
     Inflater appending{Wrapping::zlib};
     Bytes kept;
 
-    THREW(appending.fed(summed, kept));
+    THREW(appending.feed(summed, kept));
     OUGHT(kept == cells());
 }
 
 // With the rest left, raw deflate too ends at its last block and leaves what follows; and the
-// appending `fed` adds to what the caller's buffer held, piece after piece.
+// appending `feed` adds to what the caller's buffer held, piece after piece.
 TRIAL("Inflate: raw deflate with the rest left, and the appending fed keeps what the buffer held") {
     Bytes after = unhexed(fixed_vector);
 
@@ -582,15 +582,15 @@ TRIAL("Inflate: raw deflate with the rest left, and the appending fed keeps what
 
     Inflater raw{Wrapping::raw, Rest::left};
 
-    OUGHT(raw.fed(after) == cells());
+    OUGHT(raw.feed(after) == cells());
     OUGHT(raw.ended());
 
     const Bytes whole = unhexed(zlib_vector);
     Inflater appending{Wrapping::zlib};
     Bytes kept = tal::bytes("kept ");
 
-    appending.fed(std::span<const std::byte>{whole}.subspan(0, whole.size() / 2), kept);
-    appending.fed(std::span<const std::byte>{whole}.subspan(whole.size() / 2), kept);
+    appending.feed(std::span<const std::byte>{whole}.subspan(0, whole.size() / 2), kept);
+    appending.feed(std::span<const std::byte>{whole}.subspan(whole.size() / 2), kept);
 
     OUGHT(appending.ended());
     OUGHT(kept == joined(tal::bytes("kept "), cells()));

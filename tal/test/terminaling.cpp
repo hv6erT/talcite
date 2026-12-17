@@ -123,7 +123,7 @@ public:
         screen = written;
         ear = theirs;
         hand = std::make_shared<Hand>(loop_);
-        scope_.run(gathered(theirs));
+        scope_.run(gather(theirs));
 
         co_return Process{hand, ours, read, Stream{}};
     }
@@ -142,7 +142,7 @@ public:
 
 private:
     // Gathers what comes to the program until its input ends.
-    Task<void> gathered(Stream from) {
+    Task<void> gather(Stream from) {
         for (;;) {
             const Bytes got = co_await from.read(4096);
 
@@ -250,11 +250,11 @@ struct Shown {
 
         if (starting) terminal->run();
 
-        settled();
+        settle();
     }
 
     // Lets the loop and the frames go until both are quiet.
-    void settled() {
+    void settle() {
         for (int turn = 0; turn < 3; ++turn) {
             QUIETED(loop);
             scene.wait(0ms);
@@ -262,14 +262,14 @@ struct Shown {
     }
 
     // The program writes `said`, and everything settles.
-    void shows(std::string_view said) {
+    void show_output(std::string_view said) {
         hands->write(said);
-        settled();
+        settle();
     }
 
     // What came to the program since the last time, and forgets it.
     std::string typed() {
-        settled();
+        settle();
 
         std::string made = hands->typed;
 
@@ -288,9 +288,9 @@ struct Shown {
     }
 
     // What the mouse did at `at` with `mods`.
-    void mouse(Press press, MouseButton button, Spot at, Mods mods = {}) {
+    void use_mouse(Press press, MouseButton button, Spot at, Mods mods = {}) {
         document.mouse(press, button, at, mods);
-        settled();
+        settle();
     }
 };
 
@@ -306,12 +306,12 @@ TRIAL("Terminal: the program writes onto the screen, hears the answers and tells
     OUGHT(shown.terminal->running());
     OUGHT(shown.terminal->has_class("terminal"));
 
-    shown.shows("hello\r\n\x1b[6n");
+    shown.show_output("hello\r\n\x1b[6n");
 
     SAME(shown.row(0), std::string{"hello"});
     SAME(shown.typed(), std::string{"\x1b[2;1R"});
 
-    shown.shows("\x1b]2;tytuł\x07\x07\x1b]7;file://h/tmp\x07\x1b]133;A\x07$ \x1b[?1049h");
+    shown.show_output("\x1b]2;tytuł\x07\x07\x1b]7;file://h/tmp\x07\x1b]133;A\x07$ \x1b[?1049h");
 
     OUGHT(shown.titles == (std::vector<std::string>{"tytuł"}));
     SAME(shown.rang, 1);
@@ -320,7 +320,7 @@ TRIAL("Terminal: the program writes onto the screen, hears the answers and tells
     OUGHT(shown.stages[0].stage == Stage::prompt);
     OUGHT(shown.switches == (std::vector<bool>{true}));
 
-    shown.shows("\x1b]7;file://h/tmp\x07\x1b[?1049l");
+    shown.show_output("\x1b]7;file://h/tmp\x07\x1b[?1049l");
 
     SAME(shown.moved.size(), std::size_t{1});
     OUGHT(shown.switches == (std::vector<bool>{true, false}));
@@ -331,24 +331,24 @@ TRIAL("Terminal: the end waits for the output, or comes 500 ms after the exit; n
         Shown shown;
 
         shown.hands->end(3);
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.finished.empty());
         OUGHT(shown.terminal->running());
 
         shown.scene.wait(499ms);
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.finished.empty());
 
         shown.scene.wait(1ms);
-        shown.settled();
+        shown.settle();
 
         SAME(shown.finished.size(), std::size_t{1});
         OUGHT(shown.finished[0] == (Exit{Exit::Ended::normal, 3, 0}));
         OUGHT(!shown.terminal->running());
 
-        shown.shows("late\x1b[6n\x1b]2;x\x07");
+        shown.show_output("late\x1b[6n\x1b]2;x\x07");
 
         SAME(shown.row(0), std::string{"late"});
         SAME(shown.typed(), std::string{});
@@ -360,7 +360,7 @@ TRIAL("Terminal: the end waits for the output, or comes 500 ms after the exit; n
         SAME(shown.typed(), std::string{});
 
         shown.hands->close();
-        shown.settled();
+        shown.settle();
 
         SAME(shown.finished.size(), std::size_t{1});
 
@@ -371,7 +371,7 @@ TRIAL("Terminal: the end waits for the output, or comes 500 ms after the exit; n
         const std::size_t before = shown.hands->started.size();
 
         shown.terminal->run();
-        shown.settled();
+        shown.settle();
 
         SAME(shown.hands->started.size(), before);
     }
@@ -380,14 +380,14 @@ TRIAL("Terminal: the end waits for the output, or comes 500 ms after the exit; n
         Shown early;
 
         early.hands->end(3);
-        early.settled();
+        early.settle();
         early.hands->close();
-        early.settled();
+        early.settle();
 
         SAME(early.finished.size(), std::size_t{1});
 
         early.scene.wait(500ms);
-        early.settled();
+        early.settle();
 
         SAME(early.finished.size(), std::size_t{1});
     }
@@ -396,12 +396,12 @@ TRIAL("Terminal: the end waits for the output, or comes 500 ms after the exit; n
         Shown closed;
 
         closed.hands->close();
-        closed.settled();
+        closed.settle();
 
         OUGHT(closed.finished.empty());
 
         closed.hands->end(0);
-        closed.settled();
+        closed.settle();
 
         SAME(closed.finished.size(), std::size_t{1});
     }
@@ -445,7 +445,7 @@ TRIAL("Terminal: keys become xterm's bytes in the program's modes, and Enter at 
 
     SAME(shown.typed(), std::string{"a\x1b[A"});
 
-    shown.shows("\x1b]133;A\x07$ \x1b]133;B\x07");
+    shown.show_output("\x1b]133;A\x07$ \x1b]133;B\x07");
 
     OUGHT(shown.terminal->idle());
 
@@ -454,7 +454,7 @@ TRIAL("Terminal: keys become xterm's bytes in the program's modes, and Enter at 
     SAME(shown.typed(), std::string{"\r"});
     OUGHT(!shown.terminal->idle());
 
-    shown.shows("\x1b]133;A\x07");
+    shown.show_output("\x1b]133;A\x07");
 
     OUGHT(shown.terminal->idle());
 
@@ -465,7 +465,7 @@ TRIAL("Terminal: keys become xterm's bytes in the program's modes, and Enter at 
 
     shown.hands->close();
     shown.hands->end(0);
-    shown.settled();
+    shown.settle();
 
     bool reached = false;
 
@@ -483,7 +483,7 @@ TRIAL("Terminal: a paste goes without escapes, in brackets when asked, and only 
 
     SAME(shown.typed(), std::string{"a\rb\rc[201~d\te"});
 
-    shown.shows("\x1b[?2004h");
+    shown.show_output("\x1b[?2004h");
     shown.scene.paste("x");
 
     SAME(shown.typed(), std::string{"\x1b[200~x\x1b[201~"});
@@ -545,37 +545,37 @@ TRIAL("Terminal: files dropped with no program go on up") {
 TRIAL("Terminal: the mouse goes to a program that asked for it, in xterm's SGR encoding") {
     Shown shown;
 
-    shown.shows("\x1b[?1000;1006h");
+    shown.show_output("\x1b[?1000;1006h");
     shown.scene.click({2, 1});
 
     SAME(shown.typed(), std::string{"\x1b[<0;3;2M\x1b[<0;3;2m"});
 
     shown.scene.click({4, 3}, MouseButton::right);
-    shown.mouse(Press::move, MouseButton::none, {5, 3});
+    shown.use_mouse(Press::move, MouseButton::none, {5, 3});
 
     SAME(shown.typed(), std::string{"\x1b[<2;5;4M\x1b[<2;5;4m"});
 
-    shown.shows("\x1b[?1002h");
-    shown.mouse(Press::down, MouseButton::left, {1, 1}, Mods{.ctrl = true});
-    shown.mouse(Press::move, MouseButton::left, {2, 1});
-    shown.mouse(Press::move, MouseButton::none, {3, 1});
-    shown.mouse(Press::up, MouseButton::left, {2, 1});
+    shown.show_output("\x1b[?1002h");
+    shown.use_mouse(Press::down, MouseButton::left, {1, 1}, Mods{.ctrl = true});
+    shown.use_mouse(Press::move, MouseButton::left, {2, 1});
+    shown.use_mouse(Press::move, MouseButton::none, {3, 1});
+    shown.use_mouse(Press::up, MouseButton::left, {2, 1});
 
     SAME(shown.typed(), std::string{"\x1b[<16;2;2M\x1b[<32;3;2M\x1b[<0;3;2m"});
 
-    shown.shows("\x1b[?1003h");
-    shown.mouse(Press::move, MouseButton::none, {3, 1});
+    shown.show_output("\x1b[?1003h");
+    shown.use_mouse(Press::move, MouseButton::none, {3, 1});
     shown.scene.wheel({1, 1}, 1);
     shown.scene.wheel({1, 1}, -2);
 
     SAME(shown.typed(), std::string{"\x1b[<35;4;2M\x1b[<64;2;2M\x1b[<65;2;2M\x1b[<65;2;2M"});
 
-    shown.mouse(Press::down, MouseButton::left, {0, 0}, Mods{.shift = true});
-    shown.mouse(Press::up, MouseButton::left, {0, 0}, Mods{.shift = true});
+    shown.use_mouse(Press::down, MouseButton::left, {0, 0}, Mods{.shift = true});
+    shown.use_mouse(Press::up, MouseButton::left, {0, 0}, Mods{.shift = true});
 
     SAME(shown.typed(), std::string{});
 
-    shown.shows("\x1b[?1006l");
+    shown.show_output("\x1b[?1006l");
     shown.scene.click({2, 1});
 
     SAME(shown.typed(), std::string{});
@@ -587,7 +587,7 @@ TRIAL("Terminal: the wheel walks the history, or gives a full-screen program arr
 
     for (int at = 0; at < 20; ++at) lines += "line " + std::to_string(at) + "\r\n";
 
-    shown.shows(lines);
+    shown.show_output(lines);
 
     SAME(shown.row(0), std::string{"line 16"});
     SAME(shown.terminal->extent(), std::size_t{21});
@@ -607,12 +607,12 @@ TRIAL("Terminal: the wheel walks the history, or gives a full-screen program arr
 
     SAME(shown.row(0), std::string{"line 16"});
 
-    shown.shows("\x1b[?1049h");
+    shown.show_output("\x1b[?1049h");
     shown.scene.wheel({1, 1}, 1);
 
     SAME(shown.typed(), std::string{"\x1b[A\x1b[A\x1b[A"});
 
-    shown.shows("\x1b[?1h");
+    shown.show_output("\x1b[?1h");
     shown.scene.wheel({1, 1}, -1);
 
     SAME(shown.typed(), std::string{"\x1bOB\x1bOB\x1bOB"});
@@ -628,7 +628,7 @@ TRIAL("Terminal: Shift with the page keys walks the history; output or a key bri
 
     for (int at = 0; at < 20; ++at) lines += "line " + std::to_string(at) + "\r\n";
 
-    shown.shows(lines);
+    shown.show_output(lines);
     shown.scene.press(Key{Code::pageup, Mods{.shift = true}});
 
     SAME(shown.row(0), std::string{"line 12"});
@@ -647,12 +647,12 @@ TRIAL("Terminal: Shift with the page keys walks the history; output or a key bri
 
     SAME(shown.row(0), std::string{"line 4"});
 
-    shown.shows("x");
+    shown.show_output("x");
 
     SAME(shown.row(0), std::string{"line 16"});
 
     shown.terminal->set_top(2);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"line 2"});
 
@@ -662,11 +662,11 @@ TRIAL("Terminal: Shift with the page keys walks the history; output or a key bri
     SAME(shown.typed(), std::string{"q"});
 
     shown.terminal->set_top(1000);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"line 16"});
 
-    shown.shows("\x1b[?1049h");
+    shown.show_output("\x1b[?1049h");
     shown.scene.press(Key{Code::pageup, Mods{.shift = true}});
 
     SAME(shown.typed(), std::string{"\x1b[5;2~"});
@@ -675,20 +675,20 @@ TRIAL("Terminal: Shift with the page keys walks the history; output or a key bri
 TRIAL("Terminal: the rows of the prompt may hide under a command line of the program's own") {
     Shown shown;
 
-    shown.shows("a\r\nb\r\n\x1b]133;A\x07$ ");
+    shown.show_output("a\r\nb\r\n\x1b]133;A\x07$ ");
 
     SAME(shown.row(2), std::string{"$"});
     OUGHT(shown.scene.caret().has_value() && shown.scene.caret()->at == (Spot{2, 2}));
 
     shown.terminal->prompt = false;
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(4), std::string{"b"});
     SAME(shown.row(3), std::string{"a"});
     OUGHT(!shown.scene.caret().has_value());
 
     shown.terminal->prompt = true;
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(2), std::string{"$"});
 }
@@ -696,7 +696,7 @@ TRIAL("Terminal: the rows of the prompt may hide under a command line of the pro
 TRIAL("Terminal: the cursor in the form the program asks for, shown while it may be") {
     Shown shown;
 
-    shown.shows("ab\x1b[5 q");
+    shown.show_output("ab\x1b[5 q");
 
     std::optional<tal::Caret> got = shown.scene.caret();
 
@@ -704,17 +704,17 @@ TRIAL("Terminal: the cursor in the form the program asks for, shown while it may
     OUGHT(got->at == (Spot{2, 0}));
     OUGHT(got->form == tal::Caret::Form::bar && got->blink);
 
-    shown.shows("\x1b[?25l");
+    shown.show_output("\x1b[?25l");
 
     OUGHT(!shown.scene.caret().has_value());
 
-    shown.shows("\x1b[?25h");
+    shown.show_output("\x1b[?25h");
 
     Other& other = shown.document.children().add<Other>();
 
-    shown.settled();
+    shown.settle();
     other.focus();
-    shown.settled();
+    shown.settle();
 
     OUGHT(!shown.scene.caret().has_value());
 }
@@ -724,17 +724,17 @@ TRIAL("Terminal: the focus coming and going is told to a program that asked") {
 
     Other& other = shown.document.children().add<Other>();
 
-    shown.settled();
+    shown.settle();
     other.focus();
-    shown.settled();
+    shown.settle();
     shown.terminal->focus();
-    shown.settled();
+    shown.settle();
 
     SAME(shown.typed(), std::string{});
 
-    shown.shows("\x1b[?1004h");
+    shown.show_output("\x1b[?1004h");
     other.focus();
-    shown.settled();
+    shown.settle();
     shown.terminal->focus();
 
     SAME(shown.typed(), std::string{"\x1b[O\x1b[I"});
@@ -743,19 +743,19 @@ TRIAL("Terminal: the focus coming and going is told to a program that asked") {
 TRIAL("Terminal: the mouse selects text, a double click a word; the selection rides with the output") {
     Shown shown{{10, 5}};
 
-    shown.shows("one two\r\nthree four five\r\nsix");
+    shown.show_output("one two\r\nthree four five\r\nsix");
 
     OUGHT(shown.terminal->selected().empty());
 
-    shown.mouse(Press::down, MouseButton::left, {4, 0});
-    shown.mouse(Press::move, MouseButton::left, {2, 3});
-    shown.mouse(Press::up, MouseButton::left, {2, 3});
+    shown.use_mouse(Press::down, MouseButton::left, {4, 0});
+    shown.use_mouse(Press::move, MouseButton::left, {2, 3});
+    shown.use_mouse(Press::up, MouseButton::left, {2, 3});
 
     SAME(shown.terminal->selected(), std::string{"two\nthree four five\nsix"});
     OUGHT(shown.scene.at({4, 0}).look.reverse);
     OUGHT(!shown.scene.at({3, 0}).look.reverse);
 
-    shown.shows("\r\n\r\n\r\n");
+    shown.show_output("\r\n\r\n\r\n");
 
     SAME(shown.row(0), std::string{" five"});
     SAME(shown.terminal->selected(), std::string{"two\nthree four five\nsix"});
@@ -768,20 +768,20 @@ TRIAL("Terminal: the mouse selects text, a double click a word; the selection ri
     SAME(shown.terminal->selected(), std::string{"six"});
 
     shown.terminal->unselect();
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.terminal->selected().empty());
     OUGHT(!tal::wait(shown.loop, shown.terminal->copy()));
 
-    shown.shows("\x1b[?1000;1006h");
-    shown.mouse(Press::down, MouseButton::left, {0, 1}, Mods{.shift = true});
-    shown.mouse(Press::move, MouseButton::left, {2, 1}, Mods{.shift = true});
+    shown.show_output("\x1b[?1000;1006h");
+    shown.use_mouse(Press::down, MouseButton::left, {0, 1}, Mods{.shift = true});
+    shown.use_mouse(Press::move, MouseButton::left, {2, 1}, Mods{.shift = true});
 
     SAME(shown.terminal->selected(), std::string{"six"});
     SAME(shown.typed(), std::string{});
 
     shown.scene.resize({12, 5});
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.terminal->selected().empty());
     SAME(shown.hands->hand->sizes.back(), (Size{12, 5}));
@@ -790,7 +790,7 @@ TRIAL("Terminal: the mouse selects text, a double click a word; the selection ri
 TRIAL("Terminal: links go onto the screen with their addresses") {
     Shown shown;
 
-    shown.shows("\x1b]8;;https://x.pl/a\x07" "ab\x1b]8;;\x07" "c");
+    shown.show_output("\x1b]8;;https://x.pl/a\x07" "ab\x1b]8;;\x07" "c");
 
     const std::uint32_t link = shown.scene.at({0, 0}).link;
 
@@ -803,26 +803,26 @@ TRIAL("Terminal: links go onto the screen with their addresses") {
 TRIAL("Terminal: a program drawing in synchronized output holds the picture back, at most 200 ms") {
     Shown shown;
 
-    shown.shows("old");
-    shown.shows("\x1b[?2026h\x1b[1;1Hnew");
+    shown.show_output("old");
+    shown.show_output("\x1b[?2026h\x1b[1;1Hnew");
 
     SAME(shown.row(0), std::string{"old"});
 
-    shown.shows("\x1b[?2026l");
+    shown.show_output("\x1b[?2026l");
 
     SAME(shown.row(0), std::string{"new"});
 
-    shown.shows("\x1b[?2026h\x1b[1;1Hzzz");
+    shown.show_output("\x1b[?2026h\x1b[1;1Hzzz");
 
     SAME(shown.row(0), std::string{"new"});
 
     shown.scene.wait(199ms);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"new"});
 
     shown.scene.wait(1ms);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"zzz"});
 }
@@ -835,7 +835,7 @@ TRIAL("Terminal: a new size goes to the program, and going away hangs it up") {
 
         hung = shown.hands->hand->hung;
         shown.scene.resize({30, 6});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.terminal->screen().size(), (Size{30, 6}));
         SAME(shown.hands->hand->sizes.back(), (Size{30, 6}));
@@ -858,7 +858,7 @@ TRIAL("Terminal: a program pouring out text keeps the loop going and ends on its
     for (std::size_t at = 0; at < much.size(); at += 4096) shown.hands->write(std::string_view{much}.substr(at, 4096));
 
     shown.hands->write("end");
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(3), std::string{"row 19999 of a flood of text"});
     SAME(shown.row(4), std::string{"end"});
@@ -871,11 +871,11 @@ TRIAL("Terminal: before the start what is sent waits, a new size meanwhile follo
     shown.hands->slow = true;
     shown.terminal->send("early");
     shown.terminal->run();
-    shown.settled();
+    shown.settle();
     shown.scene.resize({25, 5});
     shown.terminal->run();
     shown.hands->gate.settle();
-    shown.settled();
+    shown.settle();
 
     SAME(shown.hands->started.size(), std::size_t{1});
     SAME(shown.hands->started[0].columns, 20);
@@ -887,46 +887,46 @@ TRIAL("Terminal: what a program no longer reads is dropped, and the queue takes 
     Shown shown;
 
     shown.hands->deafen();
-    shown.settled();
+    shown.settle();
 
     const std::string much((std::size_t{1} << 20) - 1000, 'x');
 
     OUGHT(shown.terminal->paste(much));
-    shown.settled();
+    shown.settle();
     OUGHT(shown.terminal->paste(much));
 }
 
 TRIAL("Terminal: a hold of synchronized output has its own 200 ms, however much comes meanwhile") {
     Shown shown;
 
-    shown.shows("\x1b[?2026hA");
+    shown.show_output("\x1b[?2026hA");
     shown.scene.wait(50ms);
-    shown.shows("\x1b[?2026l");
+    shown.show_output("\x1b[?2026l");
 
     SAME(shown.row(0), std::string{"A"});
 
     shown.scene.wait(50ms);
-    shown.shows("\x1b[?2026h\x1b[1;1HB");
+    shown.show_output("\x1b[?2026h\x1b[1;1HB");
     shown.scene.wait(100ms);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"A"});
 
     shown.scene.wait(99ms);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"A"});
 
     shown.scene.wait(1ms);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"B"});
 
-    shown.shows("\x1b[?2026l\x1b[?2026h\x1b[1;1HC");
+    shown.show_output("\x1b[?2026l\x1b[?2026h\x1b[1;1HC");
     shown.scene.wait(150ms);
-    shown.shows("D");
+    shown.show_output("D");
     shown.scene.wait(50ms);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"CD"});
 }
@@ -935,7 +935,7 @@ TRIAL("Terminal: the mouse focuses the terminal, leaves it the buttons it does n
     Shown shown{{20, 6}, 100, false, true, true};
 
     shown.other->focus();
-    shown.settled();
+    shown.settle();
     shown.scene.click({1, 1});
 
     OUGHT(shown.terminal->focused());
@@ -944,22 +944,22 @@ TRIAL("Terminal: the mouse focuses the terminal, leaves it the buttons it does n
 
     OUGHT(shown.catcher->buttons > 0);
 
-    shown.shows("abc\r\ndef\r\nghi");
-    shown.mouse(Press::down, MouseButton::left, {0, 0});
-    shown.mouse(Press::move, MouseButton::left, {1, 4});
-    shown.mouse(Press::up, MouseButton::left, {1, 4});
+    shown.show_output("abc\r\ndef\r\nghi");
+    shown.use_mouse(Press::down, MouseButton::left, {0, 0});
+    shown.use_mouse(Press::move, MouseButton::left, {1, 4});
+    shown.use_mouse(Press::up, MouseButton::left, {1, 4});
 
     SAME(shown.terminal->selected(), std::string{"abc\ndef\ngh"});
 
-    shown.mouse(Press::down, MouseButton::left, {0, 4});
-    shown.mouse(Press::move, MouseButton::left, {2, 1});
-    shown.mouse(Press::up, MouseButton::left, {2, 1});
+    shown.use_mouse(Press::down, MouseButton::left, {0, 4});
+    shown.use_mouse(Press::move, MouseButton::left, {2, 1});
+    shown.use_mouse(Press::up, MouseButton::left, {2, 1});
 
     SAME(shown.terminal->selected(), std::string{"abc\ndef\ngh"});
 
-    shown.shows("\x1b[?1000;1006h");
-    shown.mouse(Press::down, MouseButton::back, {1, 1});
-    shown.mouse(Press::up, MouseButton::back, {1, 1});
+    shown.show_output("\x1b[?1000;1006h");
+    shown.use_mouse(Press::down, MouseButton::back, {1, 1});
+    shown.use_mouse(Press::up, MouseButton::back, {1, 1});
 
     SAME(shown.typed(), std::string{});
 }
@@ -970,14 +970,14 @@ TRIAL("Terminal: a hidden prompt shortens the history walked, and the view keeps
 
     for (int at = 0; at < 20; ++at) lines += "line " + std::to_string(at) + "\r\n";
 
-    shown.shows(lines + "\x1b]133;A\x07$ ");
+    shown.show_output(lines + "\x1b]133;A\x07$ ");
     shown.terminal->set_top(0);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.row(0), std::string{"line 0"});
 
     shown.terminal->prompt = false;
-    shown.settled();
+    shown.settle();
 
     SAME(shown.terminal->top(), std::size_t{0});
     SAME(shown.row(0), std::string{"line 0"});
@@ -988,7 +988,7 @@ TRIAL("Terminal: a double click on half a wide character takes its word; a selec
     {
         Shown shown;
 
-        shown.shows("日本 x\r\nab、cd");
+        shown.show_output("日本 x\r\nab、cd");
         shown.scene.twice({1, 0});
 
         SAME(shown.terminal->selected(), std::string{"日本"});
@@ -997,33 +997,33 @@ TRIAL("Terminal: a double click on half a wide character takes its word; a selec
 
         SAME(shown.terminal->selected(), std::string{"ab、cd"});
 
-        shown.mouse(Press::down, MouseButton::left, {0, 0});
-        shown.mouse(Press::move, MouseButton::left, {1, 1});
-        shown.mouse(Press::up, MouseButton::left, {1, 1});
+        shown.use_mouse(Press::down, MouseButton::left, {0, 0});
+        shown.use_mouse(Press::move, MouseButton::left, {1, 1});
+        shown.use_mouse(Press::up, MouseButton::left, {1, 1});
 
         SAME(shown.terminal->selected(), std::string{"日本 x\nab"});
 
-        shown.shows("\x1b[?1049h");
+        shown.show_output("\x1b[?1049h");
 
         SAME(shown.terminal->selected(), std::string{});
     }
 
     Shown few{{10, 3}, 2};
 
-    few.shows("a\r\nb\r\nc");
-    few.mouse(Press::down, MouseButton::left, {0, 0});
-    few.mouse(Press::move, MouseButton::left, {0, 2});
-    few.mouse(Press::up, MouseButton::left, {0, 2});
+    few.show_output("a\r\nb\r\nc");
+    few.use_mouse(Press::down, MouseButton::left, {0, 0});
+    few.use_mouse(Press::move, MouseButton::left, {0, 2});
+    few.use_mouse(Press::up, MouseButton::left, {0, 2});
 
     SAME(few.terminal->selected(), std::string{"a\nb\nc"});
     OUGHT(!few.scene.at({1, 2}).look.reverse);
 
-    few.shows("\r\n\r\n\r\n\r\n");
+    few.show_output("\r\n\r\n\r\n\r\n");
 
     SAME(few.terminal->selected(), std::string{"c"});
     OUGHT(!few.terminal->screen().row(-2).cells.empty());
 
-    few.shows("\x1b[?1049h");
+    few.show_output("\x1b[?1049h");
 
     OUGHT(few.terminal->selected().empty());
 }
@@ -1032,7 +1032,7 @@ TRIAL("Terminal: the terminal's own colors under the program's defaults, links o
     Shown shown;
 
     shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "terminal", "style": {"ink": "#ff0000"}}], "glyphs": {}})"));
-    shown.shows("x\x1b[32my\x1b[0m\x1b]8;;https://x.pl/\x07日\x1b]8;;\x07\x1b[2 q");
+    shown.show_output("x\x1b[32my\x1b[0m\x1b]8;;https://x.pl/\x07日\x1b]8;;\x07\x1b[2 q");
 
     OUGHT(shown.scene.at({0, 0}).look.ink == (tal::Color{255, 0, 0}));
     OUGHT(shown.scene.at({1, 0}).look.ink != (tal::Color{255, 0, 0}));
@@ -1049,20 +1049,20 @@ TRIAL("Terminal: Ctrl with a click on a link follows it; a plain click selects")
     tal::Hooks hooks;
 
     hooks.add(shown.terminal->on<tal::Followed>([&told](tal::Followed& one) { told.push_back(one.address); }));
-    shown.shows("\x1b]8;;https://x.pl/\x07link\x1b]8;;\x07 text");
+    shown.show_output("\x1b]8;;https://x.pl/\x07link\x1b]8;;\x07 text");
     shown.scene.click({1, 0});
 
     OUGHT(shown.hands->opened.empty());
 
     shown.scene.wait(1s);
-    shown.mouse(Press::down, MouseButton::left, {1, 0}, Mods{.ctrl = true});
-    shown.mouse(Press::up, MouseButton::left, {1, 0}, Mods{.ctrl = true});
+    shown.use_mouse(Press::down, MouseButton::left, {1, 0}, Mods{.ctrl = true});
+    shown.use_mouse(Press::up, MouseButton::left, {1, 0}, Mods{.ctrl = true});
 
     OUGHT(shown.hands->opened == (std::vector<std::string>{"https://x.pl/"}));
     OUGHT(shown.terminal->selected().empty());
 
-    shown.mouse(Press::down, MouseButton::left, {6, 0}, Mods{.ctrl = true});
-    shown.mouse(Press::up, MouseButton::left, {6, 0}, Mods{.ctrl = true});
+    shown.use_mouse(Press::down, MouseButton::left, {6, 0}, Mods{.ctrl = true});
+    shown.use_mouse(Press::up, MouseButton::left, {6, 0}, Mods{.ctrl = true});
 
     SAME(shown.hands->opened.size(), std::size_t{1});
     OUGHT(told == (std::vector<std::string>{"https://x.pl/"}));

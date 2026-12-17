@@ -55,15 +55,15 @@ public:
 
     virtual void learn_count(std::size_t lines) = 0;
 
-    virtual void counting() = 0;
+    virtual void count_lines() = 0;
 
     [[nodiscard]] virtual bool stalled() const = 0;
 
-    virtual void screen(int high) = 0;
+    virtual void set_screen_height(int high) = 0;
 
     [[nodiscard]] virtual std::optional<Order> ordered() = 0;
 
-    virtual void arrived(Offset from, Bytes got) = 0;
+    virtual void take_window(Offset from, Bytes got) = 0;
 };
 
 class Reel : public Spool {
@@ -88,15 +88,15 @@ public:
 
     void learn_count(std::size_t lines) override;
 
-    void counting() override;
+    void count_lines() override;
 
     [[nodiscard]] bool stalled() const override { return stalled_; }
 
-    void screen(int high) override;
+    void set_screen_height(int high) override;
 
     [[nodiscard]] std::optional<Order> ordered() override;
 
-    void arrived(Offset from, Bytes got) override;
+    void take_window(Offset from, Bytes got) override;
 
 private:
     struct Anchor {
@@ -133,7 +133,7 @@ private:
 
     void ask(Offset at, Offset upto);
 
-    void ahead(Offset from);
+    void order_ahead(Offset from);
 
     [[nodiscard]] char sign(Offset at) const;
 
@@ -145,7 +145,7 @@ private:
 
     [[nodiscard]] Anchor start_at(Offset byte) const;
 
-    void anchored(std::size_t which, Offset at);
+    void set_anchor(std::size_t which, Offset at);
 
     void remember(std::size_t which, Line extent);
 
@@ -190,24 +190,24 @@ public:
 
     void learn_count(std::size_t lines) override;
 
-    void counting() override;
+    void count_lines() override;
 
     [[nodiscard]] bool stalled() const override { return false; }
 
-    void screen(int high) override;
+    void set_screen_height(int high) override;
 
     [[nodiscard]] std::optional<Order> ordered() override;
 
-    void arrived(Offset from, Bytes got) override;
+    void take_window(Offset from, Bytes got) override;
 
-    void edited(std::size_t from, std::size_t upto, std::size_t end);
+    void follow_edit(std::size_t from, std::size_t upto, std::size_t end);
 
 private:
-    void built();
+    void build_tree();
 
     [[nodiscard]] Offset before(std::size_t which) const;
 
-    void grown(std::size_t which, std::int64_t by);
+    void grow_line(std::size_t which, std::int64_t by);
 
     std::shared_ptr<const Text> text_;
     std::vector<Offset> tree_;

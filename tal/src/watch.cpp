@@ -231,7 +231,7 @@ struct Told {
 // stops the threads for it; they stay stopped, as the program ends right after. The watching
 // thread `watching` is left running: it waits for this one and then ends the program, which it
 // could never do stopped. Then it writes the same frames with the names of functions through
-// dbghelp, which may itself wait for the loader's lock, and so comes second (`threads_named`).
+// dbghelp, which may itself wait for the loader's lock, and so comes second (`write_named`).
 std::vector<Told> threads_told(DWORD watching) {
     const DWORD process = GetCurrentProcessId();
     const DWORD mine = GetCurrentThreadId();
@@ -343,7 +343,7 @@ std::vector<DWORD64> walked(HANDLE self, const Told& one) {
 // The frames written before, now with the names of functions where dbghelp knows them (exports of
 // the system's libraries, and the program's own with its symbol file). A 32-bit stack is walked
 // again by dbghelp, and the words found on it are named after the walk.
-void threads_named(const std::vector<Told>& all) {
+void write_named(const std::vector<Told>& all) {
     const HANDLE self = GetCurrentProcess();
 
     SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
@@ -373,10 +373,10 @@ void threads_named(const std::vector<Told>& all) {
 
 // The thread that writes the stacks, bare and then named, leaving the thread `watching` running,
 // so that the watch can stop waiting for it.
-DWORD WINAPI told_apart(LPVOID watching) {
+DWORD WINAPI write_stacks(LPVOID watching) {
     const std::vector<Told> all = threads_told(static_cast<DWORD>(reinterpret_cast<std::uintptr_t>(watching)));
 
-    threads_named(all);
+    write_named(all);
 
     return 0;
 }
@@ -402,7 +402,7 @@ long thread_number() { return static_cast<long>(::syscall(SYS_gettid)); }
 // Answers a request for the stack, in the thread asked: it claims the request, so that a late
 // answer to a request already given up writes nothing, and takes only the return addresses
 // (`backtrace` was called once before, so it loads nothing here). The watch writes them out.
-void answered(int) {
+void answer(int) {
     const int kept = errno;
     long expected = thread_number();
 
@@ -639,8 +639,8 @@ void name_told(std::uintptr_t at) {
 
 // The frames written before, now with the names of functions where the symbol table knows them
 // (the libraries' exports, and the program's own, which the trial binaries export). It may wait for
-// the loader's lock, so it comes second and runs on a thread of its own (`told_apart`).
-void threads_named(const std::vector<Told>& all) {
+// the loader's lock, so it comes second and runs on a thread of its own (`write_stacks`).
+void write_named(const std::vector<Told>& all) {
     std::fprintf(stdout, "        the same, named:\n");
 
     for (const Told& one : all) {
@@ -659,10 +659,10 @@ void threads_named(const std::vector<Told>& all) {
 // Readies the answering of stack requests before any trial: the handler of the signal, and one
 // call of `backtrace`, which loads the unwinder on its first call and must not do that inside a
 // handler.
-void readied() {
+void ready_answers() {
     struct sigaction how {};
 
-    how.sa_handler = &answered;
+    how.sa_handler = &answer;
     how.sa_flags = SA_RESTART;
     sigemptyset(&how.sa_mask);
 
@@ -675,10 +675,10 @@ void readied() {
 
 // The thread that writes the stacks, bare and then named, so that the watch can stop waiting for
 // it.
-void told_apart(std::atomic<bool>& finished) {
+void write_stacks(std::atomic<bool>& finished) {
     const std::vector<Told> all = threads_told();
 
-    threads_named(all);
+    write_named(all);
 
     finished.store(true);
 }
@@ -686,7 +686,7 @@ void told_apart(std::atomic<bool>& finished) {
 #else
 
 // Nothing to ready where the watch writes no stacks on its own thread.
-void readied() {}
+void ready_answers() {}
 
 #endif
 
@@ -704,9 +704,9 @@ void readied() {}
 
 // Starts the watching thread; a trial may run for `TAL_TRIAL_LIMIT` seconds.
 Watch::Watch() : limit_(longest()) {
-    readied();
+    ready_answers();
 
-    thread_ = std::thread{[this] { watched(); }};
+    thread_ = std::thread{[this] { watch(); }};
 }
 
 // Stops the watching thread.
@@ -723,7 +723,7 @@ Watch::~Watch() {
 
 // The trial `named` starts now; the time between two trials counts to the next one, and it is
 // only the printing of a verdict.
-void Watch::begun(std::string_view named) {
+void Watch::begin(std::string_view named) {
     const std::lock_guard<std::mutex> lock{guard_};
 
     named_ = std::string{named};
@@ -733,7 +733,7 @@ void Watch::begun(std::string_view named) {
 // Looks once a second whether the running trial has run longer than the limit. Then it names the
 // trial and writes the stacks from a thread of its own, given twenty seconds, since naming the
 // functions may wait for what hung.
-void Watch::watched() {
+void Watch::watch() {
     std::unique_lock<std::mutex> lock{guard_};
 
     while (!done_) {
@@ -748,13 +748,13 @@ void Watch::watched() {
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__))
         const auto watching = reinterpret_cast<LPVOID>(static_cast<std::uintptr_t>(GetCurrentThreadId()));
 
-        if (const HANDLE telling = CreateThread(nullptr, 0, told_apart, watching, 0, nullptr); telling != nullptr) {
+        if (const HANDLE telling = CreateThread(nullptr, 0, write_stacks, watching, 0, nullptr); telling != nullptr) {
             (void)WaitForSingleObject(telling, 20000);
             CloseHandle(telling);
         }
 #elif defined(__linux__)
         std::atomic<bool> finished{false};
-        std::thread telling{[&finished] { told_apart(finished); }};
+        std::thread telling{[&finished] { write_stacks(finished); }};
         const auto latest = std::chrono::steady_clock::now() + std::chrono::seconds{20};
 
         while (!finished.load() && std::chrono::steady_clock::now() < latest)

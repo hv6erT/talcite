@@ -66,7 +66,7 @@ struct Surfed {
         hooks.add(view.on<tal::Refused>([this](tal::Refused& one) { refused.push_back(one.refusal.address); }));
         scene.show(document);
         view.focus();
-        settled();
+        settle();
     }
 
     // Lets the view's work come back and be drawn.
@@ -76,7 +76,7 @@ struct Surfed {
     Surfed& operator=(const Surfed&) = delete;
 
     // Lets everything asked come back and be drawn.
-    void settled() {
+    void settle() {
         for (int round = 0; round < 20; ++round) {
             scene.wait(0ms);
             UNTIL(loop, !view.busy());
@@ -124,11 +124,11 @@ TRIAL("Webview: the page opened at the room's pixels; clicks, the wheel, keys an
 
     surfed.heard();
     surfed.scene.click(Spot{3, 2});
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.heard(), std::string{"click 35 50"});
 
     surfed.scene.wheel(Spot{3, 2}, 1);
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.heard(), std::string{"wheel 0 -60"});
 
     surfed.scene.press(Key{U'a'});
@@ -136,16 +136,16 @@ TRIAL("Webview: the page opened at the room's pixels; clicks, the wheel, keys an
     surfed.scene.press(Key{U'c', Mods{.ctrl = true}});
     surfed.scene.press(Key{Code::left, Mods{.alt = true}});
     surfed.scene.paste("za\xC5\xBC");
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.heard(), std::string{"type a | key 2 | back | type za\xC5\xBC"});
 
     surfed.view.zoom = 2;
     surfed.view.go("file:///b.html");
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.heard(), std::string{"zoom 1.5 | go file:///b.html"});
 
     surfed.scene.resize(Size{30, 8});
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.heard(), std::string{"resize 300x160"});
 }
 
@@ -153,50 +153,50 @@ TRIAL("Webview: pictures every 250 ms while the page loads and none after; zoom 
     Surfed surfed{"file:///a.html"};
 
     surfed.browser->tell_changed("Loading", "file:///a.html", true);
-    surfed.settled();
+    surfed.settle();
 
     const std::size_t loading = surfed.browser->shots;
 
     surfed.scene.wait(250ms);
-    surfed.settled();
+    surfed.settle();
     surfed.scene.wait(250ms);
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.browser->shots, loading + 2);
 
     surfed.browser->tell_changed("Loaded", "file:///a.html", false);
-    surfed.settled();
+    surfed.settle();
 
     const std::size_t loaded = surfed.browser->shots;
 
     surfed.scene.wait(1000ms);
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.browser->shots, loaded);
 
     surfed.heard();
     surfed.view.zoom = 9;
-    surfed.settled();
+    surfed.settle();
     SAME(*surfed.view.zoom, std::size_t{5});
     SAME(surfed.heard(), std::string{"zoom 4"});
 
     surfed.view.zoom = 6;
-    surfed.settled();
+    surfed.settle();
     SAME(*surfed.view.zoom, std::size_t{5});
 
     const std::size_t before = surfed.browser->shots;
 
     for (int one = 0; one < 5; ++one) surfed.scene.press(Key{U'q'});
 
-    surfed.settled();
+    surfed.settle();
     OUGHT(surfed.browser->shots <= before + 2);
     surfed.heard();
     surfed.scene.press(Key{Code::right, Mods{.alt = true}});
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.heard(), std::string{"forward"});
 
     surfed.scene.press(Key{Code::f5});
     surfed.scene.press(Key{U'r', Mods{.ctrl = true}});
     surfed.scene.press(Key{U'x', Mods{.alt = true}});
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.heard(), std::string{});
 }
 
@@ -205,22 +205,22 @@ TRIAL("Webview: what the view tells comes as Visited and Refused; a lost view sh
 
     surfed.browser->tell_changed("Strona", "file:///b.html", true, true);
     surfed.browser->tell_refused(Refusal{Refusal::Reason::outside, "https://example.org/"});
-    surfed.settled();
+    surfed.settle();
     SAME(Surfed::joined(surfed.visited), std::string{"Strona@file:///b.html"});
     SAME(Surfed::joined(surfed.refused), std::string{"https://example.org/"});
     SAME(surfed.view.title(), std::string{"Strona"});
     SAME(surfed.view.address(), std::string{"file:///b.html"});
 
     surfed.browser->tell_changed("Nowy", "file:///b.html", false, true);
-    surfed.settled();
+    surfed.settle();
     SAME(Surfed::joined(surfed.visited), std::string{"Strona@file:///b.html | Nowy@file:///b.html"});
 
     surfed.browser->tell_lost();
-    surfed.settled();
+    surfed.settle();
     OUGHT(surfed.scene.row(0).find("The page was lost") != std::string::npos);
 
     surfed.scene.click(Spot{1, 1});
-    surfed.settled();
+    surfed.settle();
     SAME(surfed.browser->addresses.size(), std::size_t{2});
     SAME(surfed.browser->addresses.back(), std::string{"file:///b.html"});
 }
@@ -237,7 +237,7 @@ TRIAL("Webview: a trouble of the engine in place of the page, then opened anew; 
 
         failing->failing.reset();
         broken.scene.press(Key{U'x'});
-        broken.settled();
+        broken.settle();
         SAME(failing->addresses, std::vector<std::string>{"file:///a.html"});
     }
 

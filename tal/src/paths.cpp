@@ -27,18 +27,18 @@ namespace tal::drawing {
 namespace {
 
 // Throws Trouble malformed when any of `numbers` is not finite.
-void finite(std::initializer_list<double> numbers) {
+void check_finite(std::initializer_list<double> numbers) {
     for (const double one : numbers)
         if (!std::isfinite(one)) throw Trouble{tal::Kind::malformed, "A point, size or angle that is not a finite number."};
 }
 
 // Throws Trouble malformed when any part of `color` is not finite.
-void finite(const Color& color) {
+void check_finite(const Color& color) {
     if (!std::isfinite(color.r) || !std::isfinite(color.g) || !std::isfinite(color.b) || !std::isfinite(color.a)) throw Trouble{tal::Kind::malformed, "A color that is not a finite number."};
 }
 
 // Throws Trouble malformed when any part of `matrix` is not finite.
-void finite(const Matrix& matrix) { finite({matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f}); }
+void check_finite(const Matrix& matrix) { check_finite({matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f}); }
 
 }
 
@@ -83,7 +83,7 @@ Gradient::Gradient(Shape shape, Point first, Point second, double inner, double 
 
 // A linear gradient: its colors run from `from` (0) to `to` (1) and stay at the end colors beyond.
 Gradient Gradient::linear(Point from, Point to) {
-    finite({from.x, from.y, to.x, to.y});
+    check_finite({from.x, from.y, to.x, to.y});
 
     return Gradient{Shape::linear, from, to, 0, 0};
 }
@@ -92,7 +92,7 @@ Gradient Gradient::linear(Point from, Point to) {
 // into that of `outer` and radius `to` (1), and a point takes the color of the last circle through
 // it. Throws Trouble malformed for a negative radius.
 Gradient Gradient::radial(Point inner, double from, Point outer, double to) {
-    finite({inner.x, inner.y, from, outer.x, outer.y, to});
+    check_finite({inner.x, inner.y, from, outer.x, outer.y, to});
 
     if (from < 0 || to < 0) throw Trouble{tal::Kind::malformed, "A gradient circle of a negative radius."};
 
@@ -102,8 +102,8 @@ Gradient Gradient::radial(Point inner, double from, Point outer, double to) {
 // The color `color` at `at`, between 0 and 1; stops at one place keep the order they came in, so
 // that two of them make a sharp edge. Throws Trouble malformed for a place outside [0, 1].
 void Gradient::stop(double at, Color color) {
-    finite({at});
-    finite(color);
+    check_finite({at});
+    check_finite(color);
 
     if (at < 0 || at > 1) throw Trouble{tal::Kind::malformed, "A gradient stop outside 0 to 1."};
 
@@ -120,13 +120,13 @@ Pattern::Pattern(media::Pixels image, bool across, bool down, std::size_t still)
 
 // The pattern's own matrix, from its pixels to the coordinates of the path drawn.
 void Pattern::place(const Matrix& where) {
-    finite(where);
+    check_finite(where);
     placed_ = where;
 }
 
 // A new subpath at `to`.
 void Path::move(Point to) {
-    finite({to.x, to.y});
+    check_finite({to.x, to.y});
     append_piece(Piece{.kind = Kind::move, .points = {to, Point{}, Point{}}});
     start_ = to;
     last_ = to;
@@ -134,7 +134,7 @@ void Path::move(Point to) {
 
 // A straight line to `to`; with no point yet, a new subpath there.
 void Path::line(Point to) {
-    finite({to.x, to.y});
+    check_finite({to.x, to.y});
 
     if (!last_) {
         move(to);
@@ -148,7 +148,7 @@ void Path::line(Point to) {
 
 // A quadratic curve by `control` to `to`; with no point yet, starting at `control`.
 void Path::quad(Point control, Point to) {
-    finite({control.x, control.y, to.x, to.y});
+    check_finite({control.x, control.y, to.x, to.y});
 
     if (!last_) start_at(control);
 
@@ -158,7 +158,7 @@ void Path::quad(Point control, Point to) {
 
 // A cubic curve by `first` and `second` to `to`; with no point yet, starting at `first`.
 void Path::cubic(Point first, Point second, Point to) {
-    finite({first.x, first.y, second.x, second.y, to.x, to.y});
+    check_finite({first.x, first.y, second.x, second.y, to.x, to.y});
 
     if (!last_) start_at(first);
 
@@ -175,7 +175,7 @@ void Path::arc(Point center, double radius, double from, double to, bool backwar
 // and a straight line first joins the point so far to the start of the arc. Throws Trouble
 // malformed for a negative radius.
 void Path::ellipse(Point center, double rx, double ry, double turn, double from, double to, bool backwards) {
-    finite({center.x, center.y, rx, ry, turn, from, to});
+    check_finite({center.x, center.y, rx, ry, turn, from, to});
 
     if (rx < 0 || ry < 0) throw Trouble{tal::Kind::malformed, "An arc of a negative radius."};
 
@@ -202,12 +202,12 @@ void Path::ellipse(Point center, double rx, double ry, double turn, double from,
         }
     }
 
-    finite({sweep, from + sweep});
+    check_finite({sweep, from + sweep});
 
     const Point begin = flattening::ellipse_point(center, rx, ry, turn, from);
     const Point end = flattening::ellipse_point(center, rx, ry, turn, from + sweep);
 
-    finite({begin.x, begin.y, end.x, end.y});
+    check_finite({begin.x, begin.y, end.x, end.y});
 
     if (last_) {
         append_piece(Piece{.kind = Kind::line, .points = {begin, Point{}, Point{}}});
@@ -223,11 +223,11 @@ void Path::ellipse(Point center, double rx, double ry, double turn, double from,
 // The rectangle `box` as a closed subpath of its own, and then a new subpath at its corner, as in
 // Canvas.
 void Path::rectangle(Rect box) {
-    finite({box.at.x, box.at.y, box.wide, box.high});
+    check_finite({box.at.x, box.at.y, box.wide, box.high});
 
     const Point corner = box.at;
 
-    finite({corner.x + box.wide, corner.y + box.high});
+    check_finite({corner.x + box.wide, corner.y + box.high});
     move(corner);
     line(Point{corner.x + box.wide, corner.y});
     line(Point{corner.x + box.wide, corner.y + box.high});

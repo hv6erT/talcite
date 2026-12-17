@@ -100,7 +100,7 @@ std::string located(const Path& where) {
         const auto one = static_cast<unsigned char>(each);
 
         if (plain(one)) made.push_back(each);
-        else hex::escaped(one, made);
+        else hex::append_escaped(one, made);
     }
 
     return made;

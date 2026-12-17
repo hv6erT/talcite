@@ -1279,7 +1279,7 @@ std::size_t run(std::string_view text, std::size_t from) {
 // The units of a number: its mark (`sign`, one weight for every number), its length without leading
 // zeros, then its digits from `zero` up, so that a shorter number comes first and numbers of one
 // length go digit by digit. The number zero keeps one digit.
-void numbered(std::vector<Unit>& into, std::string_view digits, std::uint32_t sign, std::uint32_t zero) {
+void append_number_units(std::vector<Unit>& into, std::string_view digits, std::uint32_t sign, std::uint32_t zero) {
     std::size_t first = 0;
 
     while (first + 1 < digits.size() && digits[first] == '0') ++first;
@@ -1303,7 +1303,7 @@ std::vector<Unit> exacted(std::string_view text, bool numeric) {
         if (numeric && digit(text[at])) {
             const std::size_t end = run(text, at);
 
-            numbered(made, text.substr(at, end - at), (U'0' << 1) | 1, 0);
+            append_number_units(made, text.substr(at, end - at), (U'0' << 1) | 1, 0);
             at = end;
 
             continue;
@@ -1318,7 +1318,7 @@ std::vector<Unit> exacted(std::string_view text, bool numeric) {
 // The units of the character at `at` under a tailoring (null for none), and `at` past it; a
 // combining mark joins the unit before it, and a pair of the tailoring (Czech ch) takes the next
 // letter too.
-void unit_at(std::vector<Unit>& made, std::string_view text, std::size_t& at, const Tailoring* tailoring) {
+void append_units_at(std::vector<Unit>& made, std::string_view text, std::size_t& at, const Tailoring* tailoring) {
     const char32_t one = taken(text, at);
 
     // A combining mark written apart belongs to the letter before it.
@@ -1398,7 +1398,7 @@ void unit_at(std::vector<Unit>& made, std::string_view text, std::size_t& at, co
     made.push_back(Unit{weighed(low), {}, cased});
 }
 
-// An ASCII character that is one unit without marks, as `unit_at` gives it.
+// An ASCII character that is one unit without marks, as `append_units_at` gives it.
 struct Plain {
     bool plain = false;
     std::uint32_t primary = 0;
@@ -1407,8 +1407,9 @@ struct Plain {
 
 using Plains = std::array<Plain, 0x80>;
 
-// The ASCII characters of every tailoring, the last for none, read once from `unit_at`. A letter
-// that can start a pair of the tailoring is not plain, because its unit depends on the next one.
+// The ASCII characters of every tailoring, the last for none, read once from `append_units_at`. A
+// letter that can start a pair of the tailoring is not plain, because its unit depends on the next
+// one.
 const std::array<Plains, tailorings.size() + 1>& plains() {
     static const std::array<Plains, tailorings.size() + 1> made = [] {
         std::array<Plains, tailorings.size() + 1> all{};
@@ -1428,7 +1429,7 @@ const std::array<Plains, tailorings.size() + 1>& plains() {
                 std::vector<Unit> got;
                 std::size_t at = 0;
 
-                unit_at(got, std::string_view{&one, 1}, at, tailoring);
+                append_units_at(got, std::string_view{&one, 1}, at, tailoring);
 
                 if (got.size() == 1 && got.front().marks.empty())
                     all[which][code] = Plain{true, got.front().primary, got.front().tertiary};
@@ -1442,7 +1443,7 @@ const std::array<Plains, tailorings.size() + 1>& plains() {
 }
 
 // The units of a text under a tailoring (null for none, otherwise one of `tailorings`), numbers as
-// numbers when `numeric`. Plain ASCII goes by the table of `plains`, the rest by `unit_at`.
+// numbers when `numeric`. Plain ASCII goes by the table of `plains`, the rest by `append_units_at`.
 std::vector<Unit> units(std::string_view text, const Tailoring* tailoring, bool numeric) {
     const std::size_t which =
         tailoring == nullptr ? tailorings.size() : static_cast<std::size_t>(tailoring - tailorings.data());
@@ -1458,7 +1459,7 @@ std::vector<Unit> units(std::string_view text, const Tailoring* tailoring, bool 
         if (numeric && digit(text[at])) {
             const std::size_t end = run(text, at);
 
-            numbered(made, text.substr(at, end - at), counting + 0x100, counting);
+            append_number_units(made, text.substr(at, end - at), counting + 0x100, counting);
             at = end;
 
             continue;
@@ -1473,7 +1474,7 @@ std::vector<Unit> units(std::string_view text, const Tailoring* tailoring, bool 
             continue;
         }
 
-        unit_at(made, text, at, tailoring);
+        append_units_at(made, text, at, tailoring);
     }
 
     return made;

@@ -24,7 +24,7 @@ struct Body {
 };
 
 // One step of the body under gravity, explicit Euler.
-void fell(Body& body, double dt) {
+void fall(Body& body, double dt) {
     body.speed -= 9.81 * dt;
     body.height += body.speed * dt;
     ++body.steps;
@@ -33,7 +33,7 @@ void fell(Body& body, double dt) {
 }
 
 TRIAL("Simulation: steps owed by real time at their pace, nothing paused, one step paused, a change taken in between steps") {
-    tal::Simulation<Body> falling{Body{}, fell, 0.01};
+    tal::Simulation<Body> falling{Body{}, fall, 0.01};
 
     SAME(falling.latest().steps, 0);
 

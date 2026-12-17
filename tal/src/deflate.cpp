@@ -47,7 +47,7 @@ public:
     }
 
     // Appends a Huffman code of `many` bits, whose highest bit goes first.
-    void code(std::uint32_t value, int many) {
+    void put_code(std::uint32_t value, int many) {
         for (int one = many - 1; one >= 0; --one) put((value >> one) & 1u, 1);
     }
 
@@ -60,28 +60,28 @@ private:
 };
 
 // Writes a literal or length symbol (0 to 287) in the fixed code.
-void symbol(Bits& out, std::uint32_t one) {
-    if (one < 144) out.code(0x30 + one, 8);
-    else if (one < 256) out.code(0x190 + one - 144, 9);
-    else if (one < 280) out.code(one - 256, 7);
-    else out.code(0xC0 + one - 280, 8);
+void put_symbol(Bits& out, std::uint32_t one) {
+    if (one < 144) out.put_code(0x30 + one, 8);
+    else if (one < 256) out.put_code(0x190 + one - 144, 9);
+    else if (one < 280) out.put_code(one - 256, 7);
+    else out.put_code(0xC0 + one - 280, 8);
 }
 
 // Writes a match of `length` bytes `distance` back: the length code and its extra bits, then the
 // distance code (five bits in the fixed code) and its extra bits.
-void matched(Bits& out, std::size_t length, std::size_t distance) {
+void put_match(Bits& out, std::size_t length, std::size_t distance) {
     std::size_t code = length_base.size() - 1;
 
     while (length_base[code] > length) --code;
 
-    symbol(out, static_cast<std::uint32_t>(257 + code));
+    put_symbol(out, static_cast<std::uint32_t>(257 + code));
     out.put(static_cast<std::uint32_t>(length - length_base[code]), length_extra[code]);
 
     std::size_t far = distance_base.size() - 1;
 
     while (distance_base[far] > distance) --far;
 
-    out.code(static_cast<std::uint32_t>(far), 5);
+    out.put_code(static_cast<std::uint32_t>(far), 5);
     out.put(static_cast<std::uint32_t>(distance - distance_base[far]), distance_extra[far]);
 }
 
@@ -165,19 +165,19 @@ Bytes deflated(std::span<const std::byte> given) {
         }
 
         if (best >= shortest) {
-            matched(out, best, best_distance);
+            put_match(out, best, best_distance);
 
             for (std::size_t one = 0; one < best; ++one) remembered(at + one);
 
             at += best;
         } else {
-            symbol(out, sample(given[at]));
+            put_symbol(out, sample(given[at]));
             remembered(at);
             ++at;
         }
     }
 
-    symbol(out, 256);
+    put_symbol(out, 256);
 
     Bytes made = out.done();
     const std::uint32_t check = adler32(given);

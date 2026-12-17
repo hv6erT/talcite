@@ -238,14 +238,14 @@ struct Memory::State {
     // Appends the entries below the resolved folder `actual`, shown below `shown`, each folder
     // before what it holds. The place of a folder goes down by copy: a reference into `found`
     // would dangle once the list grows.
-    void walked(const Path& shown, const Path& actual, std::vector<Entry>& found) {
+    void append_below(const Path& shown, const Path& actual, std::vector<Entry>& found) {
         for (const Path& child : children(actual)) {
             found.push_back(entry(shown / child.name(), child));
 
             if (found.back().type == Type::folder) {
                 const Path inner = found.back().where;
 
-                walked(inner, child, found);
+                append_below(inner, child, found);
             }
         }
     }
@@ -262,7 +262,7 @@ struct Memory::State {
     }
 
     // Takes away the resolved path and everything below it.
-    void erased(const Path& top) {
+    void erase(const Path& top) {
         for (const std::string& one : subtree(top)) nodes.erase(one);
     }
 
@@ -310,18 +310,18 @@ struct Memory::State {
 
         if (target.root()) throw Trouble{Kind::denied, target.text() + " cannot be replaced.", target.text()};
 
-        erased(target);
+        erase(target);
 
         return target;
     }
 
     // Notes a change for the watches; they get it once the operation lets go of the lock.
-    void noted(Change::Kind kind, const Path& where, const Path& was = {}) { made.push_back({kind, where, was}); }
+    void note(Change::Kind kind, const Path& where, const Path& was = {}) { made.push_back({kind, where, was}); }
 
     // Gives the changes noted by the operation to the watches that see them, each watch its own in
     // one batch, then forgets them and the watches that are gone. Called with the lock held; the
     // watches take their own locks.
-    void told() {
+    void tell_watches() {
         std::vector<Change> changes = std::exchange(made, {});
 
         std::erase_if(watchers, [](const std::weak_ptr<Watcher>& one) { return one.expired(); });
@@ -369,11 +369,11 @@ auto locked(const std::shared_ptr<S>& state, F work) {
 
         if constexpr (std::is_void_v<decltype(work(*state))>) {
             work(*state);
-            state->told();
+            state->tell_watches();
         } else {
             auto result = work(*state);
 
-            state->told();
+            state->tell_watches();
 
             return result;
         }
@@ -424,7 +424,7 @@ struct Memory::State::Handle : Opened {
 
             std::copy(what.begin(), what.end(), node.data.begin() + static_cast<std::ptrdiff_t>(place));
             node.modified = from.now();
-            from.noted(Change::Kind::modified, where);
+            from.note(Change::Kind::modified, where);
         });
     }
 
@@ -460,11 +460,11 @@ Task<File> Memory::open(const Path& file, Mode how) {
         if (node == nullptr) {
             where = state.placed(actual);
             state.nodes[std::string{where.stored()}] = Node{Type::file, {}, state.now(), state.now(), {}, {}};
-            state.noted(Change::Kind::created, where);
+            state.note(Change::Kind::created, where);
         } else if (how == Mode::truncate) {
             node->data.clear();
             node->modified = state.now();
-            state.noted(Change::Kind::modified, where);
+            state.note(Change::Kind::modified, where);
         }
 
         return File{std::make_shared<State::Handle>(self, where, how)};
@@ -488,7 +488,7 @@ Task<std::vector<Entry>> Memory::walk(const Path& folder) {
     return locked(state_, [folder](State& state) {
         std::vector<Entry> found;
 
-        state.walked(folder, state.listed(folder), found);
+        state.append_below(folder, state.listed(folder), found);
 
         return found;
     });
@@ -547,7 +547,7 @@ Task<void> Memory::write(const Path& file, Bytes what, Writing how) {
             old->modified = state.now();
 
             if (how.rights) old->rights = *how.rights;
-            state.noted(Change::Kind::modified, target);
+            state.note(Change::Kind::modified, target);
 
             return;
         }
@@ -561,7 +561,7 @@ Task<void> Memory::write(const Path& file, Bytes what, Writing how) {
         if (how.rights) made.rights = *how.rights;
 
         state.nodes[std::string{into->stored()}] = std::move(made);
-        state.noted(Change::Kind::created, *into);
+        state.note(Change::Kind::created, *into);
     });
 }
 
@@ -577,7 +577,7 @@ Task<void> Memory::make(const Path& folder) {
 
             if (!state.there(next)) {
                 state.nodes[std::string{next.stored()}] = Node{Type::folder, {}, state.now(), state.now(), {}, {}, 0755};
-                state.noted(Change::Kind::created, next);
+                state.note(Change::Kind::created, next);
             } else if (!state.folder(next)) {
                 throw Trouble{Kind::exists, next.text() + " exists already.", next.text()};
             }
@@ -619,7 +619,7 @@ Task<void> Memory::move(const Path& from, const Path& to, Moving moving) {
             state.nodes.insert(std::move(node));
         }
 
-        state.noted(Change::Kind::renamed, *into, source);
+        state.note(Change::Kind::renamed, *into, source);
     });
 }
 
@@ -666,7 +666,7 @@ Task<void> Memory::copy(const Path& from, const Path& to, Copying how) {
             if (how.progress != nullptr) how.progress->add(copied.data.size());
         }
 
-        state.noted(Change::Kind::created, *into);
+        state.note(Change::Kind::created, *into);
     });
 }
 
@@ -685,10 +685,10 @@ Task<void> Memory::remove(const Path& what, Removing how) {
         if (how.trash) {
             (void)state.thrown(actual);
         } else {
-            state.erased(actual);
+            state.erase(actual);
         }
 
-        state.noted(Change::Kind::removed, actual);
+        state.note(Change::Kind::removed, actual);
     });
 }
 
@@ -703,7 +703,7 @@ Task<Trashed> Memory::trash(const Path& what) {
 
         const Path kept = state.thrown(actual);
 
-        state.noted(Change::Kind::removed, actual);
+        state.note(Change::Kind::removed, actual);
 
         return Trashed{actual, kept};
     });
@@ -729,7 +729,7 @@ Task<void> Memory::restore(const Trashed& one, Conflict how) {
         if (listed != state.trash.rend()) state.trash.erase(std::next(listed).base());
 
         state.bin.erase(found);
-        state.noted(Change::Kind::created, *into);
+        state.note(Change::Kind::created, *into);
     });
 }
 
@@ -751,7 +751,7 @@ Task<void> Memory::change(const Path& what, Changing how) {
 
         if (how.rights) node->rights = *how.rights;
 
-        state.noted(Change::Kind::modified, actual);
+        state.note(Change::Kind::modified, actual);
     });
 }
 
@@ -764,7 +764,7 @@ Task<void> Memory::link(const Path& where, const Path& onto) {
         if (state.there(actual)) throw Trouble{Kind::exists, where.text() + " exists already.", where.text()};
 
         state.nodes[std::string{actual.stored()}] = Node{Type::link, {}, state.now(), state.now(), {}, onto, 0777};
-        state.noted(Change::Kind::created, actual);
+        state.note(Change::Kind::created, actual);
     });
 }
 

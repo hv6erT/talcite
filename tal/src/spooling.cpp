@@ -19,7 +19,7 @@
 //
 // It waits for nothing. A document read from elsewhere tells the bytes it lacks as an order
 // (`ordered`), answers with what it has, and `stalled` says that the answer is not whole; the owner
-// reads the window and gives it back (`arrived`) and asks again. A document given whole never
+// reads the window and gives it back (`take_window`) and asks again. A document given whole never
 // stalls.
 //
 // Lines show a text being edited. Every line ends with a \n, the last one too, so that an empty
@@ -133,7 +133,7 @@ std::optional<Reel::Order> Reel::ordered() {
 // it takes its place; past two stocks the window is cut to one, so that its bytes are moved once
 // per stock read, not at every window. An empty window before the end means the document is shorter
 // than it said (it shrank, or reading failed): it ends there. A walk counting the lines goes on.
-void Reel::arrived(Offset from, Bytes got) {
+void Reel::take_window(Offset from, Bytes got) {
     busy_ = false;
 
     if (got.empty()) {
@@ -157,7 +157,7 @@ void Reel::arrived(Offset from, Bytes got) {
 
 // Orders the next window before anyone asks for it, when what was just used, at `from` in the
 // window, lies less than half a window before its end: reading on then goes without a stop.
-void Reel::ahead(Offset from) {
+void Reel::order_ahead(Offset from) {
     if (held_ || busy_ || order_) return;
 
     const Offset end = chunked_ + chunk_.size();
@@ -302,7 +302,7 @@ Reel::Anchor Reel::start_at(Offset byte) const {
 
 // Keeps that the line `which` starts at `at`, when the line falls on the stride past the last
 // anchor; with too many anchors every other one goes and the stride doubles.
-void Reel::anchored(std::size_t which, Offset at) {
+void Reel::set_anchor(std::size_t which, Offset at) {
     if (which % stride_ != 0 || anchors_.back().line >= which) return;
 
     anchors_.push_back({which, at});
@@ -323,7 +323,7 @@ void Reel::anchored(std::size_t which, Offset at) {
 // anchor, and the count of lines is known when this one ends the document. Past twice the extents
 // kept, only those nearest this line stay, since the next questions come from around it.
 void Reel::remember(std::size_t which, Line extent) {
-    anchored(which + 1, extent.next);
+    set_anchor(which + 1, extent.next);
 
     if (extent.next >= whole_) counted_ = which + 1;
 
@@ -367,7 +367,7 @@ const Reel::Known* Reel::holding(Offset byte) const {
 
 // Sets the stride of the anchors from the height of the screen, since a jump is mostly a page,
 // Home, End or the thumb dragged; it never shrinks, as anchors thinned cannot grow dense again.
-void Reel::screen(int high) { stride_ = std::max({stride_, least, static_cast<std::size_t>(std::max(high, 0))}); }
+void Reel::set_screen_height(int high) { stride_ = std::max({stride_, least, static_cast<std::size_t>(std::max(high, 0))}); }
 
 // The byte where the line `which` starts: none past the end, or while a window is on its way
 // (`stalled`). Of walking forward from the best start known and stepping back from where the spool
@@ -471,14 +471,14 @@ std::optional<std::string_view> Reel::read(Offset at, std::size_t much, std::siz
     if (least < take && cached(at, at + least)) take = static_cast<std::size_t>(std::min<Offset>(take, chunked_ + chunk_.size() - at));
     else if (!ranged(at, take)) return std::nullopt;
 
-    ahead(at + take);
+    order_ahead(at + take);
 
     return viewed(chunk_, static_cast<std::size_t>(at - chunked_), take);
 }
 
 // Walks to the end to count the lines: at once for a document at hand, window by window otherwise,
 // each window that comes taking the walk further.
-void Reel::counting() {
+void Reel::count_lines() {
     counting_ = true;
 
     (void)at(SIZE_MAX);
@@ -491,7 +491,7 @@ void Reel::learn_count(std::size_t lines) {
 }
 
 // The lines of `text`, all of them at hand.
-Lines::Lines(std::shared_ptr<const Text> text) : text_(std::move(text)) { built(); }
+Lines::Lines(std::shared_ptr<const Text> text) : text_(std::move(text)) { build_tree(); }
 
 // The byte where the line `which` starts; none past the last line.
 std::optional<Offset> Lines::at(std::size_t which) {
@@ -567,25 +567,25 @@ std::optional<std::string_view> Lines::read(Offset at, std::size_t much, std::si
 void Lines::learn_count(std::size_t lines) { (void)lines; }
 
 // Nothing: the text counts its lines.
-void Lines::counting() {}
+void Lines::count_lines() {}
 
 // Nothing: no window is read, so anchors are not spaced.
-void Lines::screen(int high) { (void)high; }
+void Lines::set_screen_height(int high) { (void)high; }
 
 // None: the text is at hand.
 std::optional<Spool::Order> Lines::ordered() { return std::nullopt; }
 
 // Nothing: no window is ordered, so none comes.
-void Lines::arrived(Offset from, Bytes got) {
+void Lines::take_window(Offset from, Bytes got) {
     (void)from;
     (void)got;
 }
 
 // Follows a change of the text: the lines from `from` to `upto` became those from `from` to `end`.
 // The same number of lines changes their lengths in the tree; another number builds it anew.
-void Lines::edited(std::size_t from, std::size_t upto, std::size_t end) {
+void Lines::follow_edit(std::size_t from, std::size_t upto, std::size_t end) {
     if (upto != end) {
-        built();
+        build_tree();
 
         return;
     }
@@ -594,12 +594,12 @@ void Lines::edited(std::size_t from, std::size_t upto, std::size_t end) {
         const Offset was = before(which + 1) - before(which);
         const Offset now = text_->line(which).size() + 1;
 
-        grown(which, static_cast<std::int64_t>(now) - static_cast<std::int64_t>(was));
+        grow_line(which, static_cast<std::int64_t>(now) - static_cast<std::int64_t>(was));
     }
 }
 
 // Builds the tree of the lengths of the lines, each with its \n, in one pass.
-void Lines::built() {
+void Lines::build_tree() {
     const std::size_t many = text_->lines();
 
     tree_.assign(many + 1, 0);
@@ -625,7 +625,7 @@ Offset Lines::before(std::size_t which) const {
 }
 
 // Makes the line `which` longer by `by` bytes, shorter when negative.
-void Lines::grown(std::size_t which, std::int64_t by) {
+void Lines::grow_line(std::size_t which, std::int64_t by) {
     for (std::size_t at = which + 1; at < tree_.size(); at += at & (~at + 1)) tree_[at] = static_cast<Offset>(static_cast<std::int64_t>(tree_[at]) + by);
 
     whole_ = static_cast<Offset>(static_cast<std::int64_t>(whole_) + by);

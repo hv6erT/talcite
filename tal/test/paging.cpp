@@ -150,15 +150,15 @@ struct Paged {
     Hooks hooks;
 
     // A pager of the text `said`.
-    Paged(std::string said, Size size) : scene({.screen = size}) { shown(document.children().add<Pager>(std::make_shared<Text>(said))); }
+    Paged(std::string said, Size size) : scene({.screen = size}) { show(document.children().add<Pager>(std::make_shared<Text>(said))); }
 
     // A pager of the file `file`, its first bytes `head` at hand.
     Paged(const std::shared_ptr<Held>& file, Size size, std::string head = {}) : scene({.screen = size}) {
-        shown(document.children().add<Pager>(tal::fs::File{file}, tal::bytes(head)));
+        show(document.children().add<Pager>(tal::fs::File{file}, tal::bytes(head)));
     }
 
     // Shows `one` and listens to it.
-    void shown(Pager& one) {
+    void show(Pager& one) {
         pager = &one;
         hooks.add(one.on<Followed>([this](Followed& what) { followed.push_back(what.address); }));
         hooks.add(one.on<Unread>([this](Unread& what) { unread.emplace_back(what.why.what()); }));
@@ -173,7 +173,7 @@ struct Paged {
     }
 
     // Lets every read come on the program's loop, and draws.
-    void settled() {
+    void settle() {
         QUIETED(tal::loop());
 
         scene.wait(0ms);
@@ -539,7 +539,7 @@ TRIAL("Pager: a file read in windows") {
     SAME(shown.rows(), std::string{"      |      "});
     SAME(pager.size(), std::optional<std::uint64_t>{});
 
-    shown.settled();
+    shown.settle();
 
     SAME(shown.rows(), std::string{"l0    |l1    "});
     SAME(pager.size(), std::optional<std::uint64_t>{doc.size()});
@@ -547,21 +547,21 @@ TRIAL("Pager: a file read in windows") {
     SAME(file->asked.size(), std::size_t{1});
 
     shown.scene.press(Key{Code::end});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.rows(), std::string{"l29998|l29999"});
     SAME(pager.lines(), std::optional<std::size_t>{30000});
     SAME(pager.first(), std::size_t{29998});
 
     pager.jump_to(doc.size() / 2);
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.rows().starts_with("l1"));
 
     const auto headed = std::make_shared<Held>(doc);
     Paged quick{headed, {6, 2}, doc.substr(0, 100)};
 
-    quick.settled();
+    quick.settle();
 
     SAME(quick.rows(), std::string{"l0    |l1    "});
     OUGHT(headed->asked.empty() || headed->asked.front() == 100);
@@ -577,9 +577,9 @@ TRIAL("Pager: a file that fails") {
 
     Paged shown{file, {6, 2}};
 
-    shown.settled();
+    shown.settle();
     shown.scene.press(Key{Code::end});
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.unread == (std::vector<std::string>{"Read failed."}));
     OUGHT(shown.pager->lines().has_value());
@@ -590,7 +590,7 @@ TRIAL("Pager: a file that fails") {
 
     shown.scene.press(Key{Code::home});
     shown.scene.press(Key{Code::end});
-    shown.settled();
+    shown.settle();
 
     SAME(file->asked.size(), asked);
 
@@ -600,7 +600,7 @@ TRIAL("Pager: a file that fails") {
 
     Paged none{blind, {6, 2}};
 
-    none.settled();
+    none.settle();
 
     OUGHT(none.unread == (std::vector<std::string>{"No size."}));
     SAME(none.pager->size(), std::optional<std::uint64_t>{0});
@@ -673,7 +673,7 @@ TRIAL("Pager: a line of megabytes in a file") {
     Paged shown{file, {6, 2}};
     Pager& pager = *shown.pager;
 
-    shown.settled();
+    shown.settle();
 
     SAME(shown.rows(), std::string{"xxxxxx|xxxxxx"});
     OUGHT(file->asked.size() <= 2);
@@ -682,7 +682,7 @@ TRIAL("Pager: a line of megabytes in a file") {
     SAME(pager.window(), std::size_t{12});
 
     pager.wrap = false;
-    shown.settled();
+    shown.settle();
 
     SAME(shown.rows(), std::string{"xxxxxx|end   "});
     OUGHT(file->asked.size() <= mega / (64 * 1024) + 4);
@@ -690,7 +690,7 @@ TRIAL("Pager: a line of megabytes in a file") {
     Paged one{std::make_shared<Held>(std::string(mega, 'y')), {6, 1}};
 
     one.pager->wrap = false;
-    one.settled();
+    one.settle();
 
     SAME(one.rows(), std::string{"yyyyyy"});
 }
@@ -709,7 +709,7 @@ TRIAL("Pager: line ends and signs, characters at the edges") {
     const auto file = std::make_shared<Held>("a\r\nb\r\nc\r");
     Paged ends{file, {4, 4}};
 
-    ends.settled();
+    ends.settle();
 
     SAME(ends.rows(), std::string{"a   |b   |c   |    "});
     SAME(ends.pager->lines(), std::optional<std::size_t>{3});
@@ -844,72 +844,72 @@ TRIAL("Pager: a file whose reads wait") {
     Paged shown{file, {8, 2}, doc.substr(0, 100)};
     Pager& pager = *shown.pager;
 
-    shown.settled();
+    shown.settle();
 
     SAME(shown.rows(), std::string{"l0      |l1      "});
 
     file->release();
-    shown.settled();
+    shown.settle();
     pager.set_first(200000);
-    shown.settled();
+    shown.settle();
 
     SAME(shown.rows(), std::string{"l200000 |l200001 "});
 
     pager.jump_to(doc.find("l250000\n"));
-    shown.settled();
+    shown.settle();
 
     SAME(pager.first(), std::size_t{250000});
 
     shown.scene.press(Key{Code::pagedown});
-    shown.settled();
+    shown.settle();
 
     SAME(pager.first(), std::size_t{250002});
 
     pager.set_first(100);
-    shown.settled();
+    shown.settle();
 
     SAME(pager.first(), std::size_t{100});
 
     shown.scene.press(Key{Code::end});
-    shown.settled();
+    shown.settle();
 
     SAME(pager.first(), std::size_t{299998});
 
     shown.scene.press(Key{Code::home});
     pager.jump_to(doc.find("l150000\n"));
-    shown.settled();
+    shown.settle();
 
     SAME(pager.first(), std::size_t{150000});
 
     const auto other = std::make_shared<Held>(doc);
     Paged top{other, {8, 2}};
 
-    top.settled();
+    top.settle();
 
     const std::size_t asked = other->asked.size();
 
     top.scene.press(Key{Code::up});
     top.scene.press(Key{Code::down});
-    top.settled();
+    top.settle();
 
     SAME(other->asked.size(), asked);
 
     pager.jump_to(doc.find("l299998\n"));
-    shown.settled();
+    shown.settle();
 
     SAME(pager.lines(), std::optional<std::size_t>{300000});
 
     shown.scene.press(Key{Code::home});
-    shown.settled();
+    shown.settle();
     shown.scene.press(Key{Code::end});
-    shown.settled();
+    shown.settle();
 
     SAME(pager.first(), std::size_t{299998});
 
     pager.jump_to(doc.find("l1000\n"));
-    shown.settled();
+    shown.settle();
     shown.scene.press(Key{Code::end});
-    shown.settled();
+    shown.settle();
 
     SAME(pager.first(), std::size_t{299998});
 
@@ -920,7 +920,7 @@ TRIAL("Pager: a file whose reads wait") {
 
     Paged part{cut, {8, 2}, doc.substr(0, at + 2)};
 
-    part.settled();
+    part.settle();
     part.pager->set_first(20);
 
     SAME(part.pager->first(), std::size_t{20});
@@ -1055,7 +1055,7 @@ TRIAL("Pager: far along a long line without wrapping") {
 
     pager.wrap = false;
     pager.shift = 5000000;
-    shown.settled();
+    shown.settle();
 
     SAME(shown.rows(), std::string{"rrrrrr"});
 
@@ -1063,7 +1063,7 @@ TRIAL("Pager: far along a long line without wrapping") {
 
     shown.scene.press(Key{Code::right});
     shown.scene.press(Key{Code::right});
-    shown.settled();
+    shown.settle();
 
     SAME(*pager.shift, std::size_t{5000002});
     OUGHT(file->asked.size() <= asked + 1);

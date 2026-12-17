@@ -4,6 +4,6 @@
 
 namespace tal::testing {
 
-void ciphered(crypto::Cipher& cipher);
+void check_cipher(crypto::Cipher& cipher);
 
 }

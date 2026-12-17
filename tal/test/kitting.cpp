@@ -101,7 +101,7 @@ public:
     // Listening on the loopback of `loop`.
     explicit Tracker(tal::Loop& loop)
         : listener_(tal::wait(loop, tal::net::Listener::opened(tal::net::Address::loopback(tal::net::Family::four, 0)))), scope_(loop) {
-        scope_.run(accepting());
+        scope_.run(accept_all());
     }
 
     // Stops listening.
@@ -117,7 +117,7 @@ public:
 
 private:
     // Counts the connections as they come, and lets them go.
-    tal::Task<void> accepting() {
+    tal::Task<void> accept_all() {
         try {
             for (;;) {
                 tal::net::Connection one = co_await listener_.accepted();
@@ -134,7 +134,7 @@ private:
 };
 
 // The loop turned for `much`, real time.
-void lingered(tal::Loop& loop, std::chrono::milliseconds much) {
+void linger(tal::Loop& loop, std::chrono::milliseconds much) {
     (void)tal::wait(loop, [](std::chrono::milliseconds wait) -> tal::Task<int> {
         co_await tal::after(wait);
         co_return 0;
@@ -211,7 +211,7 @@ TRIAL("Web engine: a local page shown, typed into, its form sent; a link to the 
     SAME(tal::spoken(tal::Kind::refused), std::string_view{"refused"});
     THREW(tal::wait(loop, view->went("https://example.org/")));
 
-    lingered(loop, std::chrono::milliseconds{1500});
+    linger(loop, std::chrono::milliseconds{1500});
     tal::wait(loop, view->resized(Size{400, 300}));
     OUGHT(tal::wait(loop, view->shot()).pixels.size() == (Size{400, 300}));
 
@@ -298,14 +298,14 @@ TRIAL("Web engine: with the network off a page reaches a tracker in no way, scri
         const auto view = tal::wait(loop, browser->opened(page, Browsing{scripts, false}, Size{320, 200}));
 
         (void)awaited(loop, *view, 0, [](const Change& one) { return one.title == "Vectors" && !one.loading; });
-        lingered(loop, std::chrono::milliseconds{1500});
+        linger(loop, std::chrono::milliseconds{1500});
         SAME(tracker.connections, std::size_t{0});
         SAME(tal::wait(loop, view->changed(0)).title, std::string{"Vectors"});
     }
 
     const auto open = tal::wait(loop, browser->opened(page, Browsing{true, true}, Size{320, 200}));
 
-    lingered(loop, std::chrono::milliseconds{1500});
+    linger(loop, std::chrono::milliseconds{1500});
     OUGHT(tracker.connections > 0);
 
     std::error_code ignored;

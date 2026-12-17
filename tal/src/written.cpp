@@ -40,9 +40,9 @@ public:
         const docs::Block* before = nullptr;
 
         for (const docs::Block& block : plain.blocks) {
-            if (before != nullptr && !together(*before, block)) line({});
+            if (before != nullptr && !together(*before, block)) end_line({});
 
-            wrote(block);
+            write_block(block);
             before = &block;
         }
 
@@ -58,7 +58,7 @@ private:
     }
 
     // One line ended and the next begun.
-    void line(std::string_view text) {
+    void end_line(std::string_view text) {
         if (lines_ > 0) made_.text += '\n';
 
         made_.text += text;
@@ -66,20 +66,20 @@ private:
     }
 
     // `block` written.
-    void wrote(const docs::Block& block) {
+    void write_block(const docs::Block& block) {
         using Kind = docs::Block::Kind;
 
         switch (block.kind) {
-            case Kind::row: return rowed(block);
-            case Kind::rule: return line("---");
-            case Kind::page: return line("— " + block.text + " —");
-            case Kind::heading: return prefixed(block, std::string(static_cast<std::size_t>(block.level), '#') + " ", std::string(static_cast<std::size_t>(block.level) + 1, ' '));
+            case Kind::row: return write_row(block);
+            case Kind::rule: return end_line("---");
+            case Kind::page: return end_line("— " + block.text + " —");
+            case Kind::heading: return write_prefixed(block, std::string(static_cast<std::size_t>(block.level), '#') + " ", std::string(static_cast<std::size_t>(block.level) + 1, ' '));
             case Kind::quote: {
                 std::string marks;
 
                 for (int one = 0; one < block.level; ++one) marks += "> ";
 
-                return prefixed(block, marks, marks);
+                return write_prefixed(block, marks, marks);
             }
             case Kind::item: {
                 const std::string indent(static_cast<std::size_t>(std::max(block.level - 1, 0)) * 2, ' ');
@@ -91,21 +91,21 @@ private:
                 if (block.mark.empty()) {
                     const std::string under(hangs_[level - 1] > 0 ? hangs_[level - 1] : indent.size() + 2, ' ');
 
-                    return prefixed(block, under, under);
+                    return write_prefixed(block, under, under);
                 }
 
                 hangs_[level - 1] = indent.size() + characters(block.mark) + 1;
 
-                return prefixed(block, indent + block.mark + " ", std::string(hangs_[level - 1], ' '));
+                return write_prefixed(block, indent + block.mark + " ", std::string(hangs_[level - 1], ' '));
             }
             case Kind::paragraph:
-            case Kind::preformatted: return prefixed(block, {}, {});
+            case Kind::preformatted: return write_prefixed(block, {}, {});
         }
     }
 
     // The lines of the text of `block`, the first after `first` and the others after `rest`, its
     // anchors marked.
-    void prefixed(const docs::Block& block, const std::string& first, const std::string& rest) {
+    void write_prefixed(const docs::Block& block, const std::string& first, const std::string& rest) {
         const std::size_t top = lines_;
         std::vector<std::size_t> starts;
         std::vector<std::size_t> fronts;
@@ -117,7 +117,7 @@ private:
 
             starts.push_back(at);
             fronts.push_back(front.size());
-            line(front + block.text.substr(at, end - at));
+            end_line(front + block.text.substr(at, end - at));
 
             if (end >= block.text.size()) break;
 
@@ -137,7 +137,7 @@ private:
     }
 
     // The row `block` written on one line, its cells joined by " | ", its anchors marked.
-    void rowed(const docs::Block& block) {
+    void write_row(const docs::Block& block) {
         std::string text;
         std::vector<std::size_t> starts;
 
@@ -148,7 +148,7 @@ private:
             text += cell;
         }
 
-        line(text);
+        end_line(text);
 
         for (const docs::Anchor& one : block.anchors) {
             if (one.cell >= block.cells.size() || one.from >= one.upto || one.upto > block.cells[one.cell].size()) continue;

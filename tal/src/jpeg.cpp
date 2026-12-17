@@ -98,7 +98,7 @@ public:
     [[nodiscard]] std::uint32_t bits(int many) {
         if (many == 0) return 0;
 
-        filled(many);
+        fill(many);
         count_ -= many;
 
         return static_cast<std::uint32_t>((held_ >> count_) & ((1u << many) - 1));
@@ -132,7 +132,7 @@ public:
 
     // Goes on after a restart marker: the bits left of the byte are dropped, and the next marker,
     // which must be a restart, is passed; damage for any other.
-    void restarted() {
+    void restart() {
         held_ = 0;
         count_ = 0;
         stopped_ = false;
@@ -161,7 +161,7 @@ public:
 
 private:
     // Fills the bits held to at least `many`: a byte, a stuffed 0xFF, or zeros at a marker.
-    void filled(int many) {
+    void fill(int many) {
         while (count_ < many) {
             std::uint32_t next = 0;
 
@@ -218,17 +218,17 @@ public:
 private:
     [[nodiscard]] std::uint32_t big16(std::size_t at) const;
 
-    void tabled(std::span<const std::byte> data);
+    void take_huffman(std::span<const std::byte> data);
 
-    void quantized(std::span<const std::byte> data);
+    void take_quantization(std::span<const std::byte> data);
 
-    void framed(std::span<const std::byte> data, bool progressive);
+    void take_frame(std::span<const std::byte> data, bool progressive);
 
     [[nodiscard]] Scan scanned(std::span<const std::byte> data) const;
 
     [[nodiscard]] std::size_t decoded(const Scan& scan, std::size_t at);
 
-    void block(Bits& bits, const Scan& scan, Component& one, std::int16_t* coefficients);
+    void decode_block(Bits& bits, const Scan& scan, Component& one, std::int16_t* coefficients);
 
     [[nodiscard]] Bytes pixels() const;
 
@@ -261,7 +261,7 @@ std::uint32_t Decoder::big16(std::size_t at) const { return (sample(what_[at]) <
 
 // Takes the tables of Huffman of DHT, each built for the standard's decoding procedure; a table
 // whose counts ask for more codes than their lengths have is broken.
-void Decoder::tabled(std::span<const std::byte> data) {
+void Decoder::take_huffman(std::span<const std::byte> data) {
     std::size_t at = 0;
 
     while (at < data.size()) {
@@ -302,7 +302,7 @@ void Decoder::tabled(std::span<const std::byte> data) {
 
 // Takes the tables of quantization of DQT, of eight or sixteen bits, in the order of the zigzag
 // as they come, kept in the natural order of a block.
-void Decoder::quantized(std::span<const std::byte> data) {
+void Decoder::take_quantization(std::span<const std::byte> data) {
     std::size_t at = 0;
 
     while (at < data.size()) {
@@ -324,7 +324,7 @@ void Decoder::quantized(std::span<const std::byte> data) {
 // of sampling 1 to 4; settles the reduction (`reduction`) and allocates the coefficients of every
 // block in whole units of coding. Throws `Trouble`: malformed for a broken frame, unsupported for
 // twelve bits or a height left to DNL, full for an image over the limits.
-void Decoder::framed(std::span<const std::byte> data, bool progressive) {
+void Decoder::take_frame(std::span<const std::byte> data, bool progressive) {
     if (framed_) throw Trouble{Kind::malformed, "The JPEG has two frames."};
 
     if (data.size() < 6) throw Trouble{Kind::malformed, "The frame of the JPEG is broken."};
@@ -420,7 +420,7 @@ Scan Decoder::scanned(std::span<const std::byte> data) const {
 // scan; in a progressive one its DC first or refined, or a band of its AC first or refined, with
 // the run of blocks at their end of band (`eob_run_`) the scans carry. Throws `Damaged` for coded
 // data that breaks the rules.
-void Decoder::block(Bits& bits, const Scan& scan, Component& one, std::int16_t* coefficients) {
+void Decoder::decode_block(Bits& bits, const Scan& scan, Component& one, std::int16_t* coefficients) {
     const auto shifted = [&scan](std::int64_t value) { return static_cast<std::int16_t>(static_cast<std::uint16_t>(value * (std::int64_t{1} << scan.low))); };
 
     if (scan.start == 0 && !(progressive_ && scan.high != 0)) {
@@ -588,7 +588,7 @@ std::size_t Decoder::decoded(const Scan& scan, std::size_t at) {
     try {
         for (std::uint64_t unit = 0; unit < units; ++unit) {
             if (restart_ != 0 && unit != 0 && unit % restart_ == 0) {
-                bits.restarted();
+                bits.restart();
                 eob_run_ = 0;
 
                 for (const std::size_t one : scan.components) components_[one].predicted = 0;
@@ -606,7 +606,7 @@ std::size_t Decoder::decoded(const Scan& scan, std::size_t at) {
                     for (std::uint32_t column = 0; column < wide; ++column) {
                         const std::size_t index = std::size_t{y * high + row} * one.blocks_across + x * wide + column;
 
-                        block(bits, scan, one, one.coefficients.data() + index * 64);
+                        decode_block(bits, scan, one, one.coefficients.data() + index * 64);
                     }
             }
 
@@ -832,13 +832,13 @@ void Decoder::decode(const Taking& each) {
         const std::span<const std::byte> data = what_.subspan(at + 4, length - 2);
 
         if (marker == 0xC0 || marker == 0xC1 || marker == 0xC2) {
-            framed(data, marker == 0xC2);
+            take_frame(data, marker == 0xC2);
         } else if (marker == 0xC3 || (marker >= 0xC5 && marker <= 0xCF && marker != 0xC8 && marker != 0xCC)) {
             throw Trouble{Kind::unsupported, "A JPEG of a process we do not decode."};
         } else if (marker == 0xC4) {
-            tabled(data);
+            take_huffman(data);
         } else if (marker == 0xDB) {
-            quantized(data);
+            take_quantization(data);
         } else if (marker == 0xDD) {
             if (data.size() != 2) throw Trouble{Kind::malformed, "The restart interval of the JPEG is broken."};
 
@@ -883,7 +883,7 @@ void Decoder::decode(const Taking& each) {
 // (zero: whole). Throws `Trouble`: malformed for no JPEG or broken markers, tables, frame or scans;
 // unsupported for a process we do not decode; full for an image over the limits. Damage in the
 // coded data, or a file cut short, gives what came before.
-void jpeged(std::span<const std::byte> what, const Taking& each, Size most) {
+void decode_jpeg(std::span<const std::byte> what, const Taking& each, Size most) {
     if (what.size() < 4 || sample(what[0]) != 0xFF || sample(what[1]) != 0xD8) throw Trouble{Kind::malformed, "Not a JPEG."};
 
     Decoder{what, most}.decode(each);

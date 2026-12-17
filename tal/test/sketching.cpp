@@ -65,7 +65,7 @@ struct Sketched {
     Sketched(Drawing::Painter painter, Display display, bool below = false) : scene(display), drawing(placed(document, std::move(painter), below)) {
         hooks.add(drawing.on<MouseEvent>([this](MouseEvent& one) { pointed.push_back(drawing.pointed(one)); }));
         scene.show(document);
-        settled();
+        settle();
     }
 
     // The drawing of `painter` added to `document`, after a line of text when `below`.
@@ -86,7 +86,7 @@ struct Sketched {
     Sketched& operator=(const Sketched&) = delete;
 
     // Lets everything asked come back and be drawn.
-    void settled() {
+    void settle() {
         for (int round = 0; round < 10; ++round) {
             scene.wait(0ms);
             UNTIL(loop, !drawing.busy());
@@ -116,7 +116,7 @@ tal::Bytes unpacked(const std::string& coded) {
 
     tal::inflating::Inflater inflater{tal::inflating::Wrapping::zlib};
 
-    return inflater.fed(*packed);
+    return inflater.feed(*packed);
 }
 
 }
@@ -155,7 +155,7 @@ TRIAL("Drawing: on kitty the room's pixels in bands of four rows, each a picture
 
     frame = 3;
     sketched.drawing.redraw();
-    sketched.settled();
+    sketched.settle();
     SAME(sketched.picture(Spot{0, 0})->mark, kept);
     OUGHT(sketched.picture(Spot{0, 5})->mark != moved);
     SAME(sketched.drawing.frames(), std::uint64_t{2});
@@ -172,7 +172,7 @@ TRIAL("Drawing: frames at a rate by the document's clock and the time since the 
 
     for (int one = 0; one < 3; ++one) {
         sketched.scene.wait(100ms);
-        sketched.settled();
+        sketched.settle();
     }
 
     SAME(times.size(), std::size_t{4});
@@ -180,13 +180,13 @@ TRIAL("Drawing: frames at a rate by the document's clock and the time since the 
 
     sketched.drawing.set_rate(0);
     sketched.scene.wait(500ms);
-    sketched.settled();
+    sketched.settle();
     SAME(times.size(), std::size_t{4});
 
     sketched.drawing.redraw();
     sketched.drawing.redraw();
     OUGHT(sketched.drawing.busy());
-    sketched.settled();
+    sketched.settle();
     SAME(times.size(), std::size_t{6});
     THREW(sketched.drawing.set_rate(-1));
 }
@@ -227,7 +227,7 @@ TRIAL("Drawing: sixel pictures in bands down to whole sixels, the last row alone
         OUGHT(plain.picture(Spot{0, 0}) == nullptr);
 
         plain.drawing.force(Graphics::kitty);
-        plain.settled();
+        plain.settle();
         SAME(plain.drawing.graphics(), Graphics::none);
     }
 
@@ -235,12 +235,12 @@ TRIAL("Drawing: sixel pictures in bands down to whole sixels, the last row alone
         Sketched forced{filling(Color{1, 1, 1, 1}), shown(Graphics::sixel)};
 
         forced.drawing.force(Graphics::kitty);
-        forced.settled();
+        forced.settle();
         SAME(forced.drawing.graphics(), Graphics::kitty);
         OUGHT(forced.picture(Spot{0, 0})->coded != nullptr);
 
         forced.drawing.force(Graphics::none);
-        forced.settled();
+        forced.settle();
         SAME(forced.drawing.graphics(), Graphics::none);
         OUGHT(forced.picture(Spot{0, 0}) == nullptr);
     }
@@ -258,7 +258,7 @@ TRIAL("Drawing: sixel pictures in bands down to whole sixels, the last row alone
 
     failing = false;
     troubled.drawing.redraw();
-    troubled.settled();
+    troubled.settle();
     OUGHT(!troubled.drawing.trouble().has_value());
     SAME(troubled.scene.row(0).substr(0, 3), std::string{"   "});
 }
@@ -291,7 +291,7 @@ TRIAL("Drawing: a new size shows its mosaic at once, the pictures after it; band
     OUGHT(!(first.at(Spot{23, 0}) == tal::Cell{}));
     SAME(first.at(Spot{23, 0}).picture, std::uint32_t{0});
 
-    sketched.settled();
+    sketched.settle();
     sketched.scene.resize(Size{24, 30});
 
     const tal::media::Size size{240, 600};
@@ -343,7 +343,7 @@ TRIAL("Drawing: the point under the mouse, in the middle of its cell or at the p
     const std::uint64_t before = sketched.drawing.frames();
 
     sketched.scene.resize(Size{30, 8});
-    sketched.settled();
+    sketched.settle();
     SAME(sketched.drawing.pixels(), (tal::media::Size{300, 160}));
     OUGHT(sketched.drawing.frames() > before);
 }

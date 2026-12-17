@@ -66,7 +66,7 @@ constexpr std::array<std::uint16_t, 8> numeric_sets{0x0100, 0x0114, 0x0116, 0x01
 
 // Reads the datasets of records 1 and 2 into fields, and the time they say the photo was taken.
 // Bytes that are no dataset end the reading and damage the file.
-void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
+void read_iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
     bool utf = false;
 
     for (std::size_t pass = 0; pass < 2; ++pass) {
@@ -76,7 +76,7 @@ void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
 
         while (at < data.size()) {
             if (sample(data[at]) != 0x1C || at + 5 > data.size()) {
-                if (pass == 1 && sample(data[at]) != 0) out.damaged();
+                if (pass == 1 && sample(data[at]) != 0) out.damage();
 
                 break;
             }
@@ -90,7 +90,7 @@ void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
                 std::uint64_t real = 0;
 
                 if (wide > 8 || at + 5 + wide > data.size()) {
-                    if (pass == 1) out.damaged();
+                    if (pass == 1) out.damage();
 
                     break;
                 }
@@ -98,7 +98,7 @@ void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
                 for (std::size_t one = 0; one < wide; ++one) real = (real << 8) | sample(data[at + 5 + one]);
 
                 if (real > data.size() - at - 5 - wide) {
-                    if (pass == 1) out.damaged();
+                    if (pass == 1) out.damage();
 
                     break;
                 }
@@ -109,7 +109,7 @@ void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
             }
 
             if (size > data.size() - at - 5) {
-                if (pass == 1) out.damaged();
+                if (pass == 1) out.damage();
 
                 break;
             }
@@ -138,7 +138,7 @@ void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
 
                 for (const std::byte one : value) made = (made << 8) | static_cast<std::int64_t>(sample(one));
 
-                if (value.size() <= 4) out.field(Scheme::iptc, key, made);
+                if (value.size() <= 4) out.add_field(Scheme::iptc, key, made);
 
                 continue;
             }
@@ -149,7 +149,7 @@ void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
 
             if (record == 2 && number == 60) time = text;
 
-            out.field(Scheme::iptc, key, std::move(text));
+            out.add_field(Scheme::iptc, key, std::move(text));
         }
 
         if (pass == 1 && !date.empty()) shot.iptc.taken = when(date, time);
@@ -158,14 +158,14 @@ void iim(std::span<const std::byte> data, Gathered& out, Shot& shot) {
 
 // Reads Photoshop's image resources for IPTC (resource 0x0404). Bytes that are no resource end the
 // reading and damage the file.
-void resources(std::span<const std::byte> data, Gathered& out, Shot& shot) {
+void read_resources(std::span<const std::byte> data, Gathered& out, Shot& shot) {
     std::size_t at = 0;
 
     while (at + 7 <= data.size()) {
         const std::string_view sign{reinterpret_cast<const char*>(data.data() + at), 4};
 
         if (sign != "8BIM") {
-            out.damaged();
+            out.damage();
 
             return;
         }
@@ -175,7 +175,7 @@ void resources(std::span<const std::byte> data, Gathered& out, Shot& shot) {
         const std::size_t padded = (named + 2) & ~std::size_t{1};
 
         if (at + 6 + padded + 4 > data.size()) {
-            out.damaged();
+            out.damage();
 
             return;
         }
@@ -184,12 +184,12 @@ void resources(std::span<const std::byte> data, Gathered& out, Shot& shot) {
         const std::uint64_t size = (std::uint64_t{sample(data[head])} << 24) | (sample(data[head + 1]) << 16) | (sample(data[head + 2]) << 8) | sample(data[head + 3]);
 
         if (size > data.size() - head - 4) {
-            out.damaged();
+            out.damage();
 
             return;
         }
 
-        if (id == 0x0404) iim(data.subspan(head + 4, static_cast<std::size_t>(size)), out, shot);
+        if (id == 0x0404) read_iim(data.subspan(head + 4, static_cast<std::size_t>(size)), out, shot);
 
         at = head + 4 + static_cast<std::size_t>(size) + (size % 2);
     }
@@ -329,8 +329,8 @@ Bytes iim_rewritten(std::span<const std::byte> given, const std::vector<IptcChan
     return made;
 }
 
-// Photoshop's resources `given` (empty: none) with the IPTC (0x0404) replaced by `iim`, or added
-// after them. The digest of IPTC (0x0425, MD5) is computed again when weak sums are built in
+// Photoshop's resources `given` (empty: none) with the IPTC (0x0404) replaced by `read_iim`, or
+// added after them. The digest of IPTC (0x0425, MD5) is computed again when weak sums are built in
 // (TAL_WEAK_SUMS); otherwise it goes, since a stale one would lie. Throws `Trouble`: malformed for
 // resources that cannot be read.
 Bytes resources_rewritten(std::span<const std::byte> given, const Bytes& iim) {

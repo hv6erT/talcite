@@ -7,8 +7,8 @@
 
 namespace tal::testing {
 
-void talked(net::Handshake& calling, net::Handshake& answering);
+void talk(net::Handshake& calling, net::Handshake& answering);
 
-void agreed(const std::shared_ptr<crypto::Cipher>& cipher);
+void agree(const std::shared_ptr<crypto::Cipher>& cipher);
 
 }

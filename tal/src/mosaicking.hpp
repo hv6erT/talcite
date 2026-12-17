@@ -12,6 +12,6 @@ namespace tal::mosaicking {
 
 [[nodiscard]] Size grain(Blocks kind, bool unicode = true);
 
-void drawn(Canvas& into, Spot at, const media::Pixels& one, std::size_t still, Blocks kind, const Look& under = {}, Colors colors = Colors::rgb, bool unicode = true);
+void draw_mosaic(Canvas& into, Spot at, const media::Pixels& one, std::size_t still, Blocks kind, const Look& under = {}, Colors colors = Colors::rgb, bool unicode = true);
 
 }

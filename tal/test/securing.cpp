@@ -323,7 +323,7 @@ TRIAL("TLS: the built-in one passes the trials of the port; a build without one 
         return;
     }
 
-    tal::testing::handshaken([](tal::net::Credentials given) { return tal::net::Tls::builtin(std::move(given)); });
+    tal::testing::check_handshakes([](tal::net::Credentials given) { return tal::net::Tls::builtin(std::move(given)); });
 }
 
 #ifdef _WIN32

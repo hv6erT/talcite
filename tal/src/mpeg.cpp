@@ -11,13 +11,13 @@
 #include <string>
 
 // Properties of an MPEG audio stream (MP3, MP2, MP1), ported from talcite-adapters' tags. There are
-// no tags here: they sit around the stream (ID3v2 before it, APE and ID3v1 after it), and
-// `gathered` reads them. This file computes the duration and bitrate from the first frame: from a
-// Xing or Info header (LAME, variable bitrate), from a VBRI header (Fraunhofer), and without them
-// from the stream size at a constant bitrate, because that is all that is known without walking the
-// whole file. The header also gives the bitrate's mode (Xing and VBRI variable, Info and none
-// constant), the LAME tag after Xing or Info the encoder and its settings (`lame`), and the frames
-// of the first `glanced` bytes of sound whether joint stereo is mid/side or intensity stereo.
+// no tags here: they sit around the stream (ID3v2 before it, APE and ID3v1 after it), and `gather`
+// reads them. This file computes the duration and bitrate from the first frame: from a Xing or Info
+// header (LAME, variable bitrate), from a VBRI header (Fraunhofer), and without them from the
+// stream size at a constant bitrate, because that is all that is known without walking the whole
+// file. The header also gives the bitrate's mode (Xing and VBRI variable, Info and none constant),
+// the LAME tag after Xing or Info the encoder and its settings (`read_lame`), and the frames of the
+// first `glanced` bytes of sound whether joint stereo is mid/side or intensity stereo.
 //
 // A first frame is accepted only when a second one of the same version, layer and sample rate
 // follows it: the bytes FF Ex occur in garbage before the stream, in pictures embedded without a
@@ -53,7 +53,7 @@ constexpr std::array<std::array<std::uint32_t, 3>, 3> rates{{
 
 // What the first frame says beyond its header: from a Xing or Info header the number of frames
 // and the bytes of the stream, from a VBRI header the same, and from the LAME tag after Xing or
-// Info its CRCs and what the encoder knew (`lame`).
+// Info its CRCs and what the encoder knew (`read_lame`).
 struct Info {
     bool xing = false;
     std::optional<std::uint32_t> frames;
@@ -89,7 +89,7 @@ std::optional<double> gain_of(std::uint32_t field, std::uint32_t name) {
 // The rest of the tag goes into `info`: the peak (2^23 is full scale), the gains of the track and
 // the album, the delay and the padding the encoder added (gapless playback), the length of the
 // music and its CRC, and the CRC of the frame up to the tag's own.
-void lame(std::span<const std::byte> frame, std::size_t at, std::uint32_t bitrate, Info& info, Stream& into) {
+void read_lame(std::span<const std::byte> frame, std::size_t at, std::uint32_t bitrate, Info& info, Stream& into) {
     if (at + 21 > frame.size()) return;
 
     std::string encoder;
@@ -296,7 +296,7 @@ Info info_of(std::span<const std::byte> bytes, const Header& one, Stream& into) 
             at += 4;
         }
 
-        lame(bytes, at, one.bitrate, made, into);
+        read_lame(bytes, at, one.bitrate, made, into);
     } else if (bytes.size() >= 4 + 32 + 18 && std::memcmp(bytes.data() + 36, "VBRI", 4) == 0) {
         made.sized = be32_of(bytes, 36 + 10);
         made.frames = be32_of(bytes, 36 + 14);
@@ -412,7 +412,7 @@ public:
     Music(std::uint64_t begin, std::uint64_t end) : begin_(begin), end_(end) {}
 
     // `bytes` at `at` of the file, as far as they are music.
-    void fed(std::uint64_t at, std::span<const std::byte> bytes) {
+    void feed(std::uint64_t at, std::span<const std::byte> bytes) {
         const std::uint64_t from = std::max(at, begin_);
         const std::uint64_t until = std::min(at + bytes.size(), end_);
 
@@ -504,7 +504,7 @@ Task<Check> mpeg_checked(Source& source) {
         const bool lamed = crc16_reflected(bytes.first(*info.lame_at + 34), 0) == info.tag_crc;
         const bool ffmpeged = bytes.size() >= 190 && crc16_reflected(bytes.first(190), 0) == info.tag_crc;
 
-        if (!lamed && !ffmpeged && bytes.size() >= 190) harmed(check, start, 0, one->rate);
+        if (!lamed && !ffmpeged && bytes.size() >= 190) note_damage(check, start, 0, one->rate);
     }
 
     if (info.xing) source.skip(one->length);
@@ -518,9 +518,9 @@ Task<Check> mpeg_checked(Source& source) {
             bytes = co_await source.ahead(here->length);
 
             if (bytes.size() < here->length) {
-                if (!lost) harmed(check, source.at(), samples, one->rate);
+                if (!lost) note_damage(check, source.at(), samples, one->rate);
 
-                music.fed(source.at(), bytes);
+                music.feed(source.at(), bytes);
                 source.skip(bytes.size());
 
                 break;
@@ -531,19 +531,19 @@ Task<Check> mpeg_checked(Source& source) {
                 const std::uint16_t told = static_cast<std::uint16_t>((std::to_integer<unsigned>(bytes[4]) << 8) | std::to_integer<unsigned>(bytes[5]));
                 const std::uint16_t made = crc16(bytes.subspan(6, tagging::side_of(*here)), crc16(covered, 0xFFFF));
 
-                if (made != told) harmed(check, source.at(), samples, one->rate);
+                if (made != told) note_damage(check, source.at(), samples, one->rate);
             }
 
             ++check.frames;
             samples += here->samples;
             lost = false;
-            music.fed(source.at(), bytes);
+            music.feed(source.at(), bytes);
             source.skip(here->length);
 
             continue;
         }
 
-        if (!lost) harmed(check, source.at(), samples, one->rate);
+        if (!lost) note_damage(check, source.at(), samples, one->rate);
 
         lost = true;
         bytes = co_await source.ahead(2 * 8192);
@@ -551,7 +551,7 @@ Task<Check> mpeg_checked(Source& source) {
         const std::optional<std::size_t> next = resumed(bytes, source.left(), *one);
         const std::size_t passed = next ? *next : bytes.size() >= source.left() || bytes.size() <= 4 ? bytes.size() : bytes.size() - 3;
 
-        music.fed(source.at(), bytes.first(passed));
+        music.feed(source.at(), bytes.first(passed));
         source.skip(passed);
     }
 

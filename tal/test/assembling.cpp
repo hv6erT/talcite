@@ -130,7 +130,7 @@ Assembly::Assembly(std::string_view version, std::string_view junk) : base_(junk
 }
 
 // Appends an object.
-void Assembly::object(std::uint32_t number, std::string_view body) {
+void Assembly::add_object(std::uint32_t number, std::string_view body) {
     offsets_[number] = text_.size() - base_;
     fresh_.push_back(number);
     text_ += std::to_string(number) + " 0 obj\n" + std::string{body} + "\nendobj\n";
@@ -138,17 +138,17 @@ void Assembly::object(std::uint32_t number, std::string_view body) {
 
 // Appends a stream object, its length counted.
 void Assembly::stream(std::uint32_t number, std::string_view dict, std::string_view data) {
-    object(number, "<<" + std::string{dict} + " /Length " + std::to_string(data.size()) + ">>\nstream\n" + std::string{data} + "\nendstream");
+    add_object(number, "<<" + std::string{dict} + " /Length " + std::to_string(data.size()) + ">>\nstream\n" + std::string{data} + "\nendstream");
 }
 
 // Appends an object stream holding the objects after `lead`, its data made by `encode` (by
 // default stored in the zlib format) and its dictionary holding `filter` besides its type,
 // count and start.
-void Assembly::packed(std::uint32_t number, const std::vector<std::pair<std::uint32_t, std::string>>& objects,
+void Assembly::add_packed(std::uint32_t number, const std::vector<std::pair<std::uint32_t, std::string>>& objects,
                       const std::function<std::string(std::string_view)>& encode, std::string_view filter, std::string_view lead) {
     const Packing made = packing(objects, lead);
 
-    for (std::size_t at = 0; at < objects.size(); ++at) inside(objects[at].first, number, static_cast<std::uint32_t>(at));
+    for (std::size_t at = 0; at < objects.size(); ++at) add_inside(objects[at].first, number, static_cast<std::uint32_t>(at));
 
     stream(number, "/Type /ObjStm" + std::string{filter} + " /N " + std::to_string(objects.size()) + " /First " + std::to_string(made.first),
            encode(made.data));
@@ -156,7 +156,7 @@ void Assembly::packed(std::uint32_t number, const std::vector<std::pair<std::uin
 
 // Notes that object `number` is the `index`-th of object stream `pack`, for the cross-reference
 // streams after.
-void Assembly::inside(std::uint32_t number, std::uint32_t pack, std::uint32_t index) {
+void Assembly::add_inside(std::uint32_t number, std::uint32_t pack, std::uint32_t index) {
     inside_[number] = {pack, index};
 }
 
@@ -224,7 +224,7 @@ std::size_t Assembly::table(std::string_view trailer) {
         from = to;
     }
 
-    closed(at, "trailer\n<<" + std::string{trailer} + sized() + ">>\n");
+    close(at, "trailer\n<<" + std::string{trailer} + sized() + ">>\n");
 
     return at;
 }
@@ -263,7 +263,7 @@ std::string Assembly::sized() const {
 }
 
 // Ends a section: the trailer, "startxref" with the section's offset, the end-of-file mark.
-void Assembly::closed(std::size_t at, const std::string& trailer) {
+void Assembly::close(std::size_t at, const std::string& trailer) {
     text_ += trailer + "startxref\n" + std::to_string(at) + "\n%%EOF\n";
 
     fresh_.clear();

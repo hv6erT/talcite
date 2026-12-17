@@ -32,7 +32,7 @@ int line(Canvas& onto, Spot at, int wide, std::string_view whole, std::size_t fr
 
 [[nodiscard]] Sides boxed(const Style& style);
 
-void unheeded(const Node& from, const Followed& told);
+void follow_unheeded(const Node& from, const Followed& told);
 
 template <typename Draw>
 [[nodiscard]] std::string addressed(int wide, int x, text::Rendering how, Draw draw) {

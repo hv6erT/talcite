@@ -156,7 +156,7 @@ Raw rawed(tal::Loop& loop) {
 TRIAL("Keyed: both sides end with crossed keys; another key or context is denied, and so is anything out of turn") {
     if (!digested()) return;
 
-    tal::testing::agreed(tal::testing::toy());
+    tal::testing::agree(tal::testing::toy());
 
     const Bytes key = tal::crypto::random(32);
 
@@ -289,7 +289,7 @@ TRIAL("CPace: one password agrees, another is denied, and so is a message out of
 
     SAME(thrown([&] { (void)calling->keys(); }), named(tal::Kind::other));
 
-    tal::testing::talked(*calling, *answering);
+    tal::testing::talk(*calling, *answering);
 
     OUGHT(calling->ready() && answering->ready());
     OUGHT(calling->keys().sending == answering->keys().receiving);
@@ -298,7 +298,7 @@ TRIAL("CPace: one password agrees, another is denied, and so is a message out of
     auto other = tal::net::cpace(Side::calling, tal::bytes("1234"), "u", toyed());
     auto wrong = tal::net::cpace(Side::answering, tal::bytes("1234"), "t", toyed());
 
-    SAME(thrown([&] { tal::testing::talked(*other, *wrong); }), named(tal::Kind::denied));
+    SAME(thrown([&] { tal::testing::talk(*other, *wrong); }), named(tal::Kind::denied));
 
     auto short_one = tal::net::cpace(Side::answering, tal::bytes("1234"), "t", toyed());
 
@@ -354,7 +354,7 @@ TRIAL("CPace: the keys of the channel are HKDF of ISK with the label and the con
     auto calling = cpacing::made(Side::calling, tal::bytes("1234"), "context", toyed(), a);
     auto answering = cpacing::made(Side::answering, tal::bytes("1234"), "context", toyed(), b);
 
-    tal::testing::talked(*calling, *answering);
+    tal::testing::talk(*calling, *answering);
 
     const Bytes g = cpacing::generator(tal::bytes("1234"), tal::bytes("context"), {});
     const Bytes ya = *cpacing::multiplied(*toyed(), a, g);
@@ -550,5 +550,5 @@ TRIAL("Sealed: the built-in cipher passes the trials of every cipher; a build wi
 
     if (builtin == nullptr) return;
 
-    tal::testing::agreed(builtin);
+    tal::testing::agree(builtin);
 }

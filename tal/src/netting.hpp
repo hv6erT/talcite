@@ -68,9 +68,9 @@ public:
     Doing(const Doing&) = delete;
     Doing& operator=(const Doing&) = delete;
 
-    void done(std::size_t moved, int why);
+    void finish(std::size_t moved, int why);
 
-    void waited(const std::shared_ptr<detail::Chain>& chain, std::coroutine_handle<> handle);
+    void wait_on(const std::shared_ptr<detail::Chain>& chain, std::coroutine_handle<> handle);
 
     bool left(bool taken);
 
@@ -90,7 +90,7 @@ public:
     int code = 0;
 
 private:
-    void abandoned();
+    void close_abandoned();
 
     std::mutex guard_;
     std::shared_ptr<detail::Chain> chain_;
@@ -127,7 +127,7 @@ public:
     void await_suspend(std::coroutine_handle<P> handle) {
         const std::shared_ptr<Doing> one = one_;
 
-        one->waited(detail::chain_of(handle), handle);
+        one->wait_on(detail::chain_of(handle), handle);
         submit(one);
     }
 

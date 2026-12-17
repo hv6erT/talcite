@@ -192,16 +192,16 @@ std::size_t nearest(Tone one, const std::vector<Tone>& palette) {
 }
 
 // Appends the number in decimal.
-void number(std::size_t value, std::string& into) { into += std::to_string(value); }
+void append_number(std::size_t value, std::string& into) { into += std::to_string(value); }
 
 // Writes one run within a color's pass: the character repeated `run` times; from four repetitions
 // on the repeat introducer ! is cheaper.
-void flushed(char sign, std::size_t run, std::string& into) {
+void flush_run(char sign, std::size_t run, std::string& into) {
     if (run == 0) return;
 
     if (run >= 4) {
         into += '!';
-        number(run, into);
+        append_number(run, into);
         into += sign;
 
         return;
@@ -365,9 +365,9 @@ void write_bands(std::string& made, const std::vector<std::uint16_t>& picked, st
             begun = true;
 
             made += '#';
-            number(which, made);
+            append_number(which, made);
 
-            flushed('?', first[which], made);
+            flush_run('?', first[which], made);
 
             char sign = 0;
             std::size_t run = 0;
@@ -383,13 +383,13 @@ void write_bands(std::string& made, const std::vector<std::uint16_t>& picked, st
                     continue;
                 }
 
-                flushed(sign, run, made);
+                flush_run(sign, run, made);
 
                 sign = here;
                 run = 1;
             }
 
-            flushed(sign, run, made);
+            flush_run(sign, run, made);
 
             first[which] = wide;
             last[which] = 0;
@@ -422,21 +422,21 @@ std::string sixel(const media::Pixels& one, std::size_t still, std::size_t color
     const std::vector<Tone>& palette = paletted.palette;
     std::string made = "\x1bP0;1;0q\"1;1;";
 
-    number(wide, made);
+    append_number(wide, made);
     made += ';';
-    number(high, made);
+    append_number(high, made);
 
     for (std::size_t at = 0; at < palette.size(); ++at) {
         const auto percent = [](std::uint8_t value) { return static_cast<std::size_t>((value * 100 + 127) / 255); };
 
         made += '#';
-        number(at, made);
+        append_number(at, made);
         made += ";2;";
-        number(percent(palette[at].red), made);
+        append_number(percent(palette[at].red), made);
         made += ';';
-        number(percent(palette[at].green), made);
+        append_number(percent(palette[at].green), made);
         made += ';';
-        number(percent(palette[at].blue), made);
+        append_number(percent(palette[at].blue), made);
     }
 
     write_bands(made, paletted.picked, palette.size(), wide, high);

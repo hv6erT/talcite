@@ -111,8 +111,8 @@ Bytes paper(const std::vector<Sheet>& sheets) {
 
     for (std::size_t at = 0; at < sheets.size(); ++at) kids += std::to_string(10 + 2 * at) + " 0 R ";
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(sheets.size()) + " >>");
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(sheets.size()) + " >>");
 
     for (std::size_t at = 0; at < sheets.size(); ++at) {
         const Sheet& sheet = sheets[at];
@@ -121,7 +121,7 @@ Bytes paper(const std::vector<Sheet>& sheets) {
         const auto number = static_cast<std::uint32_t>(10 + 2 * at);
         const std::string notes = sheet.noted ? " /Annots [" + std::to_string(5000 + 2 * at) + " 0 R]" : "";
 
-        one.object(number, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + std::to_string(sheet.width) + " " + std::to_string(sheet.height) +
+        one.add_object(number, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + std::to_string(sheet.width) + " " + std::to_string(sheet.height) +
                                "] /Rotate " + std::to_string(sheet.turn) + " /Contents " + std::to_string(number + 1) + " 0 R" + notes + " >>");
         one.stream(number + 1, "",
                    "1 0 0 rg 0 0 " + half + " " + painted + " re f 0 0 1 rg " + half + " 0 " + half + " " + painted + " re f 0 1 0 rg " +
@@ -131,7 +131,7 @@ Bytes paper(const std::vector<Sheet>& sheets) {
             const std::string left = std::to_string(sheet.width / 4 - 10);
             const std::string right = std::to_string(sheet.width / 4 + 10);
 
-            one.object(static_cast<std::uint32_t>(5000 + 2 * at), "<< /Type /Annot /Subtype /Square /Rect [" + left + " 10 " + right + " 30] /AP << /N " +
+            one.add_object(static_cast<std::uint32_t>(5000 + 2 * at), "<< /Type /Annot /Subtype /Square /Rect [" + left + " 10 " + right + " 30] /AP << /N " +
                                                                     std::to_string(5001 + 2 * at) + " 0 R >> >>");
             one.stream(static_cast<std::uint32_t>(5001 + 2 * at), "/Type /XObject /Subtype /Form /BBox [0 0 20 20]", "1 1 0 rg 0 0 20 20 re f");
         }
@@ -147,9 +147,9 @@ Bytes paper(const std::vector<Sheet>& sheets) {
 Bytes bulky() {
     Assembly one{"1.7"};
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    one.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>");
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    one.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>");
     one.stream(4, "", "% " + std::string(3000000, 'x') + "\n1 0 0 rg 0 0 100 100 re f 0 0 1 rg 100 0 100 100 re f");
     one.table(" /Root 1 0 R");
 
@@ -161,12 +161,12 @@ Bytes bulky() {
 Bytes hi_pages() {
     Assembly one{"1.7"};
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>");
-    one.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 6 0 R >> >> /Contents 5 0 R >>");
-    one.object(4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Rotate 90 /Resources << /Font << /F1 6 0 R >> >> /Contents 5 0 R >>");
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>");
+    one.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 6 0 R >> >> /Contents 5 0 R >>");
+    one.add_object(4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Rotate 90 /Resources << /Font << /F1 6 0 R >> >> /Contents 5 0 R >>");
     one.stream(5, "", "BT /F1 20 Tf 20 30 Td (Hi) Tj ET");
-    one.object(6, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    one.add_object(6, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
     one.table(" /Root 1 0 R");
 
     return one.bytes();
@@ -417,9 +417,9 @@ TRIAL("PDFium: passwords, what is no PDF, a damaged page, a reader that fails") 
 
     Assembly gap{"1.7"};
 
-    gap.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    gap.object(2, "<< /Type /Pages /Kids [3 0 R 99 0 R] /Count 2 >>");
-    gap.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>");
+    gap.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    gap.add_object(2, "<< /Type /Pages /Kids [3 0 R 99 0 R] /Count 2 >>");
+    gap.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>");
     gap.table(" /Root 1 0 R");
 
     const auto damaged = opened(loop, pdf, gap.bytes());

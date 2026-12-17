@@ -118,7 +118,7 @@ struct Extended {
 // The records of a pax extended header `text`, "length key=value\n" one after another, into
 // `into`: the path, the size and the whole seconds of the time. A record that does not add up ends
 // the reading of the rest.
-void paxed(std::string_view text, Extended& into) {
+void read_pax(std::string_view text, Extended& into) {
     while (!text.empty()) {
         const std::size_t space = text.find(' ');
 
@@ -175,8 +175,8 @@ Task<std::string> extension_of(Source& source, std::uint64_t much, Path where) {
 
     Bytes made(static_cast<std::size_t>(much));
 
-    co_await source.taken(made);
-    co_await source.skipped(padded(much) - much);
+    co_await source.take(made);
+    co_await source.skip(padded(much) - much);
     co_return text::of(made);
 }
 
@@ -223,7 +223,7 @@ Task<std::size_t> Source::read(std::span<std::byte> into) {
         if (packed.empty()) throw Trouble{Kind::malformed, "The gzip stream is cut short.", where_.text()};
 
         raw_ += packed.size();
-        waiting_ = gzip_->fed(packed);
+        waiting_ = gzip_->feed(packed);
         used_ = 0;
     }
 
@@ -237,7 +237,7 @@ Task<std::size_t> Source::read(std::span<std::byte> into) {
 }
 
 // Exactly `into.size()` next bytes; an archive that ends first is damage.
-Task<void> Source::taken(std::span<std::byte> into) {
+Task<void> Source::take(std::span<std::byte> into) {
     for (std::size_t got = 0; got < into.size();) {
         const std::size_t now = co_await read(into.subspan(got));
 
@@ -249,7 +249,7 @@ Task<void> Source::taken(std::span<std::byte> into) {
 
 // Passes over `much` bytes: in a plain tar by moving on in the file, through gzip by inflating
 // them piece by piece.
-Task<void> Source::skipped(std::uint64_t much) {
+Task<void> Source::skip(std::uint64_t much) {
     if (!gzip_) {
         if (much > size_ - raw_) throw Trouble{Kind::malformed, "The tar archive is cut short.", where_.text()};
 
@@ -264,7 +264,7 @@ Task<void> Source::skipped(std::uint64_t much) {
     while (much > 0) {
         const auto now = static_cast<std::size_t>(std::min<std::uint64_t>(much, scratch.size()));
 
-        co_await taken(std::span<std::byte>{scratch}.first(now));
+        co_await take(std::span<std::byte>{scratch}.first(now));
         much -= now;
     }
 }
@@ -273,7 +273,7 @@ Task<void> Source::skipped(std::uint64_t much) {
 // data starts in the unpacked stream, and its size) per file, folder or link, in the archive's
 // order. The end is two blocks of zeros, or the end of the stream after a whole member. More than
 // a million members are damage, since a small stream of tiny headers would fill the memory.
-Task<void> tar_read(Archive::Held& held, Source& source) {
+Task<void> read_tar(Archive::Held& held, Source& source) {
     Header header{};
     Extended extended;
     std::optional<std::string> longer;
@@ -321,7 +321,7 @@ Task<void> tar_read(Archive::Held& held, Source& source) {
         }
 
         if (type == 'x') {
-            paxed(co_await extension_of(source, *told_size, held.where), extended);
+            read_pax(co_await extension_of(source, *told_size, held.where), extended);
 
             continue;
         }
@@ -373,7 +373,7 @@ Task<void> tar_read(Archive::Held& held, Source& source) {
 
         // Links and folders carry no data, whatever their size says (a hard link's is the size of
         // the file it names, in some packers); devices and other kinds may.
-        co_await source.skipped(file || (!folder && !link) ? padded(size) : 0);
+        co_await source.skip(file || (!folder && !link) ? padded(size) : 0);
 
         extended = Extended{};
         longer.reset();

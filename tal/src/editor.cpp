@@ -641,7 +641,7 @@ std::optional<Caret> Editor::caret() const {
 void Editor::follow_edit(const Edited& what) {
     Held& held = *held_;
 
-    held.lines->edited(what.from.line, what.upto.line, what.end.line);
+    held.lines->follow_edit(what.from.line, what.upto.line, what.end.line);
 
     set_cursor(shifted(*cursor, what, false), *anchor ? std::optional<Place>{shifted(**anchor, what, false)} : std::nullopt);
 

@@ -1051,7 +1051,7 @@ std::uint8_t class_of(char32_t one) {
 
 // `one` decomposed canonically and in full into `into`: a syllable of Hangul into its jamo, any
 // other character by its decompositions, step by step.
-void decomposed(char32_t one, std::u32string& into) {
+void decompose_into(char32_t one, std::u32string& into) {
     if (one >= syllables && one < syllables + syllable_count) {
         const char32_t index = one - syllables;
 
@@ -1071,9 +1071,9 @@ void decomposed(char32_t one, std::u32string& into) {
         return;
     }
 
-    decomposed(found->first, into);
+    decompose_into(found->first, into);
 
-    if (found->second != 0) decomposed(found->second, into);
+    if (found->second != 0) decompose_into(found->second, into);
 }
 
 // The primary composite of `first` and `second` (a syllable of Hangul from its jamo too); none when
@@ -1097,9 +1097,9 @@ std::optional<char32_t> composite(char32_t first, char32_t second) {
 
 }
 
-// `utf8` in the normal form NFC: decomposed canonically (`decomposed`), each run of marks ordered
-// by their combining classes, and composed again, a mark with the starter before it when no mark
-// of its class or of none comes between them (`composite`). ASCII, and text that is not UTF-8,
+// `utf8` in the normal form NFC: decomposed canonically (`decompose_into`), each run of marks
+// ordered by their combining classes, and composed again, a mark with the starter before it when no
+// mark of its class or of none comes between them (`composite`). ASCII, and text that is not UTF-8,
 // come back as they are.
 std::string composed(std::string_view utf8) {
     if (std::all_of(utf8.begin(), utf8.end(), [](char one) { return static_cast<unsigned char>(one) < 0x80; }) || !valid(utf8)) return std::string{utf8};
@@ -1107,7 +1107,7 @@ std::string composed(std::string_view utf8) {
     std::u32string points;
 
     for (std::size_t at = 0; at < utf8.size();)
-        if (const std::optional<char32_t> one = decoded(utf8, at)) decomposed(*one, points);
+        if (const std::optional<char32_t> one = decoded(utf8, at)) decompose_into(*one, points);
 
     for (std::size_t from = 0; from < points.size();) {
         if (class_of(points[from]) == 0) {

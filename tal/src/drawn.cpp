@@ -79,7 +79,7 @@ media::Pixels cut(const media::Pixels& frame, std::uint32_t top, std::uint32_t h
 // only for the jobs other threads have taken, which run. The first trouble of a job is thrown
 // once all are done; the jobs after it are not begun.
 template <typename Job>
-void shared(std::size_t count, const Job& job) {
+void share_jobs(std::size_t count, const Job& job) {
     struct Sharing {
         std::mutex guard;
         std::condition_variable done;
@@ -249,12 +249,12 @@ void Drawing::paint(Canvas& onto) const {
     const Display& shown = display();
 
     if (fine_ == Graphics::none) {
-        if (frame_.held()) mosaicking::drawn(onto, Spot{0, 0}, frame_, 0, blocks_, look(), shown.colors, unicode_);
+        if (frame_.held()) mosaicking::draw_mosaic(onto, Spot{0, 0}, frame_, 0, blocks_, look(), shown.colors, unicode_);
 
         return;
     }
 
-    if (coarse_.held()) mosaicking::drawn(onto, Spot{0, 0}, coarse_, 0, blocks_, look(), shown.colors, unicode_);
+    if (coarse_.held()) mosaicking::draw_mosaic(onto, Spot{0, 0}, coarse_, 0, blocks_, look(), shown.colors, unicode_);
 
     int row = 0;
 
@@ -390,7 +390,7 @@ Task<void> Drawing::encode_frame(std::uint64_t order, media::Pixels frame) {
 // The bands of `frame` (a room of `room` cells of `cell` pixels) coded for `fine` (for sixel down
 // to whole sixels, the last row alone), those whose pixels match the bands `before` kept as they
 // were, and the mosaic of the frame at `grain`. Each band and the mosaic is a job of its own,
-// shared with the pool (`shared`); the new bands take their marks afterwards, in order.
+// shared with the pool (`share_jobs`); the new bands take their marks afterwards, in order.
 Drawing::Encoded Drawing::encoded(const media::Pixels& frame, Graphics fine, Size cell, Size room, Size grain, const std::vector<Band>& before) {
     const bool sixel = fine == Graphics::sixel;
     const int body = sixel && room.high > 1 ? room.high - 1 : room.high;
@@ -407,7 +407,7 @@ Drawing::Encoded Drawing::encoded(const media::Pixels& frame, Graphics fine, Siz
     std::vector<char> kept(spans.size(), 0);
     Encoded made;
 
-    shared(spans.size() + 1, [&](std::size_t at) {
+    share_jobs(spans.size() + 1, [&](std::size_t at) {
         if (at == spans.size()) {
             made.coarse = frame.scaled(media::Size{static_cast<std::uint32_t>(room.wide * grain.wide), static_cast<std::uint32_t>(room.high * grain.high)});
 

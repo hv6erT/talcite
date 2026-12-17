@@ -33,15 +33,15 @@ class Assembly {
 public:
     explicit Assembly(std::string_view version = "1.4", std::string_view junk = {});
 
-    void object(std::uint32_t number, std::string_view body);
+    void add_object(std::uint32_t number, std::string_view body);
 
     void stream(std::uint32_t number, std::string_view dict, std::string_view data);
 
-    void packed(std::uint32_t number, const std::vector<std::pair<std::uint32_t, std::string>>& objects,
+    void add_packed(std::uint32_t number, const std::vector<std::pair<std::uint32_t, std::string>>& objects,
                 const std::function<std::string(std::string_view)>& encode = zlibbed, std::string_view filter = " /Filter /FlateDecode",
                 std::string_view lead = {});
 
-    void inside(std::uint32_t number, std::uint32_t pack, std::uint32_t index);
+    void add_inside(std::uint32_t number, std::uint32_t pack, std::uint32_t index);
 
     [[nodiscard]] std::vector<std::array<std::uint64_t, 3>> entries(std::uint32_t number);
 
@@ -62,7 +62,7 @@ private:
 
     [[nodiscard]] std::string sized() const;
 
-    void closed(std::size_t at, const std::string& trailer);
+    void close(std::size_t at, const std::string& trailer);
 
     std::string text_;
     std::size_t base_ = 0;

@@ -26,7 +26,7 @@ inline constexpr std::uint64_t unpack_extra = most_packet;
 
 [[nodiscard]] std::size_t windowed();
 
-void windowed(std::size_t least);
+void set_window(std::size_t least);
 
 class Walk {
 public:
@@ -48,7 +48,7 @@ public:
 
     [[nodiscard]] Reader& reader() const { return *from_; }
 
-    [[nodiscard]] Task<void> need(std::size_t much);
+    [[nodiscard]] Task<void> load(std::size_t much);
 
     [[nodiscard]] Task<Bytes> take(std::size_t much);
 
@@ -129,27 +129,27 @@ struct Gathered {
     Stream lone;
     std::shared_ptr<Spent> spent = std::make_shared<Spent>();
 
-    void field(Scheme scheme, std::string_view key, Value value);
+    void add_field(Scheme scheme, std::string_view key, Value value);
 
     void stream(Stream one);
 
-    void chapter(Chapter one);
+    void add_chapter(Chapter one);
 
-    void attachment(Attachment one);
+    void add_attachment(Attachment one);
 
     [[nodiscard]] bool pictured(Picture one);
 
     [[nodiscard]] std::uint64_t unpackable() const;
 
-    void unpacked(std::uint64_t much);
+    void count_unpacked(std::uint64_t much);
 
-    void took(Bytes data);
+    void hand_over(Bytes data);
 
     [[nodiscard]] bool done() const { return found || !refused.empty(); }
 
     [[nodiscard]] bool wanting() const { return wanted && !found && *wanted == into.pictures.size(); }
 
-    void damaged() { into.damaged = true; }
+    void damage() { into.damaged = true; }
 };
 
 class Bits {
@@ -213,9 +213,9 @@ struct Box {
 
 [[nodiscard]] Transfer transfer_of(std::uint64_t code);
 
-void coloured(const Colour& said, Stream& made, bool prevail);
+void put_colours(const Colour& said, Stream& made, bool prevail);
 
-void profiled(std::string_view codec, std::span<const std::byte> data, Stream& made);
+void read_profile(std::string_view codec, std::span<const std::byte> data, Stream& made);
 
 [[nodiscard]] std::string avc_named(unsigned profile, unsigned constraints, unsigned level);
 
@@ -223,17 +223,17 @@ void profiled(std::string_view codec, std::span<const std::byte> data, Stream& m
 
 [[nodiscard]] Bytes unescaped(std::span<const std::byte> given);
 
-void sounded(std::span<const std::byte> frame, Stream& made);
+void read_sound(std::span<const std::byte> frame, Stream& made);
 
-void aac_configured(std::span<const std::byte> config, Stream& made);
+void read_aac_config(std::span<const std::byte> config, Stream& made);
 
-void opus_configured(unsigned channels, unsigned family, Stream& made);
+void read_opus_config(unsigned channels, unsigned family, Stream& made);
 
-void sequenced(std::span<const std::byte> elementary, Stream& made);
+void read_sequence(std::span<const std::byte> elementary, Stream& made);
 
-void encoded(std::span<const std::byte> frame, unsigned length_size, Stream& made);
+void read_encoded(std::span<const std::byte> frame, unsigned length_size, Stream& made);
 
-void configuration_read(std::span<const std::byte> record, Stream& made);
+void read_configuration(std::span<const std::byte> record, Stream& made);
 
 [[nodiscard]] std::optional<DolbyVision> dolby_vision_of(std::span<const std::byte> record);
 
@@ -257,31 +257,31 @@ void configuration_read(std::span<const std::byte> record, Stream& made);
 
 [[nodiscard]] Task<bool> mpeg(Walk& walk, Gathered& out);
 
-[[nodiscard]] Task<void> flac(Walk& walk, Gathered& out);
+[[nodiscard]] Task<void> read_flac(Walk& walk, Gathered& out);
 
-[[nodiscard]] Task<void> streaminfo(Walk& block, Gathered& out);
+[[nodiscard]] Task<void> read_streaminfo(Walk& block, Gathered& out);
 
-[[nodiscard]] Task<void> vorbis(Walk& block, Gathered& out);
+[[nodiscard]] Task<void> read_vorbis(Walk& block, Gathered& out);
 
-[[nodiscard]] Task<void> picture_block(Walk& block, Gathered& out);
+[[nodiscard]] Task<void> read_picture_block(Walk& block, Gathered& out);
 
-[[nodiscard]] Task<void> ogg(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_ogg(Reader& from, std::uint64_t size, Gathered& out);
 
-[[nodiscard]] Task<void> mp4(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_mp4(Reader& from, std::uint64_t size, Gathered& out);
 
-[[nodiscard]] Task<void> wavpack(Walk& walk, Gathered& out);
+[[nodiscard]] Task<void> read_wavpack(Walk& walk, Gathered& out);
 
-[[nodiscard]] Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_matroska(Reader& from, std::uint64_t size, Gathered& out);
 
-[[nodiscard]] Task<void> avi(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_avi(Reader& from, std::uint64_t size, Gathered& out);
 
 [[nodiscard]] bool transported(std::span<const std::byte> head, std::size_t step);
 
-[[nodiscard]] Task<void> mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& out);
+[[nodiscard]] Task<void> read_mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& out);
 
 [[nodiscard]] Task<bool> pdf_at(Reader& from, std::uint64_t size);
 
-[[nodiscard]] Task<void> pdf_document(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_pdf(Reader& from, std::uint64_t size, Gathered& out);
 
 [[nodiscard]] std::uint64_t pdf_looks();
 
@@ -293,27 +293,27 @@ void configuration_read(std::span<const std::byte> record, Stream& made);
 
 [[nodiscard]] Task<bool> exif(Reader& from, std::uint64_t size, std::uint64_t base, std::uint64_t end, bool whole, Gathered& out, Shot& shot);
 
-void xmp(std::string_view packet, Gathered& out, Shot& shot);
+void read_xmp(std::string_view packet, Gathered& out, Shot& shot);
 
-void iim(std::span<const std::byte> data, Gathered& out, Shot& shot);
+void read_iim(std::span<const std::byte> data, Gathered& out, Shot& shot);
 
-void resources(std::span<const std::byte> data, Gathered& out, Shot& shot);
+void read_resources(std::span<const std::byte> data, Gathered& out, Shot& shot);
 
 [[nodiscard]] Photo photo_of(const Shot& shot);
 
-[[nodiscard]] Task<void> jpeg(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_jpeg(Reader& from, std::uint64_t size, Gathered& out);
 
-[[nodiscard]] Task<void> png(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_png(Reader& from, std::uint64_t size, Gathered& out);
 
-[[nodiscard]] Task<void> webp(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_webp(Reader& from, std::uint64_t size, Gathered& out);
 
-[[nodiscard]] Task<void> tiff(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_tiff(Reader& from, std::uint64_t size, Gathered& out);
 
-[[nodiscard]] Task<void> heif(Reader& from, std::uint64_t size, bool avif, Gathered& out);
+[[nodiscard]] Task<void> read_heif(Reader& from, std::uint64_t size, bool avif, Gathered& out);
 
 [[nodiscard]] bool xmp_marked(std::string_view head);
 
-[[nodiscard]] Task<void> sidecar(Reader& from, std::uint64_t size, Gathered& out);
+[[nodiscard]] Task<void> read_sidecar(Reader& from, std::uint64_t size, Gathered& out);
 
 struct ExifChange {
     std::string_view group;
@@ -352,6 +352,6 @@ struct Piece {
 
 [[nodiscard]] Task<std::optional<std::vector<Piece>>> sound_planned(Reader& from, std::uint64_t size, const Bytes& head, const Edit& edit, const std::vector<Change>& changes);
 
-[[nodiscard]] Task<void> gathered(Reader& from, Gathered& out);
+[[nodiscard]] Task<void> gather(Reader& from, Gathered& out);
 
 }

@@ -200,17 +200,17 @@ public:
     void read(const xml::Document& document);
 
 private:
-    void found(const xml::Node& node, const Scope& scope, std::size_t depth);
+    void find_rdf(const xml::Node& node, const Scope& scope, std::size_t depth);
 
-    void described(const xml::Node& description, const Scope& scope, const std::string* path, std::size_t depth);
+    void read_description(const xml::Node& description, const Scope& scope, const std::string* path, std::size_t depth);
 
-    void property(const xml::Node& node, const Name& name, const Scope& scope, const std::string* path, std::size_t depth);
+    void read_property(const xml::Node& node, const Name& name, const Scope& scope, const std::string* path, std::size_t depth);
 
-    void valued(const xml::Node& node, const std::string& key, const Scope& scope, std::size_t depth);
+    void read_item(const xml::Node& node, const std::string& key, const Scope& scope, std::size_t depth);
 
-    void simple(const Name& name, const std::string& key, bool top, std::string value);
+    void read_simple(const Name& name, const std::string& key, bool top, std::string value);
 
-    void placed();
+    void keep_place();
 
     Gathered& out_;
     Shot& shot_;
@@ -240,23 +240,23 @@ private:
 // Reads every rdf:Description under rdf:RDF, wherever rdf:RDF stands, then what was learned of
 // the photo.
 void Packet::read(const xml::Document& document) {
-    for (const xml::Node& node : document.nodes) found(node, {}, 0);
+    for (const xml::Node& node : document.nodes) find_rdf(node, {}, 0);
 
     if (!created_.empty()) shot_.xmp.taken = created_;
     else if (!original_.empty()) shot_.xmp.taken = original_;
 
-    placed();
+    keep_place();
 }
 
 // Looks for rdf:RDF in a node and under it, and reads its descriptions.
-void Packet::found(const xml::Node& node, const Scope& scope, std::size_t depth) {
+void Packet::find_rdf(const xml::Node& node, const Scope& scope, std::size_t depth) {
     if (node.kind != xml::Kind::element || depth > most_depth) return;
 
     const Scope inner = scoped(node, scope);
     const Name name = resolved(node.name, inner);
 
     if (!is_rdf(name, "RDF")) {
-        for (const xml::Node& child : node.children) found(child, inner, depth + 1);
+        for (const xml::Node& child : node.children) find_rdf(child, inner, depth + 1);
 
         return;
     }
@@ -266,13 +266,13 @@ void Packet::found(const xml::Node& node, const Scope& scope, std::size_t depth)
 
         const Scope at = scoped(child, inner);
 
-        if (is_rdf(resolved(child.name, at), "Description")) described(child, at, nullptr, 0);
+        if (is_rdf(resolved(child.name, at), "Description")) read_description(child, at, nullptr, 0);
     }
 }
 
 // The properties of a description, or of a structure under `path`: its attributes that are not
 // RDF's, XML's or declarations, and its child elements.
-void Packet::described(const xml::Node& description, const Scope& scope, const std::string* path, std::size_t depth) {
+void Packet::read_description(const xml::Node& description, const Scope& scope, const std::string* path, std::size_t depth) {
     for (const xml::Attribute& one : description.attributes) {
         if (one.name == "xmlns" || one.name.starts_with("xmlns:")) continue;
 
@@ -280,7 +280,7 @@ void Packet::described(const xml::Node& description, const Scope& scope, const s
 
         if (name.space == rdf || name.space == xml_space || name.space.empty() || overlong(name, path)) continue;
 
-        simple(name, keyed(name, path), path == nullptr, one.value);
+        read_simple(name, keyed(name, path), path == nullptr, one.value);
     }
 
     for (const xml::Node& child : description.children) {
@@ -288,12 +288,12 @@ void Packet::described(const xml::Node& description, const Scope& scope, const s
 
         const Scope inner = scoped(child, scope);
 
-        property(child, resolved(child.name, inner), inner, path, depth);
+        read_property(child, resolved(child.name, inner), inner, path, depth);
     }
 }
 
 // One property element under its key.
-void Packet::property(const xml::Node& node, const Name& name, const Scope& scope, const std::string* path, std::size_t depth) {
+void Packet::read_property(const xml::Node& node, const Name& name, const Scope& scope, const std::string* path, std::size_t depth) {
     if (name.space.empty() || name.space == rdf || overlong(name, path)) return;
 
     const std::string key = keyed(name, path);
@@ -301,7 +301,7 @@ void Packet::property(const xml::Node& node, const Name& name, const Scope& scop
     const std::string* resource = rdf_attribute(node, scope, "resource");
 
     if (resource != nullptr) {
-        simple(name, key, path == nullptr, *resource);
+        read_simple(name, key, path == nullptr, *resource);
 
         return;
     }
@@ -319,8 +319,8 @@ void Packet::property(const xml::Node& node, const Name& name, const Scope& scop
             parts = parts || (!attribute.space.empty() && attribute.space != rdf && attribute.space != xml_space && !one.name.starts_with("xmlns:"));
         }
 
-        if (parts) described(node, scope, &key, depth + 1);
-        else simple(name, key, path == nullptr, xml::text(node));
+        if (parts) read_description(node, scope, &key, depth + 1);
+        else read_simple(name, key, path == nullptr, xml::text(node));
 
         return;
     }
@@ -330,7 +330,7 @@ void Packet::property(const xml::Node& node, const Name& name, const Scope& scop
     const std::string* type = rdf_attribute(node, scope, "parseType");
 
     if (type != nullptr && *type == "Resource") {
-        described(node, scope, &key, depth + 1);
+        read_description(node, scope, &key, depth + 1);
 
         return;
     }
@@ -342,7 +342,7 @@ void Packet::property(const xml::Node& node, const Name& name, const Scope& scop
         const Name inside = resolved(child.name, inner);
 
         if (is_rdf(inside, "Description")) {
-            described(child, inner, &key, depth + 1);
+            read_description(child, inner, &key, depth + 1);
         } else if (is_rdf(inside, "Bag") || is_rdf(inside, "Seq") || is_rdf(inside, "Alt")) {
             std::vector<const xml::Node*> items;
             const xml::Node* chosen = nullptr;
@@ -365,7 +365,7 @@ void Packet::property(const xml::Node& node, const Name& name, const Scope& scop
             for (std::size_t at = 0; at < items.size(); ++at) {
                 const std::string indexed = key + "[" + std::to_string(at + 1) + "]";
 
-                valued(*items[at], is_rdf(inside, "Alt") ? key : indexed, scoped(*items[at], inner), depth + 1);
+                read_item(*items[at], is_rdf(inside, "Alt") ? key : indexed, scoped(*items[at], inner), depth + 1);
             }
         }
 
@@ -376,7 +376,7 @@ void Packet::property(const xml::Node& node, const Name& name, const Scope& scop
 // An item of an array: a simple value under the array's own key, a structure (of elements, of
 // parseType="Resource" or of attributes, as Adobe writes the events of xmpMM:History) under the
 // item's indexed key.
-void Packet::valued(const xml::Node& node, const std::string& key, const Scope& scope, std::size_t depth) {
+void Packet::read_item(const xml::Node& node, const std::string& key, const Scope& scope, std::size_t depth) {
     const std::string* type = rdf_attribute(node, scope, "parseType");
     bool elements = false;
     bool parts = false;
@@ -390,7 +390,7 @@ void Packet::valued(const xml::Node& node, const std::string& key, const Scope& 
     }
 
     if (parts && !elements) {
-        if (depth < most_depth) described(node, scope, &key, depth);
+        if (depth < most_depth) read_description(node, scope, &key, depth);
 
         return;
     }
@@ -399,7 +399,7 @@ void Packet::valued(const xml::Node& node, const std::string& key, const Scope& 
         if (depth >= most_depth) return;
 
         if (type != nullptr && *type == "Resource") {
-            described(node, scope, &key, depth);
+            read_description(node, scope, &key, depth);
 
             return;
         }
@@ -409,7 +409,7 @@ void Packet::valued(const xml::Node& node, const std::string& key, const Scope& 
 
             const Scope inner = scoped(child, scope);
 
-            if (is_rdf(resolved(child.name, inner), "Description")) described(child, inner, &key, depth);
+            if (is_rdf(resolved(child.name, inner), "Description")) read_description(child, inner, &key, depth);
         }
 
         return;
@@ -418,11 +418,11 @@ void Packet::valued(const xml::Node& node, const std::string& key, const Scope& 
     const std::size_t bracket = key.rfind('[');
     const std::string own = bracket != std::string::npos && key.back() == ']' ? key.substr(0, bracket) : key;
 
-    out_.field(Scheme::xmp, own, xml::text(node));
+    out_.add_field(Scheme::xmp, own, xml::text(node));
 }
 
 // A simple value: a field, and, at the top, what it says of the photo.
-void Packet::simple(const Name& name, const std::string& key, bool top, std::string value) {
+void Packet::read_simple(const Name& name, const std::string& key, bool top, std::string value) {
     if (top && name.space == tiff_space && name.local == "Orientation" && value.size() == 1 && value[0] >= '1' && value[0] <= '8')
         shot_.xmp.orientation = static_cast<std::uint8_t>(value[0] - '0');
 
@@ -444,11 +444,11 @@ void Packet::simple(const Name& name, const std::string& key, bool top, std::str
 
     if (top && name.space == exif_space && name.local == "GPSAltitudeRef") below_ = value == "1";
 
-    out_.field(Scheme::xmp, key, std::move(value));
+    out_.add_field(Scheme::xmp, key, std::move(value));
 }
 
 // The place, when both coordinates were read.
-void Packet::placed() {
+void Packet::keep_place() {
     if (!latitude_ || !longitude_) return;
 
     Place place{*latitude_, *longitude_, std::nullopt};
@@ -462,13 +462,13 @@ void Packet::placed() {
 
 // Reads a packet of XMP into fields and what it says of the photo; one that is not well-formed
 // XML damages the file.
-void xmp(std::string_view packet, Gathered& out, Shot& shot) {
+void read_xmp(std::string_view packet, Gathered& out, Shot& shot) {
     xml::Document document;
 
     try {
         document = xml::parsed(packet, xml::Limits{most_packet, 128, std::size_t{1} << 20});
     } catch (const Trouble&) {
-        out.damaged();
+        out.damage();
 
         return;
     }
@@ -543,13 +543,13 @@ enum class Form : std::uint8_t { simple, seq, bag, language };
 
 // The names of the properties at the top of a packet: the namespace and the local name of each
 // attribute and child element of every rdf:Description.
-void named_in(const xml::Node& node, const Scope& scope, std::vector<std::pair<std::string, std::string>>& into, std::size_t depth) {
+void read_names(const xml::Node& node, const Scope& scope, std::vector<std::pair<std::string, std::string>>& into, std::size_t depth) {
     if (node.kind != xml::Kind::element || depth > most_depth) return;
 
     const Scope inner = scoped(node, scope);
 
     if (!is_rdf(resolved(node.name, inner), "Description")) {
-        for (const xml::Node& child : node.children) named_in(child, inner, into, depth + 1);
+        for (const xml::Node& child : node.children) read_names(child, inner, into, depth + 1);
 
         return;
     }
@@ -577,7 +577,7 @@ public:
     void change(const Change& one, const std::vector<std::pair<std::string, std::string>>& extended);
 
 private:
-    void found(xml::Node& node, const Scope& scope, std::size_t depth);
+    void find_rdf(xml::Node& node, const Scope& scope, std::size_t depth);
 
     [[nodiscard]] std::string prefix_of(std::string_view space, std::string_view wanted);
 
@@ -594,14 +594,14 @@ private:
 
 // Finds every rdf:Description and keeps it with the scope around it.
 Rewriting::Rewriting(xml::Document& document) {
-    for (xml::Node& node : document.nodes) found(node, outermost_, 0);
+    for (xml::Node& node : document.nodes) find_rdf(node, outermost_, 0);
 
     if (descriptions_.empty()) throw Trouble{Kind::malformed, "The XMP of the file has no rdf:Description."};
 }
 
 // Looks for descriptions in a node and under it; the scopes they stand in are kept alive here, the
 // outermost one as a member, since each scope points to the one around it.
-void Rewriting::found(xml::Node& node, const Scope& scope, std::size_t depth) {
+void Rewriting::find_rdf(xml::Node& node, const Scope& scope, std::size_t depth) {
     if (node.kind != xml::Kind::element || depth > most_depth) return;
 
     scopes_.push_back(std::make_unique<Scope>(scoped(node, scope)));
@@ -617,7 +617,7 @@ void Rewriting::found(xml::Node& node, const Scope& scope, std::size_t depth) {
         return;
     }
 
-    for (xml::Node& child : node.children) found(child, inner, depth + 1);
+    for (xml::Node& child : node.children) find_rdf(child, inner, depth + 1);
 }
 
 // The prefix bound to the namespace in the scope of the first description, declared there under
@@ -767,7 +767,7 @@ std::string xmp_rewritten(std::string_view given, const std::vector<Change>& cha
     if (!extension.empty()) {
         const xml::Document other = xml::parsed(extension, xml::Limits{most_packet, 128, std::size_t{1} << 20});
 
-        for (const xml::Node& node : other.nodes) named_in(node, {}, extended, 0);
+        for (const xml::Node& node : other.nodes) read_names(node, {}, extended, 0);
     }
 
     Rewriting rewriting{document};

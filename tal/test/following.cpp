@@ -171,11 +171,11 @@ struct Shown {
     // Shows the document and lets everything settle.
     void show() {
         scene.show(document);
-        settled();
+        settle();
     }
 
     // Lets the loop and the frames go until both are quiet.
-    void settled() {
+    void settle() {
         for (int turn = 0; turn < 3; ++turn) {
             QUIETED(loop);
             scene.wait(0ms);
@@ -206,13 +206,13 @@ TRIAL("Following: a click on an address in a label tells Followed, and the docum
         shown.listen(label);
         shown.show();
         shown.scene.click({1, 0});
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.followed.empty());
         SAME(catcher.caught, 1);
 
         shown.scene.click({6, 0});
-        shown.settled();
+        shown.settle();
 
         SAME(catcher.caught, 1);
         OUGHT(shown.followed == (std::vector<std::string>{"https://x.pl"}));
@@ -220,14 +220,14 @@ TRIAL("Following: a click on an address in a label tells Followed, and the docum
         OUGHT(shown.failed.empty());
 
         shown.scene.click({6, 3});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.followed.size(), std::size_t{1});
 
         shown.taking = true;
         shown.scene.wait(1s);
         shown.scene.click({6, 0});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.followed.size(), std::size_t{2});
         SAME(shown.opened().size(), std::size_t{1});
@@ -236,12 +236,12 @@ TRIAL("Following: a click on an address in a label tells Followed, and the docum
         shown.scene.wait(1s);
         shown.document.mouse(Press::down, MouseButton::left, {6, 0}, Mods{.ctrl = true});
         shown.document.mouse(Press::up, MouseButton::left, {6, 0}, Mods{.ctrl = true});
-        shown.settled();
+        shown.settle();
 
         SAME(shown.followed.size(), std::size_t{2});
 
         shown.document.follow("");
-        shown.settled();
+        shown.settle();
 
         SAME(shown.opened().size(), std::size_t{1});
     }
@@ -256,12 +256,12 @@ TRIAL("Following: a click on an address in a label tells Followed, and the docum
         shown.show();
         shown.scene.click({4, 1});
         shown.scene.click({17, 0});
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.followed.empty());
 
         shown.scene.click({17, 1});
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.followed == (std::vector<std::string>{"https://x.pl"}));
     }
@@ -290,7 +290,7 @@ TRIAL("Following: a click on an address in a label tells Followed, and the docum
     label.marks = std::vector<Mark>{Mark{0, 12, {}, "https://x.pl"}};
     refused.show();
     refused.scene.click({2, 0});
-    refused.settled();
+    refused.settle();
 
     OUGHT(refused.failed == (std::vector<std::string>{"https://x.pl: Opening is not allowed."}));
     OUGHT(refused.kinds == (std::vector<tal::Kind>{tal::Kind::denied}));
@@ -304,7 +304,7 @@ TRIAL("Following: a click on an address in a list, a table and a tree") {
         shown.listen(list);
         shown.show();
         shown.scene.click({1, 1});
-        shown.settled();
+        shown.settle();
 
         SAME(*list.current, std::size_t{1});
         OUGHT(shown.followed == (std::vector<std::string>{"https://x.pl/1"}));
@@ -312,7 +312,7 @@ TRIAL("Following: a click on an address in a list, a table and a tree") {
 
         shown.scene.wait(1s);
         shown.scene.click({6, 2});
-        shown.settled();
+        shown.settle();
 
         SAME(*list.current, std::size_t{2});
         SAME(shown.opened().size(), std::size_t{1});
@@ -327,7 +327,7 @@ TRIAL("Following: a click on an address in a list, a table and a tree") {
         shown.show();
         shown.scene.click({1, 0});
         shown.scene.click({5, 1});
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.followed == (std::vector<std::string>{"https://x.pl/1"}));
     }
@@ -339,7 +339,7 @@ TRIAL("Following: a click on an address in a list, a table and a tree") {
         shown.listen(list);
         shown.show();
         shown.scene.click({1, 1});
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.followed.empty());
     }
@@ -350,7 +350,7 @@ TRIAL("Following: a click on an address in a list, a table and a tree") {
         (void)shown.document.children().add<tal::Table>(std::make_shared<Rows>(), std::vector<tal::Heading>{tal::Heading{"Name", tal::Share{1, 0}}});
         shown.show();
         shown.scene.click({1, 3});
-        shown.settled();
+        shown.settle();
 
         OUGHT(shown.opened() == (std::vector<std::string>{"https://x.pl/2"}));
     }
@@ -360,7 +360,7 @@ TRIAL("Following: a click on an address in a list, a table and a tree") {
     (void)shown.document.children().add<tal::Tree>(std::make_shared<Leaves>());
     shown.show();
     shown.scene.click({3, 0});
-    shown.settled();
+    shown.settle();
 
     SAME(shown.opened().size(), std::size_t{1});
     OUGHT(shown.opened().at(0) == "https://x.pl/0");
@@ -374,7 +374,7 @@ TRIAL("Following: Enter or a click on an address in a page opens it") {
     shown.show();
     pager.focus();
     shown.scene.click({3, 1});
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.opened() == (std::vector<std::string>{"https://x.pl"}));
 }
@@ -400,7 +400,7 @@ TRIAL("Following: a new sheet on a live document restyles every window, its fram
     shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [
         {"select": "window", "style": {"border": "twin", "padding": [0, 2, 0, 2], "paper": "#000080"}},
         {"select": "label", "style": {"ink": "#ffff00"}}], "glyphs": {}})"));
-    shown.settled();
+    shown.settle();
 
     const std::optional<Spot> after = shown.scene.where("pod spodem");
 
@@ -429,7 +429,7 @@ TRIAL("Following: a node describes its tree, and in a debug build Ctrl+F12 shows
         {"select": "label.big", "style": {"ink": "#ffff00", "paper": "#000080", "bold": true}}], "glyphs": {}})"));
     shown.show();
     reader.focus();
-    shown.settled();
+    shown.settle();
 
     const std::string said = column.described();
 
@@ -441,25 +441,25 @@ TRIAL("Following: a node describes its tree, and in a debug build Ctrl+F12 shows
     OUGHT(shown.document.described().starts_with("- 0,0 60x12 "));
 
     shown.scene.press(Key{Code::f12, Mods{.ctrl = true}});
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.document.find<tal::Window>("inspector") == nullptr);
 
     tal::Layers& lower = shown.document.children().add<tal::Layers>();
     tal::Layers& upper = shown.document.children().add<tal::Layers>();
 
-    shown.settled();
+    shown.settle();
     reader.focus();
     shown.scene.press(Key{Code::f12});
     shown.scene.press(Key{Code::f12, Mods{.ctrl = true, .shift = true}});
     shown.scene.press(Key{Code::f12, Mods{.ctrl = true, .alt = true}});
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.document.find<tal::Window>("inspector") == nullptr);
 
     fell.clear();
     shown.scene.press(Key{Code::f12, Mods{.ctrl = true}});
-    shown.settled();
+    shown.settle();
 
 #ifndef NDEBUG
     const tal::Window* inspector = shown.document.find<tal::Window>("inspector");
@@ -472,7 +472,7 @@ TRIAL("Following: a node describes its tree, and in a debug build Ctrl+F12 shows
     OUGHT(shown.scene.where("name.label.big").has_value());
 
     shown.scene.press(Key{Code::escape});
-    shown.settled();
+    shown.settle();
 
     OUGHT(shown.document.find<tal::Window>("inspector") == nullptr);
 #else

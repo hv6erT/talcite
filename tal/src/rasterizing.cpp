@@ -116,7 +116,7 @@ void Coverage::reset(const Box& box, int rows) {
 // goes with the cut rows the edges cross within the box; past `most_crossings` of them (a pile of
 // shapes over the whole raster, such as tens of thousands of wide dashes) it is Trouble full,
 // before any is added.
-void Coverage::covered(const std::vector<flattening::Line>& lines, Rule rule) {
+void Coverage::cover(const std::vector<flattening::Line>& lines, Rule rule) {
     if (box_.empty()) return;
 
     const int bands = (box_.high() + band - 1) / band;
@@ -171,15 +171,15 @@ void Coverage::covered(const std::vector<flattening::Line>& lines, Rule rule) {
             serial_ = 1;
         }
 
-        for (std::size_t at = buckets_[static_cast<std::size_t>(one)]; at < buckets_[static_cast<std::size_t>(one) + 1]; ++at) lined(edges_[bucketed_[at]].first, edges_[bucketed_[at]].second);
+        for (std::size_t at = buckets_[static_cast<std::size_t>(one)]; at < buckets_[static_cast<std::size_t>(one) + 1]; ++at) add_edge(edges_[bucketed_[at]].first, edges_[bucketed_[at]].second);
 
-        resolved(rule);
+        resolve(rule);
         crossings_.clear();
     }
 }
 
 // The edge from `from` to `to`, in the coordinates of the raster, within the band.
-void Coverage::lined(Point from, Point to) {
+void Coverage::add_edge(Point from, Point to) {
     if (box_.empty()) return;
 
     const long double wide = box_.wide();
@@ -246,13 +246,13 @@ void Coverage::lined(Point from, Point to) {
             x1 = std::clamp(x1, 0.0L, wide);
         }
 
-        if (y1 > y0) accumulated(static_cast<double>(x0), static_cast<double>(y0), static_cast<double>(x1), static_cast<double>(y1), direction);
+        if (y1 > y0) accumulate(static_cast<double>(x0), static_cast<double>(y0), static_cast<double>(x1), static_cast<double>(y1), direction);
     }
 }
 
 // The edge from (`x0`, `y0`) down to (`x1`, `y1`), within the box, its winding `direction`, added
 // to the cells of the rows it crosses.
-void Coverage::accumulated(double x0, double y0, double x1, double y1, double direction) {
+void Coverage::accumulate(double x0, double y0, double x1, double y1, double direction) {
     const double wide = box_.wide();
     const double slope = (x1 - x0) / (y1 - y0);
     const int first = static_cast<int>(std::floor(y0));
@@ -403,7 +403,7 @@ float Coverage::across(std::int32_t head, double winding, Rule rule, const Rulin
 // until the next touched column, since an untouched cell changes no winding. Every touched cell
 // and mark is set to zero again on the way; the notes of steps stand, a new stamp for each band
 // telling the old from the new.
-void Coverage::resolved(Rule rule) {
+void Coverage::resolve(Rule rule) {
     const auto wide = static_cast<std::uint32_t>(box_.wide());
     const float share = 1.0F / static_cast<float>(rows_);
     const auto rule_of = [rule](double winding) {

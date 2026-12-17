@@ -86,7 +86,7 @@ std::string spelled(double one) {
 // Appends `said`, a string, in quotes: a quote, a backslash and the control characters escaped, the
 // rest as it is. A string that is not UTF-8 throws std::invalid_argument, since JSON cannot hold
 // it.
-void quoted(std::string& into, const std::string& said) {
+void append_quoted(std::string& into, const std::string& said) {
     if (!text::valid(said)) throw std::invalid_argument{"tal::json::written: a string is not UTF-8"};
 
     into += '"';
@@ -117,7 +117,7 @@ void quoted(std::string& into, const std::string& said) {
 }
 
 // Appends the line break and the spaces before an item `depth` levels deep, when indented.
-void broken(std::string& into, std::optional<int> indent, int depth) {
+void append_break(std::string& into, std::optional<int> indent, int depth) {
     if (!indent) return;
 
     into += '\n';
@@ -126,7 +126,7 @@ void broken(std::string& into, std::optional<int> indent, int depth) {
 
 // Appends `one` written as JSON; `indent` is how deep it stands when indented, or none for the
 // compact form.
-void wrote(std::string& into, const Value& one, std::optional<int> indent) {
+void append_value(std::string& into, const Value& one, std::optional<int> indent) {
     const std::optional<int> deeper = indent ? std::optional<int>{*indent + 1} : std::nullopt;
 
     switch (one.kind()) {
@@ -138,18 +138,18 @@ void wrote(std::string& into, const Value& one, std::optional<int> indent) {
 
             into += spelled(one.number());
             return;
-        case Kind::string: quoted(into, one.string()); return;
+        case Kind::string: append_quoted(into, one.string()); return;
         case Kind::array:
             into += '[';
 
             for (std::size_t at = 0; at < one.size(); ++at) {
                 if (at > 0) into += ',';
 
-                broken(into, deeper, deeper.value_or(0));
-                wrote(into, one.at(at), deeper);
+                append_break(into, deeper, deeper.value_or(0));
+                append_value(into, one.at(at), deeper);
             }
 
-            if (one.size() > 0) broken(into, indent, indent.value_or(0));
+            if (one.size() > 0) append_break(into, indent, indent.value_or(0));
 
             into += ']';
             return;
@@ -159,13 +159,13 @@ void wrote(std::string& into, const Value& one, std::optional<int> indent) {
             for (std::size_t at = 0; at < one.size(); ++at) {
                 if (at > 0) into += ',';
 
-                broken(into, deeper, deeper.value_or(0));
-                quoted(into, one.names()[at]);
+                append_break(into, deeper, deeper.value_or(0));
+                append_quoted(into, one.names()[at]);
                 into += indent ? ": " : ":";
-                wrote(into, one.at(at), deeper);
+                append_value(into, one.at(at), deeper);
             }
 
-            if (one.size() > 0) broken(into, indent, indent.value_or(0));
+            if (one.size() > 0) append_break(into, indent, indent.value_or(0));
 
             into += '}';
             return;
@@ -189,11 +189,11 @@ public:
 
         if (!text::valid(text_)) throw Trouble{::tal::Kind::malformed, located("the text is not UTF-8")};
 
-        spaced();
+        skip_space();
 
         Value made = value(0);
 
-        spaced();
+        skip_space();
 
         if (at_ < text_.size()) throw Trouble{::tal::Kind::malformed, located("something follows the value")};
 
@@ -235,7 +235,7 @@ private:
         Value::Object held;
 
         ++at_;
-        spaced();
+        skip_space();
 
         if (at_ < text_.size() && text_[at_] == '}') {
             ++at_;
@@ -253,20 +253,20 @@ private:
 
             places.emplace_back(named.line_, named.column_);
             held.names.push_back(string());
-            spaced();
-            expected(':');
-            spaced();
+            skip_space();
+            expect(':');
+            skip_space();
             held.items.push_back(value(depth));
-            spaced();
+            skip_space();
 
             if (at_ < text_.size() && text_[at_] == ',') {
                 ++at_;
-                spaced();
+                skip_space();
 
                 continue;
             }
 
-            expected('}');
+            expect('}');
 
             break;
         }
@@ -297,7 +297,7 @@ private:
         Value::Array held;
 
         ++at_;
-        spaced();
+        skip_space();
 
         if (at_ < text_.size() && text_[at_] == ']') {
             ++at_;
@@ -308,16 +308,16 @@ private:
 
         while (true) {
             held.items.push_back(value(depth));
-            spaced();
+            skip_space();
 
             if (at_ < text_.size() && text_[at_] == ',') {
                 ++at_;
-                spaced();
+                skip_space();
 
                 continue;
             }
 
-            expected(']');
+            expect(']');
 
             break;
         }
@@ -502,7 +502,7 @@ private:
     }
 
     // Skips space, counting lines.
-    void spaced() {
+    void skip_space() {
         while (at_ < text_.size()) {
             const char one = text_[at_];
 
@@ -520,7 +520,7 @@ private:
     }
 
     // Takes the character `one`, which must stand here.
-    void expected(char one) {
+    void expect(char one) {
         if (at_ >= text_.size() || text_[at_] != one) throw Trouble{::tal::Kind::malformed, located(std::string{"'"} + one + "' is expected")};
 
         ++at_;
@@ -681,7 +681,7 @@ Value parsed(std::string_view text, Limits limits) { return Reader{text, limits}
 std::string written(const Value& one, bool indented) {
     std::string made;
 
-    wrote(made, one, indented ? std::optional<int>{0} : std::nullopt);
+    append_value(made, one, indented ? std::optional<int>{0} : std::nullopt);
 
     return made;
 }

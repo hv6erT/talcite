@@ -142,7 +142,7 @@ public:
 
     [[nodiscard]] std::span<const std::byte> rest();
 
-    void ended() const;
+    void check_ended() const;
 
 private:
     [[nodiscard]] std::span<const std::byte> taken(std::size_t much);

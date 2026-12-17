@@ -217,10 +217,10 @@ struct Cost {
 // The least a `need` loads set to `least` bytes while it lives.
 struct Narrowed {
     // Sets the window.
-    explicit Narrowed(std::size_t least) { meta::tagging::windowed(least); }
+    explicit Narrowed(std::size_t least) { meta::tagging::set_window(least); }
 
     // Gives the window its size back.
-    ~Narrowed() { meta::tagging::windowed(meta::tagging::window); }
+    ~Narrowed() { meta::tagging::set_window(meta::tagging::window); }
 
     Narrowed(const Narrowed&) = delete;
     Narrowed& operator=(const Narrowed&) = delete;
@@ -335,40 +335,40 @@ struct Narrowed {
 // without text, a form that brings a font, fonts of three kinds (a standard one, a TrueType font
 // with a file, a composite one whose descendant has a file), three bookmarks in two levels, two
 // links among other annotations, a form field, and the information dictionary in every encoding.
-void filled(Assembly& one) {
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R /Outlines 20 0 R /AcroForm << /Fields [30 0 R] >> >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R 10 0 R] /Count 4 /MediaBox [0 0 595.276 841.89] /Resources 5 0 R >>");
-    one.object(3, "<< /Type /Page /Parent 2 0 R /Annots [40 0 R 41 0 R] >>");
-    one.object(4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources 6 0 R >>");
-    one.object(5, "<< /Font << /F1 7 0 R >> >>");
-    one.object(6, "<< /Font << /F1 7 0 R /F2 8 0 R /F3 9 0 R >> >>");
-    one.object(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-    one.object(8, "<< /Type /Font /Subtype /TrueType /BaseFont /Lato /FontDescriptor 15 0 R >>");
-    one.object(9, "<< /Type /Font /Subtype /Type0 /BaseFont /Noto /DescendantFonts [17 0 R] >>");
-    one.object(10, "<< /Type /Pages /Parent 2 0 R /Kids [11 0 R 12 0 R] /Count 2 /Rotate 90 /MediaBox [0 0 612 792] >>");
-    one.object(11, "<< /Type /Page /Parent 10 0 R /CropBox [10 10 602 782] /Resources << /XObject << /I 13 0 R >> >> >>");
-    one.object(12, "<< /Type /Page /Parent 10 0 R /Rotate 0 /UserUnit 2 /Resources << /XObject << /X 14 0 R >> >> /Annots [42 0 R] >>");
+void fill(Assembly& one) {
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R /Outlines 20 0 R /AcroForm << /Fields [30 0 R] >> >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R 10 0 R] /Count 4 /MediaBox [0 0 595.276 841.89] /Resources 5 0 R >>");
+    one.add_object(3, "<< /Type /Page /Parent 2 0 R /Annots [40 0 R 41 0 R] >>");
+    one.add_object(4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources 6 0 R >>");
+    one.add_object(5, "<< /Font << /F1 7 0 R >> >>");
+    one.add_object(6, "<< /Font << /F1 7 0 R /F2 8 0 R /F3 9 0 R >> >>");
+    one.add_object(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    one.add_object(8, "<< /Type /Font /Subtype /TrueType /BaseFont /Lato /FontDescriptor 15 0 R >>");
+    one.add_object(9, "<< /Type /Font /Subtype /Type0 /BaseFont /Noto /DescendantFonts [17 0 R] >>");
+    one.add_object(10, "<< /Type /Pages /Parent 2 0 R /Kids [11 0 R 12 0 R] /Count 2 /Rotate 90 /MediaBox [0 0 612 792] >>");
+    one.add_object(11, "<< /Type /Page /Parent 10 0 R /CropBox [10 10 602 782] /Resources << /XObject << /I 13 0 R >> >> >>");
+    one.add_object(12, "<< /Type /Page /Parent 10 0 R /Rotate 0 /UserUnit 2 /Resources << /XObject << /X 14 0 R >> >> /Annots [42 0 R] >>");
     one.stream(13, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", "\x80");
     one.stream(14, "/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << /Font << /F1 7 0 R >> >>", "BT /F1 9 Tf (x) Tj ET");
-    one.object(15, "<< /Type /FontDescriptor /FontName /Lato /FontFile2 16 0 R >>");
+    one.add_object(15, "<< /Type /FontDescriptor /FontName /Lato /FontFile2 16 0 R >>");
     one.stream(16, "", "font");
-    one.object(17, "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Noto /FontDescriptor 18 0 R >>");
-    one.object(18, "<< /Type /FontDescriptor /FontName /Noto /FontFile3 19 0 R >>");
+    one.add_object(17, "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Noto /FontDescriptor 18 0 R >>");
+    one.add_object(18, "<< /Type /FontDescriptor /FontName /Noto /FontFile3 19 0 R >>");
     one.stream(19, "/Subtype /CIDFontType0C", "font");
-    one.object(20, "<< /Type /Outlines /First 21 0 R /Last 22 0 R /Count 3 >>");
-    one.object(21, "<< /Title (Jeden) /Parent 20 0 R /Next 22 0 R /First 23 0 R /Last 23 0 R >>");
-    one.object(22, "<< /Title (Dwa) /Parent 20 0 R /Prev 21 0 R >>");
-    one.object(23, "<< /Title (Pod) /Parent 21 0 R >>");
-    one.object(30, "<< /FT /Tx /T (name) >>");
-    one.object(40, "<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] >>");
-    one.object(41, "<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] >>");
-    one.object(42, "<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] >>");
-    one.object(50, "<< /Title (Metody \\(numeryczne\\) \\205 wyk\\233ad) /Author <FEFF001B706C001B004D00690063006800610142> "
+    one.add_object(20, "<< /Type /Outlines /First 21 0 R /Last 22 0 R /Count 3 >>");
+    one.add_object(21, "<< /Title (Jeden) /Parent 20 0 R /Next 22 0 R /First 23 0 R /Last 23 0 R >>");
+    one.add_object(22, "<< /Title (Dwa) /Parent 20 0 R /Prev 21 0 R >>");
+    one.add_object(23, "<< /Title (Pod) /Parent 21 0 R >>");
+    one.add_object(30, "<< /FT /Tx /T (name) >>");
+    one.add_object(40, "<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] >>");
+    one.add_object(41, "<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] >>");
+    one.add_object(42, "<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] >>");
+    one.add_object(50, "<< /Title (Metody \\(numeryczne\\) \\205 wyk\\233ad) /Author <FEFF001B706C001B004D00690063006800610142> "
                    "/Producer (pdfTeX\\0551.40) /CreationDate (D:20260302141137+01'00') /Trapped /False /Keywords <41 42\n43> "
                    "/Custom <41424> >>");
 }
 
-// What `filled` describes.
+// What `fill` describes.
 [[nodiscard]] meta::Document filled_document() {
     meta::Document made;
 
@@ -385,14 +385,14 @@ void filled(Assembly& one) {
     return made;
 }
 
-// The fields of `filled`, in file order.
+// The fields of `fill`, in file order.
 [[nodiscard]] std::vector<meta::Field> filled_fields() {
     return {info("Title", "Metody (numeryczne) – wykład"), info("Author", "Michał"),           info("Producer", "pdfTeX-1.40"),
             info("CreationDate", "D:20260302141137+01'00'"), info("Trapped", "False"), info("Keywords", "ABC"),
             info("Custom", "AB@")};
 }
 
-// What `filled` describes in a file of PDF 1.5.
+// What `fill` describes in a file of PDF 1.5.
 [[nodiscard]] meta::Document filled_later() {
     meta::Document made = filled_document();
 
@@ -416,9 +416,9 @@ void filled(Assembly& one) {
 [[nodiscard]] meta::Description single_packed(std::string_view stream, bool indexed) {
     Assembly one{"1.5"};
 
-    for (std::uint32_t at = 0; at < 3; ++at) one.inside(80 + at, 70, at);
+    for (std::uint32_t at = 0; at < 3; ++at) one.add_inside(80 + at, 70, at);
 
-    one.object(70, stream);
+    one.add_object(70, stream);
 
     if (!indexed) return described(bytes_of(one.text() + "%%EOF\n"));
 
@@ -713,7 +713,7 @@ TRIAL("PDF: an encrypted file says only that it is encrypted") {
 TRIAL("PDF: a classic file — inherited sizes, rotation, crop, user unit, fonts, links, bookmarks") {
     Assembly one;
 
-    filled(one);
+    fill(one);
     (void)one.table(" /Root 1 0 R /Info 50 0 R");
 
     const meta::Description made = described(one.bytes());
@@ -728,12 +728,12 @@ TRIAL("PDF: a classic file — inherited sizes, rotation, crop, user unit, fonts
 TRIAL("PDF: an incremental update — the newer section wins, the older trailer fills in") {
     Assembly one;
 
-    filled(one);
+    fill(one);
     (void)one.table(" /Root 1 0 R /Info 50 0 R /ID [<00><00>]");
 
-    one.object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R 10 0 R 60 0 R] /Count 5 /MediaBox [0 0 595.276 841.89] /Resources 5 0 R >>");
-    one.object(60, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 595] >>");
-    one.object(61, "<< /Title (Nowy) >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R 10 0 R 60 0 R] /Count 5 /MediaBox [0 0 595.276 841.89] /Resources 5 0 R >>");
+    one.add_object(60, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 595] >>");
+    one.add_object(61, "<< /Title (Nowy) >>");
     (void)one.table(" /Info 61 0 R /Root 1 0 R");
 
     const meta::Description made = described(one.bytes());
@@ -751,9 +751,9 @@ TRIAL("PDF: an object stream and a cross-reference stream, with and without the 
     for (const bool predicted : {true, false}) {
         Assembly one{"1.5"};
 
-        filled(one);
+        fill(one);
 
-        one.packed(70, {{80, "<< /Type /Catalog /Pages 81 0 R /Outlines 84 0 R >>"},
+        one.add_packed(70, {{80, "<< /Type /Catalog /Pages 81 0 R /Outlines 84 0 R >>"},
                         {81, "<< /Type /Pages /Kids [82 0 R 83 0 R] /Count 2 >>"},
                         {82, "<< /Type /Page /Parent 81 0 R /MediaBox [0 0 100 200] /Resources 5 0 R >>"},
                         {83, "<< /Type /Page /Parent 81 0 R /MediaBox [0 0 100 200] >>"},
@@ -781,9 +781,9 @@ TRIAL("PDF: an object stream and a cross-reference stream, with and without the 
 TRIAL("PDF: a hybrid file — the table marks packed objects free, /XRefStm places them") {
     Assembly one{"1.5"};
 
-    filled(one);
+    fill(one);
 
-    one.packed(70, {{80, "<< /Type /Catalog /Pages 81 0 R >>"},
+    one.add_packed(70, {{80, "<< /Type /Catalog /Pages 81 0 R >>"},
                     {81, "<< /Type /Pages /Kids [82 0 R] /Count 1 >>"},
                     {82, "<< /Type /Page /Parent 81 0 R /MediaBox [0 0 300 400] >>"}});
 
@@ -818,9 +818,9 @@ TRIAL("PDF: a hybrid file with junk before the header, and one whose /XRefStm po
 
     Assembly one{"1.5", junk};
 
-    filled(one);
+    fill(one);
 
-    one.packed(70, single());
+    one.add_packed(70, single());
 
     std::string& text = one.text();
     const std::size_t stream = one.xref_stream(90, "", false);
@@ -840,7 +840,7 @@ TRIAL("PDF: a hybrid file with junk before the header, and one whose /XRefStm po
 
     Assembly nowhere;
 
-    filled(nowhere);
+    fill(nowhere);
     (void)nowhere.table(" /Root 1 0 R /Info 50 0 R /XRefStm 7");
 
     const meta::Description lost = described(nowhere.bytes());
@@ -859,9 +859,9 @@ TRIAL("PDF: an offset near 2^64 does not wrap around through the shift of the he
 
     Assembly one{"1.5", junk};
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    one.object(3, "<< /Type /Page /MediaBox [0 0 300 400] >>");
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    one.add_object(3, "<< /Type /Page /MediaBox [0 0 300 400] >>");
 
     std::vector<std::array<std::uint64_t, 3>> rows = one.entries(90);
 
@@ -880,7 +880,7 @@ TRIAL("PDF: an offset near 2^64 does not wrap around through the shift of the he
 TRIAL("PDF: a lying or missing cross-reference is rebuilt from a scan, and the file is damaged") {
     Assembly lying;
 
-    filled(lying);
+    fill(lying);
     (void)lying.table(" /Root 1 0 R /Info 50 0 R");
 
     std::string& text = lying.text();
@@ -903,7 +903,7 @@ TRIAL("PDF: a lying or missing cross-reference is rebuilt from a scan, and the f
 
     Assembly packed{"1.5"};
 
-    packed.packed(70, {{80, "<< /Type /Catalog /Pages 81 0 R >>"},
+    packed.add_packed(70, {{80, "<< /Type /Catalog /Pages 81 0 R >>"},
                        {81, "<< /Type /Pages /Kids [82 0 R] /Count 1 >>"},
                        {82, "<< /Type /Page /Parent 81 0 R /MediaBox [0 0 300 400] >>"}});
 
@@ -919,7 +919,7 @@ TRIAL("PDF: a lying or missing cross-reference is rebuilt from a scan, and the f
 TRIAL("PDF: junk before the header shifts the offsets, and the file is whole") {
     Assembly one{"1.4", "Content-Type: application/pdf\r\n\r\n"};
 
-    filled(one);
+    fill(one);
     (void)one.table(" /Root 1 0 R /Info 50 0 R");
 
     const meta::Description made = described(one.bytes());
@@ -934,8 +934,8 @@ TRIAL("PDF: junk before the header shifts the offsets, and the file is whole") {
 TRIAL("PDF: an encrypted file without object streams says only that it is encrypted too") {
     Assembly one;
 
-    filled(one);
-    one.object(51, "<< /Filter /Standard /V 2 /R 3 /Length 128 /O <00> /U <00> /P -1340 >>");
+    fill(one);
+    one.add_object(51, "<< /Filter /Standard /V 2 /R 3 /Length 128 /O <00> /U <00> /P -1340 >>");
     (void)one.table(" /Root 1 0 R /Info 50 0 R /Encrypt 51 0 R");
 
     const meta::Description made = described(one.bytes());
@@ -955,10 +955,10 @@ TRIAL("PDF: an encrypted file without object streams says only that it is encryp
 TRIAL("PDF: loops in the page tree and the bookmarks end, and the file is damaged") {
     Assembly tree;
 
-    tree.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    tree.object(2, "<< /Type /Pages /Kids [3 0 R 2 0 R 4 0 R] /Count 3 >>");
-    tree.object(3, "<< /Type /Page /MediaBox [0 0 10 10] >>");
-    tree.object(4, "<< /Type /Pages /Kids [2 0 R 3 0 R] >>");
+    tree.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    tree.add_object(2, "<< /Type /Pages /Kids [3 0 R 2 0 R 4 0 R] /Count 3 >>");
+    tree.add_object(3, "<< /Type /Page /MediaBox [0 0 10 10] >>");
+    tree.add_object(4, "<< /Type /Pages /Kids [2 0 R 3 0 R] >>");
     (void)tree.table(" /Root 1 0 R");
 
     const meta::Description looped = described(tree.bytes());
@@ -968,9 +968,9 @@ TRIAL("PDF: loops in the page tree and the bookmarks end, and the file is damage
 
     Assembly twice;
 
-    twice.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    twice.object(2, "<< /Type /Pages /Kids [3 0 R 3 0 R] /Count 2 >>");
-    twice.object(3, "<< /Type /Page /MediaBox [0 0 10 10] >>");
+    twice.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    twice.add_object(2, "<< /Type /Pages /Kids [3 0 R 3 0 R] /Count 2 >>");
+    twice.add_object(3, "<< /Type /Page /MediaBox [0 0 10 10] >>");
     (void)twice.table(" /Root 1 0 R");
 
     const meta::Description doubled = described(twice.bytes());
@@ -980,12 +980,12 @@ TRIAL("PDF: loops in the page tree and the bookmarks end, and the file is damage
 
     Assembly ring;
 
-    ring.object(1, "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>");
-    ring.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    ring.object(3, "<< /Type /Page /MediaBox [0 0 10 10] >>");
-    ring.object(5, "<< /First 6 0 R >>");
-    ring.object(6, "<< /Title (a) /Next 7 0 R >>");
-    ring.object(7, "<< /Title (b) /Next 6 0 R /First 7 0 R >>");
+    ring.add_object(1, "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>");
+    ring.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    ring.add_object(3, "<< /Type /Page /MediaBox [0 0 10 10] >>");
+    ring.add_object(5, "<< /First 6 0 R >>");
+    ring.add_object(6, "<< /Title (a) /Next 7 0 R >>");
+    ring.add_object(7, "<< /Title (b) /Next 6 0 R /First 7 0 R >>");
     (void)ring.table(" /Root 1 0 R");
 
     const meta::Description ringed = described(ring.bytes());
@@ -1003,16 +1003,16 @@ TRIAL("PDF: loops in the page tree and the bookmarks end, and the file is damage
 TRIAL("PDF: deep nesting, a deep tree, huge counts, bad streams and lying lengths do not break the reader") {
     Assembly one{"1.5"};
 
-    one.object(1, "<< /Type /Catalog /Pages 2 0 R /Outlines 1010 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R] >>");
+    one.add_object(1, "<< /Type /Catalog /Pages 2 0 R /Outlines 1010 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R] >>");
 
-    for (std::uint32_t node = 3; node < 1003; ++node) one.object(node, "<< /Type /Pages /Kids [" + std::to_string(node + 1) + " 0 R] >>");
+    for (std::uint32_t node = 3; node < 1003; ++node) one.add_object(node, "<< /Type /Pages /Kids [" + std::to_string(node + 1) + " 0 R] >>");
 
-    one.object(1003, "<< /Type /Page /MediaBox [0 0 1 1] >>");
-    one.object(1004, "<< /Type /ObjStm /N 1000000000 /First 0 /Length 2 >>\nstream\nxx\nendstream");
+    one.add_object(1003, "<< /Type /Page /MediaBox [0 0 1 1] >>");
+    one.add_object(1004, "<< /Type /ObjStm /N 1000000000 /First 0 /Length 2 >>\nstream\nxx\nendstream");
     one.stream(1005, "/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", "1 0 not compressed at all");
-    one.object(1006, "<< /Type /ObjStm /N 1 /First 4 /Length 99999999 >>\nstream\n1 0 <<>>\nendstream");
-    one.object(1010, "<< /First " + std::string(10000, '[') + std::string(10000, ']') + " >>");
+    one.add_object(1006, "<< /Type /ObjStm /N 1 /First 4 /Length 99999999 >>\nstream\n1 0 <<>>\nendstream");
+    one.add_object(1010, "<< /First " + std::string(10000, '[') + std::string(10000, ']') + " >>");
 
     const meta::Description made = described(bytes_of(one.text() + "%%EOF\n"));
     const meta::Document document = document_of(made);
@@ -1035,9 +1035,9 @@ TRIAL("PDF: deep nesting, a deep tree, huge counts, bad streams and lying length
 // and a half gigabytes, and the file is damaged.
 TRIAL("PDF: repairs of files made to blow them up — trailers, streams, searches for an end") {
     const auto document = [](Assembly& one) {
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-        one.object(3, "<< /Type /Page /MediaBox [0 0 300 400] >>");
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        one.add_object(3, "<< /Type /Page /MediaBox [0 0 300 400] >>");
     };
 
     Assembly trailers;
@@ -1047,9 +1047,9 @@ TRIAL("PDF: repairs of files made to blow them up — trailers, streams, searche
 
     words += "%" + std::string(std::size_t{64} << 10, 'x') + "\n";
     document(trailers);
-    trailers.object(9, "<< /Type /Catalog /Pages 10 0 R >>");
-    trailers.object(10, "<< /Type /Pages /Kids [3 0 R 11 0 R] >>");
-    trailers.object(11, "<< /Type /Page /MediaBox [0 0 300 400] >>");
+    trailers.add_object(9, "<< /Type /Catalog /Pages 10 0 R >>");
+    trailers.add_object(10, "<< /Type /Pages /Kids [3 0 R 11 0 R] >>");
+    trailers.add_object(11, "<< /Type /Page /MediaBox [0 0 300 400] >>");
 
     const Cost newest = costed(bytes_of(trailers.text() + "trailer\n<< /Root 1 0 R >>\n%%EOF\n"));
 
@@ -1061,10 +1061,10 @@ TRIAL("PDF: repairs of files made to blow them up — trailers, streams, searche
     Assembly streams;
 
     document(streams);
-    streams.object(4, "<< /Title (Stary) >>");
-    streams.object(5, "<< /Type /XRef /Info 4 0 R /W [1 1 1] /Size 1 /Length 0 >>\nstream\n\nendstream");
+    streams.add_object(4, "<< /Title (Stary) >>");
+    streams.add_object(5, "<< /Type /XRef /Info 4 0 R /W [1 1 1] /Size 1 /Length 0 >>\nstream\n\nendstream");
 
-    for (std::uint32_t number = 10; number < 100010; ++number) streams.object(number, "<< /Type /XRef >>");
+    for (std::uint32_t number = 10; number < 100010; ++number) streams.add_object(number, "<< /Type /XRef >>");
 
     const Cost looked = costed(bytes_of(streams.text() + "%%EOF\n"));
 
@@ -1076,7 +1076,7 @@ TRIAL("PDF: repairs of files made to blow them up — trailers, streams, searche
 
     Assembly endless;
 
-    for (std::uint32_t number = 10; number < 310; ++number) endless.object(number, "<< /Type /ObjStm /N 1 /First 0 /Length 1 >>\nstream\nx");
+    for (std::uint32_t number = 10; number < 310; ++number) endless.add_object(number, "<< /Type /ObjStm /N 1 /First 0 /Length 1 >>\nstream\nx");
 
     endless.text() += "%" + std::string(std::size_t{8} << 20, 'x') + "\n";
 
@@ -1099,9 +1099,9 @@ TRIAL("PDF: cross-reference streams — ranges of /Index that overlap are damage
     const auto updated = [](std::string_view index, const std::vector<std::array<std::uint64_t, 3>>& entries, std::size_t padding) {
         Assembly one{"1.5"};
 
-        filled(one);
+        fill(one);
         (void)one.table(" /Root 1 0 R /Info 50 0 R");
-        one.object(61, "<< /Title (Nowy) >>");
+        one.add_object(61, "<< /Title (Nowy) >>");
 
         std::vector<std::array<std::uint64_t, 3>> rows;
 
@@ -1164,12 +1164,12 @@ TRIAL("PDF: shared kids, shared resources and shared annotations are looked at o
     for (int round = 0; round < 800; ++round)
         for (std::uint32_t node = 10; node < 310; ++node) listed += std::to_string(node) + " 0 R ";
 
-    kids.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    kids.object(2, "<< /Type /Pages /Kids 5 0 R >>");
-    kids.object(5, listed + "]");
-    kids.object(10, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+    kids.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    kids.add_object(2, "<< /Type /Pages /Kids 5 0 R >>");
+    kids.add_object(5, listed + "]");
+    kids.add_object(10, "<< /Type /Page /MediaBox [0 0 100 100] >>");
 
-    for (std::uint32_t node = 11; node < 310; ++node) kids.object(node, "<< /Type /Pages /Kids 5 0 R >>");
+    for (std::uint32_t node = 11; node < 310; ++node) kids.add_object(node, "<< /Type /Pages /Kids 5 0 R >>");
 
     (void)kids.table(" /Root 1 0 R");
 
@@ -1196,19 +1196,19 @@ TRIAL("PDF: shared kids, shared resources and shared annotations are looked at o
 
     for (int link = 0; link < 500; ++link) links += "8 0 R ";
 
-    shared.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    shared.object(2, "<< /Type /Pages /Kids " + pages + "] /Count " + std::to_string(many) + " /MediaBox [0 0 100 100] /Resources << /Font " + fonts +
+    shared.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    shared.add_object(2, "<< /Type /Pages /Kids " + pages + "] /Count " + std::to_string(many) + " /MediaBox [0 0 100 100] /Resources << /Font " + fonts +
                          " >> >> >>");
-    shared.object(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-    shared.object(8, "<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] >>");
-    shared.object(9, links + "]");
-    shared.object(12, forms + " >>");
+    shared.add_object(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    shared.add_object(8, "<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] >>");
+    shared.add_object(9, links + "]");
+    shared.add_object(12, forms + " >>");
     shared.stream(13, "/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << /Font << /F1 7 0 R >> >>", "BT /F1 9 Tf (x) Tj ET");
 
-    for (std::uint32_t page = 100; page < 100 + many / 2; ++page) shared.object(page, "<< /Type /Page /Parent 2 0 R /Annots 9 0 R >>");
+    for (std::uint32_t page = 100; page < 100 + many / 2; ++page) shared.add_object(page, "<< /Type /Page /Parent 2 0 R /Annots 9 0 R >>");
 
     for (std::uint32_t page = 100 + many / 2; page < 100 + many; ++page)
-        shared.object(page, "<< /Type /Page /Parent 2 0 R /Annots 9 0 R /Resources << /XObject 12 0 R >> >>");
+        shared.add_object(page, "<< /Type /Page /Parent 2 0 R /Annots 9 0 R /Resources << /XObject 12 0 R >> >>");
 
     (void)shared.table(" /Root 1 0 R");
 
@@ -1290,9 +1290,9 @@ TRIAL("PDF: the corners of the syntax — cut keywords, references at their limi
 TRIAL("PDF: cross-reference tables — longer than a window, numbers past the limit, free, /Prev, zero") {
     Assembly large;
 
-    filled(large);
+    fill(large);
 
-    for (std::uint32_t number = 100; number < 3700; ++number) large.object(number, "null");
+    for (std::uint32_t number = 100; number < 3700; ++number) large.add_object(number, "null");
 
     (void)large.table(" /Root 1 0 R /Info 50 0 R");
 
@@ -1303,7 +1303,7 @@ TRIAL("PDF: cross-reference tables — longer than a window, numbers past the li
 
     Assembly beyond;
 
-    filled(beyond);
+    fill(beyond);
     (void)beyond.table(" /Root 1 0 R /Info 50 0 R");
     beyond.text().insert(beyond.text().rfind("trailer"), "16777300 1\n0000000015 00000 n\r\n");
 
@@ -1315,7 +1315,7 @@ TRIAL("PDF: cross-reference tables — longer than a window, numbers past the li
 
     Assembly freed;
 
-    filled(freed);
+    fill(freed);
 
     const std::size_t older = freed.table(" /Root 1 0 R /Info 50 0 R");
     std::string& text = freed.text();
@@ -1332,7 +1332,7 @@ TRIAL("PDF: cross-reference tables — longer than a window, numbers past the li
 
     Assembly lost;
 
-    filled(lost);
+    fill(lost);
     (void)lost.table(" /Root 1 0 R /Info 50 0 R /Prev 7");
 
     const meta::Description chained = described(lost.bytes());
@@ -1343,7 +1343,7 @@ TRIAL("PDF: cross-reference tables — longer than a window, numbers past the li
 
     Assembly zero;
 
-    filled(zero);
+    fill(zero);
 
     const std::size_t first = zero.table(" /Root 1 0 R /Info 50 0 R");
     std::string& more = zero.text();
@@ -1368,9 +1368,9 @@ TRIAL("PDF: cross-reference streams — /Index, a type of width zero, short data
     const auto updated = [](std::size_t promised) {
         Assembly one{"1.5"};
 
-        filled(one);
+        fill(one);
         (void)one.table(" /Root 1 0 R /Info 50 0 R");
-        one.object(61, "<< /Title (Nowy) >>");
+        one.add_object(61, "<< /Title (Nowy) >>");
 
         const std::string rows = fielded({{0, one.offset(61), 0}, {0, one.text().size(), 0}}, {0, 4, 0});
 
@@ -1394,7 +1394,7 @@ TRIAL("PDF: cross-reference streams — /Index, a type of width zero, short data
 
     Assembly zero{"1.5"};
 
-    filled(zero);
+    fill(zero);
     (void)zero.table(" /Root 1 0 R /Info 50 0 R");
     (void)zero.xref_given(62, " /W [1 4 2] /Index [63 1] /Size 64 /Root 63 0 R /Filter /FlateDecode", zlibbed(fielded({{1, 0, 0}}, {1, 4, 2})));
 
@@ -1412,15 +1412,15 @@ TRIAL("PDF: cross-reference streams — /Index, a type of width zero, short data
 TRIAL("PDF: streams as writers vary them — /Fl, CR LF, a length with its end of line, wrong indexes") {
     Assembly one{"1.5"};
 
-    filled(one);
+    fill(one);
 
     const Packing pack = packing(single());
     const std::string zipped = zlibbed(pack.data);
 
-    one.object(70, "<< /Type /ObjStm /N 3 /First " + std::to_string(pack.first) + " /Filter /Fl /Length " + std::to_string(zipped.size() + 2) +
+    one.add_object(70, "<< /Type /ObjStm /N 3 /First " + std::to_string(pack.first) + " /Filter /Fl /Length " + std::to_string(zipped.size() + 2) +
                        " >>\nstream\r\n" + zipped + "\r\nendstream");
 
-    for (const std::uint32_t number : {80U, 81U, 82U}) one.inside(number, 70, 0);
+    for (const std::uint32_t number : {80U, 81U, 82U}) one.add_inside(number, 70, 0);
 
     const std::vector<std::array<std::uint64_t, 3>> rows = one.entries(90);
 
@@ -1472,11 +1472,11 @@ TRIAL("PDF: a window that ends after the CR of \"stream\" is read again for the 
 TRIAL("PDF: the predictors — PNG filters by rows, a tie in Paeth's guess, and TIFF's") {
     Assembly one{"1.5"};
 
-    filled(one);
+    fill(one);
 
     const auto filtered = [](std::string_view data) { return zlibbed(png(data, 2, {1, 4, 3, 2, 0})); };
 
-    one.packed(70, single(), filtered, " /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 2 >>", "%#&x\n");
+    one.add_packed(70, single(), filtered, " /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 2 >>", "%#&x\n");
 
     const std::vector<std::array<std::uint64_t, 3>> rows = one.entries(90);
 
@@ -1601,11 +1601,11 @@ TRIAL("PDF: what the streams of a file unpack to together has a budget, and a st
 
         for (std::uint32_t page = 0; page < many; ++page) kids += std::to_string(80 + page) + " 0 R ";
 
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        one.object(2, "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(many) + " >>");
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        one.add_object(2, "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(many) + " >>");
 
         for (std::uint32_t page = 0; page < many; ++page)
-            one.packed(70 + page, {{80 + page, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>"}},
+            one.add_packed(70 + page, {{80 + page, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>"}},
                        [matches](std::string_view data) { return bomb(data, matches, true); });
 
         (void)one.xref_stream(90, " /Root 1 0 R", false);
@@ -1637,12 +1637,12 @@ TRIAL("PDF: object streams — a table backwards is read, an offset shared or in
         Assembly one{"1.5"};
         const std::string head = std::string{table} + "\n";
 
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-        one.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>");
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        one.add_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>");
         one.stream(70, "/Type /ObjStm /N 2 /First " + std::to_string(head.size()) + " /Filter /FlateDecode", zlibbed(head + std::string{body}));
-        one.inside(84, 70, 0);
-        one.inside(85, 70, 1);
+        one.add_inside(84, 70, 0);
+        one.add_inside(85, 70, 1);
 
         (void)one.xref_stream(90, " /Root 1 0 R /Info " + std::to_string(info) + " 0 R", false);
 
@@ -1687,7 +1687,7 @@ TRIAL("PDF: object streams — a table backwards is read, an offset shared or in
 TRIAL("PDF: the /XRefStm that sections name again is read once") {
     Assembly one{"1.5"};
 
-    filled(one);
+    fill(one);
 
     const std::vector<std::array<std::uint64_t, 3>> rows = one.entries(90);
 
@@ -1713,12 +1713,12 @@ TRIAL("PDF: a trailer of a hundred and twenty thousand keys is merged in linear 
     Assembly one;
     std::string keys;
 
-    filled(one);
+    fill(one);
 
     for (int key = 0; key < 120000; ++key) keys += " /k" + std::to_string(1000000 + key) + " 0";
 
     (void)one.table(" /Root 1 0 R /Info 50 0 R" + keys);
-    one.object(60, "<< /Title (Nowy) >>");
+    one.add_object(60, "<< /Title (Nowy) >>");
     (void)one.table(" /Info 60 0 R");
 
     const Cost merged = costed(one.bytes());
@@ -1738,9 +1738,9 @@ TRIAL("PDF: a trailer of a hundred and twenty thousand keys is merged in linear 
 TRIAL("PDF: repairs — the newer trailer, a stream as trailer, direct before packed, the chain's trailer") {
     Assembly update;
 
-    filled(update);
+    fill(update);
     (void)update.table(" /Root 1 0 R /Info 50 0 R");
-    update.object(61, "<< /Title (Nowy) >>");
+    update.add_object(61, "<< /Title (Nowy) >>");
     (void)update.table(" /Root 1 0 R /Info 61 0 R");
 
     std::string& text = update.text();
@@ -1756,10 +1756,10 @@ TRIAL("PDF: repairs — the newer trailer, a stream as trailer, direct before pa
 
     Assembly streamed{"1.5"};
 
-    filled(streamed);
-    streamed.packed(70, single());
+    fill(streamed);
+    streamed.add_packed(70, single());
     (void)streamed.xref_stream(90, " /Root 80 0 R /Info 50 0 R", true);
-    streamed.object(81, "<< /Type /Pages /Kids [82 0 R 3 0 R] /Count 2 >>");
+    streamed.add_object(81, "<< /Type /Pages /Kids [82 0 R 3 0 R] /Count 2 >>");
 
     std::string& later = streamed.text();
     const std::size_t pointed = later.rfind("startxref\n") + 10;
@@ -1781,7 +1781,7 @@ TRIAL("PDF: repairs — the newer trailer, a stream as trailer, direct before pa
 
     Assembly other;
 
-    filled(other);
+    fill(other);
     (void)other.table(" /Root 1 0 R /Info 50 0 R");
     entry(other, 1, other.offset(9));
 
@@ -1793,7 +1793,7 @@ TRIAL("PDF: repairs — the newer trailer, a stream as trailer, direct before pa
 
     Assembly left_out;
 
-    filled(left_out);
+    fill(left_out);
     (void)left_out.table(" /Root 1 0 R /Info 50 0 R");
 
     std::string& table = left_out.text();
@@ -1809,7 +1809,7 @@ TRIAL("PDF: repairs — the newer trailer, a stream as trailer, direct before pa
 
     Assembly padded;
 
-    filled(padded);
+    fill(padded);
     (void)padded.table(" /Root 1 0 R /Info 50 0 R /Pad (" + std::string(70000, 'x') + ")");
     entry(padded, 1, padded.offset(1) - 2);
 
@@ -1827,12 +1827,12 @@ TRIAL("PDF: repairs — the trailer's catalog first, otherwise the catalog of th
     const auto catalogs = [](std::string_view trailer) {
         Assembly one;
 
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        one.object(2, "<< /Type /Pages /Kids [3 0 R] >>");
-        one.object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
-        one.object(9, "<< /Type /Catalog /Pages 10 0 R >>");
-        one.object(10, "<< /Type /Pages /Kids [3 0 R 11 0 R] >>");
-        one.object(11, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        one.add_object(2, "<< /Type /Pages /Kids [3 0 R] >>");
+        one.add_object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+        one.add_object(9, "<< /Type /Catalog /Pages 10 0 R >>");
+        one.add_object(10, "<< /Type /Pages /Kids [3 0 R 11 0 R] >>");
+        one.add_object(11, "<< /Type /Page /MediaBox [0 0 100 100] >>");
 
         return document_of(described(bytes_of(one.text() + std::string{trailer} + "%%EOF\n")));
     };
@@ -1849,9 +1849,9 @@ TRIAL("PDF: repairs — the trailer's catalog first, otherwise the catalog of th
 TRIAL("PDF: repairs — a cross-reference stream newer than a classic trailer wins") {
     Assembly one;
 
-    filled(one);
+    fill(one);
     (void)one.table(" /Root 1 0 R /Info 50 0 R");
-    one.object(61, "<< /Title (Nowy) >>");
+    one.add_object(61, "<< /Title (Nowy) >>");
 
     const std::string rows = fielded({{0, one.offset(61), 0}, {0, one.text().size(), 0}}, {0, 4, 0});
 
@@ -1875,7 +1875,7 @@ TRIAL("PDF: repairs — a cross-reference stream newer than a classic trailer wi
 TRIAL("PDF: repairs — a repair begun while reading the root gives the catalog it found") {
     Assembly one;
 
-    filled(one);
+    fill(one);
 
     const std::size_t first = one.table(" /Root 1 0 R /Info 50 0 R");
     std::string& text = one.text();
@@ -1896,7 +1896,7 @@ TRIAL("PDF: repairs — a repair begun while reading the root gives the catalog 
 TRIAL("PDF: repairs — a packed object placed where nothing is, an object stream placed a byte off") {
     Assembly stale{"1.5"};
 
-    stale.packed(70, single());
+    stale.add_packed(70, single());
 
     const std::size_t older = stale.table(" /Root 80 0 R");
     std::string& text = stale.text();
@@ -1912,7 +1912,7 @@ TRIAL("PDF: repairs — a packed object placed where nothing is, an object strea
 
     Assembly off{"1.5"};
 
-    off.packed(70, single());
+    off.add_packed(70, single());
 
     std::vector<std::array<std::uint64_t, 3>> rows = off.entries(90);
 
@@ -1948,9 +1948,9 @@ TRIAL("PDF: the scan finds every word at every offset around the border of its c
         Assembly one;
 
         padded(one, at - 4);
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-        one.object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        one.add_object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
 
         OUGHT(one.text().compare(at, 3, "obj") == 0);
 
@@ -1963,12 +1963,12 @@ TRIAL("PDF: the scan finds every word at every offset around the border of its c
     for (const std::size_t at : {border - 258, border - 257, border - 256, border - 255, border - 8, border - 7, border - 6, border - 1, border}) {
         Assembly one;
 
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        one.object(2, "<< /Type /Pages /Kids [3 0 R] >>");
-        one.object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
-        one.object(9, "<< /Type /Catalog /Pages 10 0 R >>");
-        one.object(10, "<< /Type /Pages /Kids [3 0 R 11 0 R] >>");
-        one.object(11, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        one.add_object(2, "<< /Type /Pages /Kids [3 0 R] >>");
+        one.add_object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+        one.add_object(9, "<< /Type /Catalog /Pages 10 0 R >>");
+        one.add_object(10, "<< /Type /Pages /Kids [3 0 R 11 0 R] >>");
+        one.add_object(11, "<< /Type /Page /MediaBox [0 0 100 100] >>");
         padded(one, at);
 
         const meta::Description made = described(bytes_of(one.text() + "trailer\n<< /Root 1 0 R >>\n%%EOF\n"));
@@ -1979,9 +1979,9 @@ TRIAL("PDF: the scan finds every word at every offset around the border of its c
 
     Assembly cut;
 
-    cut.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    cut.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    cut.object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+    cut.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    cut.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    cut.add_object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
     padded(cut, border - 3 - 4);
     cut.text() += "1 0 objx\n%%EOF\n";
 
@@ -2000,9 +2000,9 @@ TRIAL("PDF: the scan does not take a number cut by the start of a chunk") {
 
     Assembly one;
 
-    one.object(456, "<< /Type /Catalog /Pages 2 0 R >>");
-    one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    one.object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
+    one.add_object(456, "<< /Type /Catalog /Pages 2 0 R >>");
+    one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    one.add_object(3, "<< /Type /Page /MediaBox [0 0 100 100] >>");
 
     std::string& text = one.text();
 
@@ -2022,7 +2022,7 @@ TRIAL("PDF: the scan does not take a number cut by the start of a chunk") {
 TRIAL("PDF: a place that lies about a page is not repaired during the walk") {
     Assembly one;
 
-    filled(one);
+    fill(one);
     (void)one.table(" /Root 1 0 R /Info 50 0 R");
 
     std::string& text = one.text();
@@ -2042,10 +2042,10 @@ TRIAL("PDF: a place that lies about a page is not repaired during the walk") {
 TRIAL("PDF: an object past its first window, a reference to a reference, a value by reference") {
     Assembly one;
 
-    filled(one);
-    one.object(60, "<< /Title (" + std::string(10000, 'a') + ") /Author 62 0 R >>");
-    one.object(61, "60 0 R");
-    one.object(62, "(Ktos)");
+    fill(one);
+    one.add_object(60, "<< /Title (" + std::string(10000, 'a') + ") /Author 62 0 R >>");
+    one.add_object(61, "60 0 R");
+    one.add_object(62, "(Ktos)");
     (void)one.table(" /Root 1 0 R /Info 61 0 R");
 
     const meta::Description made = described(one.bytes());
@@ -2064,15 +2064,15 @@ TRIAL("PDF: the page tree as writers bend it — untyped pages, odd boxes, units
     const auto made = [](std::string_view version) {
         Assembly one;
 
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R /Version /" + std::string{version} + " >>");
-        one.object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R 8 0 R] /Count 6 "
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R /Version /" + std::string{version} + " >>");
+        one.add_object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R 8 0 R] /Count 6 "
                       "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>");
-        one.object(3, "<< /MediaBox [0 0 100 100] >>");
-        one.object(4, "<< /Type /Page /MediaBox [0 0 100 200] /CropBox [500 500 600 600] >>");
-        one.object(5, "<< /Type /Page /MediaBox [0 0 100 300] /CropBox [-50 -50 50 400] >>");
-        one.object(6, "<< /Type /Page /MediaBox [0 0 100 400] /UserUnit 0 /Rotate -90 >>");
-        one.object(7, "<< /Type /Page /MediaBox [0 0 1" + std::string(200, '0') + " 1] /UserUnit 1" + std::string(200, '0') + " >>");
-        one.object(8, "<< /Type /Page /MediaBox [0 0 100 500] /Resources << /Font << >> >> >>");
+        one.add_object(3, "<< /MediaBox [0 0 100 100] >>");
+        one.add_object(4, "<< /Type /Page /MediaBox [0 0 100 200] /CropBox [500 500 600 600] >>");
+        one.add_object(5, "<< /Type /Page /MediaBox [0 0 100 300] /CropBox [-50 -50 50 400] >>");
+        one.add_object(6, "<< /Type /Page /MediaBox [0 0 100 400] /UserUnit 0 /Rotate -90 >>");
+        one.add_object(7, "<< /Type /Page /MediaBox [0 0 1" + std::string(200, '0') + " 1] /UserUnit 1" + std::string(200, '0') + " >>");
+        one.add_object(8, "<< /Type /Page /MediaBox [0 0 100 500] /Resources << /Font << >> >> >>");
         (void)one.table(" /Root 1 0 R");
 
         return described(one.bytes());
@@ -2098,11 +2098,11 @@ TRIAL("PDF: the page tree as writers bend it — untyped pages, odd boxes, units
 TRIAL("PDF: a page tree too deep is damage, and one that cannot be walked gives its /Count") {
     Assembly deep;
 
-    deep.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    deep.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
 
-    for (std::uint32_t node = 2; node < 302; ++node) deep.object(node, "<< /Type /Pages /Kids [" + std::to_string(node + 1) + " 0 R] >>");
+    for (std::uint32_t node = 2; node < 302; ++node) deep.add_object(node, "<< /Type /Pages /Kids [" + std::to_string(node + 1) + " 0 R] >>");
 
-    deep.object(302, "<< /Type /Page >>");
+    deep.add_object(302, "<< /Type /Page >>");
     (void)deep.table(" /Root 1 0 R");
 
     const meta::Description deepest = described(deep.bytes());
@@ -2112,8 +2112,8 @@ TRIAL("PDF: a page tree too deep is damage, and one that cannot be walked gives 
 
     Assembly counted;
 
-    counted.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    counted.object(2, "<< /Type /Pages /Kids [9 0 R] /Count 5 >>");
+    counted.add_object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    counted.add_object(2, "<< /Type /Pages /Kids [9 0 R] /Count 5 >>");
     (void)counted.table(" /Root 1 0 R");
 
     const meta::Description told = described(counted.bytes());
@@ -2129,12 +2129,12 @@ TRIAL("PDF: Type 3 fonts and /FontFile are embedded; empty fields are no form, X
     const auto made = [](std::string_view form) {
         Assembly one;
 
-        one.object(1, "<< /Type /Catalog /Pages 2 0 R /AcroForm " + std::string{form} + " >>");
-        one.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-        one.object(3, "<< /Type /Page /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> >>");
-        one.object(4, "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] /CharProcs << >> /Encoding << >> >>");
-        one.object(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Lato /FontDescriptor 6 0 R >>");
-        one.object(6, "<< /Type /FontDescriptor /FontName /Lato /FontFile 7 0 R >>");
+        one.add_object(1, "<< /Type /Catalog /Pages 2 0 R /AcroForm " + std::string{form} + " >>");
+        one.add_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        one.add_object(3, "<< /Type /Page /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> >>");
+        one.add_object(4, "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] /CharProcs << >> /Encoding << >> >>");
+        one.add_object(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Lato /FontDescriptor 6 0 R >>");
+        one.add_object(6, "<< /Type /FontDescriptor /FontName /Lato /FontFile 7 0 R >>");
         one.stream(7, "", "font");
         (void)one.table(" /Root 1 0 R");
 
@@ -2178,7 +2178,7 @@ TRIAL("PDF: every truncation and every flipped byte of the samples") {
 TRIAL("PDF: with a window of a byte every sample reads alike") {
     Assembly classic;
 
-    filled(classic);
+    fill(classic);
     (void)classic.table(" /Root 1 0 R /Info 50 0 R");
 
     std::size_t tried = 0;

@@ -185,15 +185,15 @@ public:
         if (scale_ == 1) canvas_.assign(std::size_t{size_.width} * size_.height * bands, std::byte{0});
         else sums_.assign(std::size_t{size_.width} * size_.height * bands, 0);
 
-        started();
+        start_pass();
     }
 
     // Takes the palette of PLTE: three bytes an entry, opaque until tRNS says otherwise.
-    void paletted(std::span<const std::byte> data);
+    void take_palette(std::span<const std::byte> data);
 
     // Takes the transparency of tRNS: an alpha for each entry of the palette, or the gray or the
     // RGB that is transparent.
-    void keyed(std::span<const std::byte> data);
+    void take_transparency(std::span<const std::byte> data);
 
     // Takes more of the inflated rows; whether it still wants more.
     [[nodiscard]] bool fed(std::span<const std::byte> more);
@@ -211,7 +211,7 @@ private:
 
     [[nodiscard]] std::uint8_t eight(std::uint32_t value) const;
 
-    void started();
+    void start_pass();
 
     Header header_;
     std::uint32_t scale_;
@@ -232,7 +232,7 @@ private:
 };
 
 // Takes the palette of PLTE: three bytes an entry, opaque until tRNS says otherwise.
-void Canvas::paletted(std::span<const std::byte> data) {
+void Canvas::take_palette(std::span<const std::byte> data) {
     entries_ = data.size() / 3;
 
     for (std::size_t one = 0; one < entries_; ++one)
@@ -243,7 +243,7 @@ void Canvas::paletted(std::span<const std::byte> data) {
 // Takes the transparency of tRNS: an alpha for each entry of the palette (those it does not
 // reach stay opaque), or the gray or the RGB, in samples of the image's depth, that is
 // transparent. A chunk too short for its colour type is left out, as libpng does.
-void Canvas::keyed(std::span<const std::byte> data) {
+void Canvas::take_transparency(std::span<const std::byte> data) {
     if (header_.color == 3) {
         for (std::size_t one = 0; one < std::min<std::size_t>(data.size(), 256); ++one) palette_[one][3] = static_cast<std::uint8_t>(sample(data[one]));
 
@@ -328,7 +328,7 @@ void Canvas::put(std::span<const std::uint8_t> row, std::uint32_t pixel, std::ui
 }
 
 // Gets ready for the rows of the pass `pass_`: the row above the first is all zeros.
-void Canvas::started() {
+void Canvas::start_pass() {
     if (pass_ >= passes_.size()) return;
 
     const auto width = static_cast<std::size_t>(row_bytes(passes_[pass_].across, header_));
@@ -372,7 +372,7 @@ bool Canvas::fed(std::span<const std::byte> more) {
 
         if (++line_ == pass.down) {
             ++pass_;
-            started();
+            start_pass();
         }
     }
 
@@ -432,7 +432,7 @@ Bytes Canvas::done() {
 // (zero: whole; `reduction`). Throws `Trouble`: malformed for no PNG, a broken header or palette,
 // a check that does not hold; full for an image over the limits. A file cut short or with broken
 // compressed data gives what came before it.
-void pnged(std::span<const std::byte> what, const Taking& each, Size most) {
+void decode_png(std::span<const std::byte> what, const Taking& each, Size most) {
     constexpr std::array<std::uint8_t, 8> signature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 
     if (what.size() < 8 || !std::equal(signature.begin(), signature.end(), what.begin(), [](std::uint8_t one, std::byte other) { return one == sample(other); }))
@@ -464,7 +464,7 @@ void pnged(std::span<const std::byte> what, const Taking& each, Size most) {
             Bytes out;
 
             try {
-                inflater.fed(data.subspan(from, std::min(fed_piece, data.size() - from)), out);
+                inflater.feed(data.subspan(from, std::min(fed_piece, data.size() - from)), out);
             } catch (const Trouble&) {
                 wanting = false;
             }
@@ -507,11 +507,11 @@ void pnged(std::span<const std::byte> what, const Taking& each, Size most) {
                 throw Trouble{Kind::malformed, "The palette of the PNG is broken."};
 
             made();
-            canvas->paletted(data);
+            canvas->take_palette(data);
             palette = true;
         } else if (type == "tRNS" && !data_seen) {
             made();
-            canvas->keyed(data);
+            canvas->take_transparency(data);
         } else if (type == "IDAT" && !data_over) {
             begun();
             inflated(data);
@@ -535,7 +535,7 @@ void pnged(std::span<const std::byte> what, const Taking& each, Size most) {
 namespace {
 
 // A chunk of PNG: the length, the type, the data and the check of type and data.
-void chunked(Bytes& into, std::string_view type, std::span<const std::byte> data) {
+void append_chunk(Bytes& into, std::string_view type, std::span<const std::byte> data) {
     for (int shift = 24; shift >= 0; shift -= 8) into.push_back(static_cast<std::byte>((data.size() >> shift) & 0xFF));
 
     const std::size_t from = into.size();
@@ -604,9 +604,9 @@ Bytes encoded(std::span<const std::byte> rgba, Size size) {
         for (int shift = 24; shift >= 0; shift -= 8) header.push_back(static_cast<std::byte>((one >> shift) & 0xFF));
 
     header.insert(header.end(), {std::byte{8}, std::byte{6}, std::byte{0}, std::byte{0}, std::byte{0}});
-    chunked(made, "IHDR", header);
-    chunked(made, "IDAT", deflating::deflated(filtered));
-    chunked(made, "IEND", {});
+    append_chunk(made, "IHDR", header);
+    append_chunk(made, "IDAT", deflating::deflated(filtered));
+    append_chunk(made, "IEND", {});
 
     return made;
 }

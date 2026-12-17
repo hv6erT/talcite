@@ -30,7 +30,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     try {
         for (std::size_t at = 0; at < given.size(); at += piece) {
-            const tal::Bytes got = one.fed(given.subspan(at, std::min(piece, given.size() - at)));
+            const tal::Bytes got = one.feed(given.subspan(at, std::min(piece, given.size() - at)));
 
             made.insert(made.end(), got.begin(), got.end());
 
@@ -81,7 +81,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         deflateEnd(&stream);
 
         tal::inflating::Inflater again{how};
-        const tal::Bytes back = again.fed(packed);
+        const tal::Bytes back = again.feed(packed);
 
         if (!again.ended() || !std::equal(back.begin(), back.end(), given.begin(), given.end())) std::terminate();
     }

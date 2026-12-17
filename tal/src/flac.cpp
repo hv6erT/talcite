@@ -17,9 +17,9 @@
 
 // FLAC and Vorbis comments, ported from talcite-adapters' tags. FLAC is the "fLaC" signature
 // followed by metadata blocks: STREAMINFO (properties), VORBIS_COMMENT (fields), PICTURE
-// (pictures); the rest does not matter for the description. Vorbis comments are shared by FLAC,
-// Ogg Vorbis, Opus and FLAC in Ogg, so `ogg.cpp` calls `vorbis`, `streaminfo` and `picture_block`
-// from here.
+// (pictures); the rest does not matter for the description. Vorbis comments are shared by FLAC, Ogg
+// Vorbis, Opus and FLAC in Ogg, so `ogg.cpp` calls `read_vorbis`, `read_streaminfo` and
+// `read_picture_block` from here.
 //
 // A Vorbis comment key is case-insensitive, so it is stored in upper case: "Artist" and "ARTIST"
 // are one field. The METADATA_BLOCK_PICTURE comment (a picture in Ogg, a PICTURE block in base64)
@@ -63,10 +63,10 @@ std::string masked_layout(std::string_view value) {
 }
 
 // A picture embedded in a comment in base64: a PICTURE block or, for COVERART, bare picture bytes.
-Task<void> encoded_picture(Walk& value, bool block, Gathered& out) {
+Task<void> read_encoded_picture(Walk& value, bool block, Gathered& out) {
     const std::uint64_t size = value.left();
 
-    if (size > most_packet) co_return out.damaged();
+    if (size > most_packet) co_return out.damage();
 
     const std::size_t much = out.wanting() ? static_cast<std::size_t>(size)
                                            : static_cast<std::size_t>(std::min<std::uint64_t>(size, glimpsed));
@@ -77,13 +77,13 @@ Task<void> encoded_picture(Walk& value, bool block, Gathered& out) {
 
     std::optional<Bytes> raw = crypto::unbase64(coded);
 
-    if (!raw) co_return out.damaged();
+    if (!raw) co_return out.damage();
 
     if (block) {
         Held held{std::move(*raw)};
         Walk inner = co_await Walk::over(held);
 
-        co_await picture_block(inner, out);
+        co_await read_picture_block(inner, out);
 
         co_return;
     }
@@ -95,7 +95,7 @@ Task<void> encoded_picture(Walk& value, bool block, Gathered& out) {
 
     Picture one{Role::front, image_type(*raw), {}, whole};
 
-    if (out.pictured(std::move(one))) out.took(std::move(*raw));
+    if (out.pictured(std::move(one))) out.hand_over(std::move(*raw));
 }
 
 }
@@ -106,8 +106,8 @@ Task<void> encoded_picture(Walk& value, bool block, Gathered& out) {
 // samples (zero when unknown) and the MD5 of the decoded sound (zeros when the encoder did not
 // compute it). FLAC is lossless, and its bitrate varies with the sound. The caller computes the
 // bitrate, because only it knows where the metadata ends.
-Task<void> streaminfo(Walk& block, Gathered& out) {
-    co_await block.need(34);
+Task<void> read_streaminfo(Walk& block, Gathered& out) {
+    co_await block.load(34);
 
     Blocking blocking;
 
@@ -119,14 +119,14 @@ Task<void> streaminfo(Walk& block, Gathered& out) {
     const std::uint64_t packed = block.be64();
     const Bytes md5 = block.bytes(16);
 
-    if (block.spoiled()) co_return out.damaged();
+    if (block.spoiled()) co_return out.damage();
 
     const auto rate = static_cast<std::uint32_t>(packed >> 44);
     const auto channels = static_cast<std::uint16_t>(((packed >> 41) & 7u) + 1);
     const auto depth = static_cast<std::uint16_t>(((packed >> 36) & 31u) + 1);
     const std::uint64_t samples = packed & 0xFFFFFFFFFull;
 
-    if (rate == 0) co_return out.damaged();
+    if (rate == 0) co_return out.damage();
 
     out.into.properties.rate = rate;
     out.into.properties.channels = channels;
@@ -152,13 +152,13 @@ Task<void> streaminfo(Walk& block, Gathered& out) {
 // Vorbis comments (FLAC, Ogg Vorbis, Opus, FLAC in Ogg), starting at the vendor string length.
 // The vendor string names the library that wrote the stream ("reference libFLAC 1.4.3 20230623"),
 // so it is the encoder, unless one was found before it.
-Task<void> vorbis(Walk& block, Gathered& out) {
-    co_await block.need(4);
+Task<void> read_vorbis(Walk& block, Gathered& out) {
+    co_await block.load(4);
 
     const std::uint32_t vendor = block.le32();
 
     if (vendor <= most_text) {
-        co_await block.need(vendor);
+        co_await block.load(vendor);
 
         std::string named = block.chars(vendor);
 
@@ -169,17 +169,17 @@ Task<void> vorbis(Walk& block, Gathered& out) {
         block.skip(vendor);
     }
 
-    co_await block.need(4);
+    co_await block.load(4);
 
     const std::uint32_t count = block.le32();
 
     for (std::uint32_t which = 0; which < count && !block.spoiled() && !out.done(); ++which) {
-        co_await block.need(4);
+        co_await block.load(4);
 
         const std::uint32_t size = block.le32();
 
         if (size > block.left()) {
-            out.damaged();
+            out.damage();
 
             break;
         }
@@ -191,7 +191,7 @@ Task<void> vorbis(Walk& block, Gathered& out) {
         const std::uint64_t began = comment.at();
         const std::size_t seen = static_cast<std::size_t>(std::min<std::uint64_t>(size, 256));
 
-        co_await comment.need(seen);
+        co_await comment.load(seen);
 
         const std::string head = text::of(comment.bytes(seen));
         const std::size_t equals = head.find('=');
@@ -203,13 +203,13 @@ Task<void> vorbis(Walk& block, Gathered& out) {
         comment.seek(began + equals + 1);
 
         if (key == "METADATA_BLOCK_PICTURE") {
-            co_await encoded_picture(comment, true, out);
+            co_await read_encoded_picture(comment, true, out);
 
             continue;
         }
 
         if (key == "COVERART") {
-            co_await encoded_picture(comment, false, out);
+            co_await read_encoded_picture(comment, false, out);
 
             continue;
         }
@@ -218,52 +218,52 @@ Task<void> vorbis(Walk& block, Gathered& out) {
 
         const Bytes value = co_await comment.take(static_cast<std::size_t>(comment.left()));
 
-        if (std::string said = utf8(value); !said.empty()) out.field(Scheme::vorbis, key, std::move(said));
+        if (std::string said = utf8(value); !said.empty()) out.add_field(Scheme::vorbis, key, std::move(said));
     }
 
-    if (block.spoiled()) out.damaged();
+    if (block.spoiled()) out.damage();
 }
 
 // A FLAC picture block, also found in a METADATA_BLOCK_PICTURE comment after base64 decoding.
-Task<void> picture_block(Walk& block, Gathered& out) {
-    co_await block.need(4 + 4);
+Task<void> read_picture_block(Walk& block, Gathered& out) {
+    co_await block.load(4 + 4);
 
     const std::uint32_t kind = block.be32();
     const std::uint32_t typed = block.be32();
 
-    if (typed > 256) co_return out.damaged();
+    if (typed > 256) co_return out.damage();
 
-    co_await block.need(typed + 4);
+    co_await block.load(typed + 4);
 
     std::string type = image_named(block.chars(typed));
 
     const std::uint32_t said = block.be32();
 
-    if (said > most_text) co_return out.damaged();
+    if (said > most_text) co_return out.damage();
 
     const Bytes told = co_await block.take(said);
     std::string described = utf8(told);
 
     block.skip(16);
 
-    co_await block.need(4);
+    co_await block.load(4);
 
     const std::uint32_t data = block.be32();
 
-    if (block.spoiled()) co_return out.damaged();
+    if (block.spoiled()) co_return out.damage();
 
     if (!out.pictured({role_of(kind), std::move(type), std::move(described), data})) co_return;
 
     Bytes taken = co_await block.take(data);
 
-    out.took(std::move(taken));
+    out.hand_over(std::move(taken));
 
-    if (block.spoiled()) out.damaged();
+    if (block.spoiled()) out.damage();
 }
 
 // Native FLAC, starting at "fLaC"; the layout of its channels the one its comment
 // WAVEFORMATEXTENSIBLE_CHANNEL_MASK names (`masked_layout`), when it names one.
-Task<void> flac(Walk& walk, Gathered& out) {
+Task<void> read_flac(Walk& walk, Gathered& out) {
     walk.skip(4);
 
     out.into.type = "audio/flac";
@@ -272,7 +272,7 @@ Task<void> flac(Walk& walk, Gathered& out) {
     bool last = false;
 
     while (!last && walk.left() >= 4 && !out.done()) {
-        co_await walk.need(4);
+        co_await walk.load(4);
 
         const std::uint8_t head = walk.u8();
         const std::uint32_t size = walk.be24();
@@ -280,22 +280,22 @@ Task<void> flac(Walk& walk, Gathered& out) {
 
         last = (head & 0x80) != 0;
 
-        if (kind == 127) co_return out.damaged();
+        if (kind == 127) co_return out.damage();
 
-        if (size > walk.left()) out.damaged();
+        if (size > walk.left()) out.damage();
 
         Walk block = walk.part(size);
 
         if (kind == 0) {
-            co_await streaminfo(block, out);
+            co_await read_streaminfo(block, out);
         } else if (kind == 4) {
-            if (size <= most_block) co_await vorbis(block, out);
+            if (size <= most_block) co_await read_vorbis(block, out);
         } else if (kind == 6) {
-            co_await picture_block(block, out);
+            co_await read_picture_block(block, out);
         }
     }
 
-    if (walk.spoiled()) out.damaged();
+    if (walk.spoiled()) out.damage();
 
     for (const Field& one : out.into.fields)
         if (one.key == "WAVEFORMATEXTENSIBLE_CHANNEL_MASK")

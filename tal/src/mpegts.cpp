@@ -26,10 +26,10 @@
 // Only the first `scanned` bytes are read for the tables, and the first and the last `scanned`
 // bytes for the clock: the duration runs from the first PCR to the last. From the same first bytes
 // come the elementary streams, put together from the payloads of their PES packets: a picture's
-// parameter sets (`sequenced`) and encoder (`encoded`; its frame rate, when they do not give it,
-// from the most common step between the timestamps of its PES packets), a sound's first frame
-// (`sounded`), and from the first timestamps each sound's delay after the picture. A file whose
-// tables are not found in the first bytes is marked damaged.
+// parameter sets (`read_sequence`) and encoder (`read_encoded`; its frame rate, when they do not
+// give it, from the most common step between the timestamps of its PES packets), a sound's first
+// frame (`read_sound`), and from the first timestamps each sound's delay after the picture. A file
+// whose tables are not found in the first bytes is marked damaged.
 namespace tal::meta::tagging {
 
 namespace {
@@ -111,7 +111,7 @@ struct Packet {
 // The packets of `data`, `step` bytes apart, the sync byte `lead` bytes into each step, given one
 // by one to `each`.
 template <typename Each>
-void packets(std::span<const std::byte> data, std::size_t step, std::size_t lead, Each&& each) {
+void each_packet(std::span<const std::byte> data, std::size_t step, std::size_t lead, Each&& each) {
     for (std::size_t at = 0; at + step <= data.size(); at += step)
         if (const std::optional<Packet> one = packet_of(data.subspan(at + lead, packet_size))) each(*one);
 }
@@ -240,7 +240,7 @@ struct Section {
 // The streams of a PMT, numbered by their PIDs, their stream_type in decimal as the codec's id,
 // with the language of an ISO 639 descriptor or of a DVB subtitling descriptor; the PID of the
 // program clock goes to `clocked`.
-void streams_of(std::span<const std::byte> table, bool hdmv, std::uint16_t& clocked, Gathered& out) {
+void read_streams(std::span<const std::byte> table, bool hdmv, std::uint16_t& clocked, Gathered& out) {
     if (table.size() < 16 || byte_at(table, 0) != 0x02) return;
 
     clocked = static_cast<std::uint16_t>((byte_at(table, 8) & 0x1Fu) << 8 | byte_at(table, 9));
@@ -357,13 +357,13 @@ void gather(const Packet& one, bool picture, Gathering& into) {
 // The elementary streams of the first bytes `head`: each stream's packets gathered, then a
 // picture's parameter sets and frame rate, a sound's frame, and a sound's delay after the first
 // picture by their first timestamps.
-void elementary(std::span<const std::byte> head, std::size_t step, std::size_t lead, Gathered& out) {
+void read_elementary(std::span<const std::byte> head, std::size_t step, std::size_t lead, Gathered& out) {
     std::map<std::uint16_t, std::pair<std::size_t, Gathering>> streams;
 
     for (std::size_t index = 0; index < out.into.streams.size(); ++index)
         if (const std::optional<std::uint32_t> pid = out.into.streams[index].number) streams[static_cast<std::uint16_t>(*pid)].first = index;
 
-    packets(head, step, lead, [&](const Packet& one) {
+    each_packet(head, step, lead, [&](const Packet& one) {
         const auto found = streams.find(one.pid);
 
         if (found == streams.end() || one.payload.empty()) return;
@@ -378,14 +378,14 @@ void elementary(std::span<const std::byte> head, std::size_t step, std::size_t l
         const Gathering& got = held.second;
 
         if (stream.kind == Stream::Kind::video) {
-            sequenced(got.data, stream);
-            encoded(got.data, 0, stream);
+            read_sequence(got.data, stream);
+            read_encoded(got.data, 0, stream);
 
             if (!stream.frame_rate) stream.frame_rate = rate_of(got.stamps);
 
             if (!pictured) pictured = got.first;
         } else if (stream.kind == Stream::Kind::audio) {
-            sounded(got.data, stream);
+            read_sound(got.data, stream);
         }
     }
 
@@ -407,7 +407,7 @@ void elementary(std::span<const std::byte> head, std::size_t step, std::size_t l
 [[nodiscard]] std::optional<std::uint64_t> clock_in(std::span<const std::byte> data, std::size_t step, std::size_t lead, std::uint16_t pid, bool last) {
     std::optional<std::uint64_t> made;
 
-    packets(data, step, lead, [&](const Packet& one) {
+    each_packet(data, step, lead, [&](const Packet& one) {
         if (one.pid == pid && one.clock && (last || !made)) made = one.clock;
     });
 
@@ -431,7 +431,7 @@ bool transported(std::span<const std::byte> head, std::size_t step) {
 // tables of the first program in the first `scanned` bytes, the duration from the program clock
 // in those and in the last `scanned` bytes. Sets the type, the streams, the duration with the
 // bitrate it makes over the file's size, and the container (MPEG-TS or BDAV).
-Task<void> mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& out) {
+Task<void> read_mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& out) {
     const std::size_t lead = step - packet_size;
     const bool hdmv = step != packet_size;
     const Bytes head = co_await from.read(0, static_cast<std::size_t>(std::min<std::uint64_t>(size, scanned)));
@@ -444,7 +444,7 @@ Task<void> mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& 
     std::uint16_t clocked = no_pid;
     bool listed = false;
 
-    packets(head, step, lead, [&](const Packet& one) {
+    each_packet(head, step, lead, [&](const Packet& one) {
         if (listed || one.payload.empty() || (one.pid != 0 && one.pid != program)) return;
 
         if (!sections[one.pid].add(one)) return;
@@ -454,18 +454,18 @@ Task<void> mpegts(Reader& from, std::uint64_t size, std::size_t step, Gathered& 
         if (one.pid == 0) {
             if (!program) program = program_of(table);
         } else if (!table.empty() && byte_at(table, 0) == 0x02) {
-            streams_of(table, hdmv, clocked, out);
+            read_streams(table, hdmv, clocked, out);
             listed = true;
         }
     });
 
     if (!listed) {
-        out.damaged();
+        out.damage();
 
         co_return;
     }
 
-    elementary(head, step, lead, out);
+    read_elementary(head, step, lead, out);
 
     if (clocked == no_pid) co_return;
 

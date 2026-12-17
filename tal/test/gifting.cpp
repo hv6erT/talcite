@@ -317,7 +317,7 @@ TRIAL("GIF: a foreign format is malformed for the decoder and unsupported withou
     std::string said = "none";
 
     try {
-        tal::media::gifting::gifted(lump("ffd8ffe000104a464946000102000000"), [](auto, auto, auto) { return true; });
+        tal::media::gifting::decode_gif(lump("ffd8ffe000104a464946000102000000"), [](auto, auto, auto) { return true; });
     } catch (const tal::Trouble& why) {
         said = std::string{tal::spoken(why.kind())} + ": " + why.what();
     }
@@ -452,7 +452,7 @@ TRIAL("GIF: the stream can be interrupted at any moment, and without an action d
     std::size_t length = 0;
     Size size;
 
-    tal::media::decoded(
+    tal::media::decode(
         lump(leaving),
         [&](std::span<const std::byte> canvas, Size given, std::chrono::milliseconds) {
             ++seen;
@@ -467,7 +467,7 @@ TRIAL("GIF: the stream can be interrupted at any moment, and without an action d
     OUGHT(size == (Size{16, 12}));
     SAME(length, std::size_t{16 * 12 * 4});
 
-    tal::media::decoded(lump(leaving), tal::media::Taking{}, tal::Optional<tal::media::Decoding>{tal::media::Decoding::gif()});
+    tal::media::decode(lump(leaving), tal::media::Taking{}, tal::Optional<tal::media::Decoding>{tal::media::Decoding::gif()});
 }
 
 // --- Refusals ----------------------------------------------------------------------------------
@@ -575,7 +575,7 @@ TRIAL("GIF: frames shrunk while decoding keep their count and delays") {
 TRIAL("GIF: the header: its signature, a side of nothing, the ceiling to the pixel, a cut") {
     const auto direct = [](std::span<const std::byte> given) {
         try {
-            tal::media::gifting::gifted(given, [](auto, auto, auto) { return true; });
+            tal::media::gifting::decode_gif(given, [](auto, auto, auto) { return true; });
         } catch (const tal::Trouble& why) {
             return std::string{tal::spoken(why.kind())} + ": " + why.what();
         }

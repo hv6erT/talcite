@@ -48,7 +48,7 @@ constexpr std::size_t most_waiting = std::size_t{1} << 20;
 constexpr int wheeled = 3;
 
 // Appends text to bytes.
-void added(Bytes& into, std::string_view said) {
+void append(Bytes& into, std::string_view said) {
     for (const char each : said) into.push_back(static_cast<std::byte>(each));
 }
 
@@ -75,7 +75,7 @@ Bytes keyed(Key key, const Modes& modes) {
 
         text::append_utf8(spelled, letter);
 
-        if (mods.alt) added(made, "\x1b");
+        if (mods.alt) append(made, "\x1b");
 
         if (mods.ctrl) {
             const char32_t lower = letter >= U'A' && letter <= U'Z' ? letter - U'A' + U'a' : letter;
@@ -88,18 +88,18 @@ Bytes keyed(Key key, const Modes& modes) {
             else if (lower == U'^' || lower == U'6') made.push_back(std::byte{0x1E});
             else if (lower == U'_' || lower == U'7' || lower == U'/') made.push_back(std::byte{0x1F});
             else if (lower == U'?' || lower == U'8') made.push_back(std::byte{0x7F});
-            else added(made, spelled);
+            else append(made, spelled);
 
             return made;
         }
 
-        added(made, spelled);
+        append(made, spelled);
 
         return made;
     }
 
     if (const std::string named = xterm::named(key.code(), xterm::modifier(mods.shift, mods.alt, mods.ctrl), modes.cursor_keys); !named.empty()) {
-        added(made, named);
+        append(made, named);
 
         return made;
     }
@@ -175,8 +175,8 @@ Terminal::~Terminal() {
 }
 
 // Starts the program in a pseudoterminal of the screen's size, once; then reads what it writes and
-// waits for its end, which comes once both are over (`take_exit`, `drain`). A program that cannot be
-// started ends at once, as lost.
+// waits for its end, which comes once both are over (`take_exit`, `drain`). A program that cannot
+// be started ends at once, as lost.
 void Terminal::run() {
     if (running_ || starting_ || process_.held()) return;
 
@@ -290,9 +290,9 @@ Task<void> Terminal::hold_picture(std::uint64_t which) {
 // A chunk of what the program wrote: onto the screen, the terminal's answers back to the program,
 // and what the program told the terminal up the tree. New output brings the view back from the
 // history to the live screen, and the selection, which stays by its text, along. A program drawing
-// in synchronized output holds the picture back (`hold_picture`). After the end, what a program left
-// behind still writes only goes onto the screen: nobody answers it, and the tree has already heard
-// the end.
+// in synchronized output holds the picture back (`hold_picture`). After the end, what a program
+// left behind still writes only goes onto the screen: nobody answers it, and the tree has already
+// heard the end.
 void Terminal::take_output(const Bytes& got) {
     const bool alternate = emulator_.modes().alternate;
     Fed fed = emulator_.feed(got);
@@ -387,7 +387,7 @@ void Terminal::end(Exit exit) {
 void Terminal::send(std::string_view text) {
     Bytes made;
 
-    added(made, text);
+    append(made, text);
 
     (void)write(std::move(made));
 }
@@ -428,11 +428,11 @@ bool Terminal::paste(std::string_view text) {
 
     Bytes made;
 
-    if (emulator_.modes().paste) added(made, "\x1b[200~");
+    if (emulator_.modes().paste) append(made, "\x1b[200~");
 
-    added(made, clean);
+    append(made, clean);
 
-    if (emulator_.modes().paste) added(made, "\x1b[201~");
+    if (emulator_.modes().paste) append(made, "\x1b[201~");
 
     if (!write(std::move(made))) return false;
 
@@ -536,7 +536,7 @@ void Terminal::take_mouse(MouseEvent& what) {
         if (asked) {
             Bytes made;
 
-            for (int turn = 0; turn < many; ++turn) added(made, xterm::sgr(up ? xterm::wheel_up : xterm::wheel_down, what.at, false));
+            for (int turn = 0; turn < many; ++turn) append(made, xterm::sgr(up ? xterm::wheel_up : xterm::wheel_down, what.at, false));
 
             (void)write(std::move(made));
 
@@ -590,7 +590,7 @@ void Terminal::take_mouse(MouseEvent& what) {
 
         notify(one);
 
-        controlling::unheeded(*this, one);
+        controlling::follow_unheeded(*this, one);
 
         return;
     }
@@ -641,7 +641,7 @@ void Terminal::report_mouse(const MouseEvent& what) {
 
     Bytes made;
 
-    added(made, xterm::sgr(button, what.at, what.press == Press::up));
+    append(made, xterm::sgr(button, what.at, what.press == Press::up));
 
     (void)write(std::move(made));
 }
@@ -664,8 +664,8 @@ int Terminal::deepest() const { return std::max(static_cast<int>(emulator_.histo
 // The row of the screen (below zero, of the history) the picture begins with.
 int Terminal::first() const { return bottom() - emulator_.size().high - scrolled_; }
 
-// The place of the cell `at` of the picture by the row's number from the start (`tell_scrolled`), so
-// that it stays with its text while output scrolls the screen.
+// The place of the cell `at` of the picture by the row's number from the start (`tell_scrolled`),
+// so that it stays with its text while output scrolls the screen.
 Terminal::At Terminal::placed(Spot at) const {
     const int row = first() + std::clamp(at.y, 0, emulator_.size().high - 1);
     const long long counted = static_cast<long long>(emulator_.scrolled()) + row;

@@ -83,7 +83,7 @@ Pixels numbered(Size size) {
 // and scaled square, translucent shapes, a linear and a radial gradient, a pattern tiled and one
 // that is not, an image drawn sharp from a part of it, dashed and round strokes, arcs (a whole
 // circle among them), a quadratic and a cubic curve, and a word.
-void scene(Pen& pen) {
+void draw_scene(Pen& pen) {
     Path ground;
 
     ground.rectangle(Rect{Point{0, 0}, 120, 90});
@@ -210,17 +210,17 @@ std::string valued(const tal::xml::Node& one, std::string_view name) {
 }
 
 // Every element of the tree under `one` (itself among them) named `name`.
-void gathered(const tal::xml::Node& one, std::string_view name, std::vector<const tal::xml::Node*>& into) {
+void gather(const tal::xml::Node& one, std::string_view name, std::vector<const tal::xml::Node*>& into) {
     if (one.kind == tal::xml::Kind::element && one.name == name) into.push_back(&one);
 
-    for (const tal::xml::Node& child : one.children) gathered(child, name, into);
+    for (const tal::xml::Node& child : one.children) gather(child, name, into);
 }
 
 // The elements of `document` named `name`.
 std::vector<const tal::xml::Node*> all_of(const tal::xml::Document& document, std::string_view name) {
     std::vector<const tal::xml::Node*> made;
 
-    for (const tal::xml::Node& one : document.nodes) gathered(one, name, made);
+    for (const tal::xml::Node& one : document.nodes) gather(one, name, made);
 
     return made;
 }
@@ -239,20 +239,20 @@ TRIAL("Recording: played on a raster, every kind of step comes out as drawn dire
     {
         Pen pen{recording};
 
-        scene(pen);
+        draw_scene(pen);
     }
 
     SAME(recording.steps(), std::size_t{20});
     SAME(recording.size(), size);
 
-    const Pixels direct = drawn(size, Matrix{}, scene);
+    const Pixels direct = drawn(size, Matrix{}, draw_scene);
     const Pixels played = drawn(size, Matrix{}, [&recording](Pen& pen) { recording.play(pen); });
 
     OUGHT(played.stills().front().rgba == direct.stills().front().rgba);
 
     const Size twice{240, 180};
 
-    OUGHT(drawn(twice, Matrix::scaled(2, 2), [&recording](Pen& pen) { recording.play(pen); }).stills().front().rgba == drawn(twice, Matrix::scaled(2, 2), scene).stills().front().rgba);
+    OUGHT(drawn(twice, Matrix::scaled(2, 2), [&recording](Pen& pen) { recording.play(pen); }).stills().front().rgba == drawn(twice, Matrix::scaled(2, 2), draw_scene).stills().front().rgba);
 
     Raster raster{size};
     Pen pen{raster};
@@ -303,7 +303,7 @@ TRIAL("Recording: written as SVG, a document whose elements carry every step") {
     {
         Pen pen{recording};
 
-        scene(pen);
+        draw_scene(pen);
     }
 
     const std::string text = tal::drawing::svg(recording);
@@ -416,7 +416,7 @@ TRIAL("Recording: written as SVG, a document whose elements carry every step") {
         OUGHT(bytes.has_value());
 
         if (bytes)
-            tal::media::decoded(*bytes, [&back](std::span<const std::byte> rgba, Size seen, std::chrono::milliseconds) {
+            tal::media::decode(*bytes, [&back](std::span<const std::byte> rgba, Size seen, std::chrono::milliseconds) {
                 back = Pixels{seen, {Still{tal::Bytes(rgba.begin(), rgba.end()), {}}}};
 
                 return true;

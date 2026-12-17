@@ -32,7 +32,7 @@ Bytes flipped(Bytes what, std::size_t at) {
 }
 
 // Runs every trial of the port on `cipher`; a failure stops at the first.
-void ciphered(crypto::Cipher& cipher) {
+void check_cipher(crypto::Cipher& cipher) {
     const Bytes alice = unhexed("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
     const Bytes bob = unhexed("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb");
     const Bytes alice_public = unhexed("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");

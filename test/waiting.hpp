@@ -12,7 +12,7 @@
 namespace tal::testing {
 
 template <typename Condition>
-void waited(std::string_view file, int line, std::string_view shown, talcite::Loop& loop, Condition done,
+void wait_until(std::string_view file, int line, std::string_view shown, talcite::Loop& loop, Condition done,
             std::chrono::milliseconds patience = std::chrono::seconds{10}) {
     const auto latest = std::chrono::steady_clock::now() + patience;
 

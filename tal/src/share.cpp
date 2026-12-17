@@ -373,7 +373,7 @@ std::string spoken(DWORD code) {
 }
 
 // Zeroes and empties the wide secret `secret`.
-void blanked(std::wstring& secret) {
+void blank(std::wstring& secret) {
     if (!secret.empty()) SecureZeroMemory(secret.data(), secret.size() * sizeof(wchar_t));
 
     secret.clear();
@@ -459,7 +459,7 @@ Path connected_at(const Share& one, std::string& user, std::string& password, bo
     (void)remember;
 #endif
 
-    blanked(secret);
+    blank(secret);
 
     if (code != NO_ERROR) throw Trouble{sharing::by_windows(code), unreached_said(spoken(code)), written(one)};
 

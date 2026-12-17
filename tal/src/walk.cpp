@@ -36,16 +36,16 @@
 // The cursor (`Walk`) has a single spoil flag, like the reader of the GIF decoder: a read past the
 // bound sets `spoiled`, returns zeros and never clears, so a parser checks one bit once per
 // structure instead of guarding the length at every byte. The bound (`end`) is the end of the
-// structure, not of the file. The file is reached only by `need`, which loads the next bytes into a
+// structure, not of the file. The file is reached only by `load`, which loads the next bytes into a
 // window of at least 64 KiB (`windowed`), and by `take` for a large piece (a picture); every other
 // read comes from the window, synchronously. A read within the bound but past the window is a
-// reader that forgot `need`: a mistake of ours, which stops a debug build.
+// reader that forgot `load`: a mistake of ours, which stops a debug build.
 //
 // The collector of results (`Gathered`): the same parsers serve both describing a file and handing
 // out a picture: when describing, pictures are only entered into the list; when handing out, the
 // number `wanted` says whose bytes should come, and the parser for which `pictured` returns true
-// reads them and hands them over through `took`. So a picture number means the same on both paths,
-// because the list is built the same way over the same file.
+// reads them and hands them over through `hand_over`. So a picture number means the same on both
+// paths, because the list is built the same way over the same file.
 //
 // Text comes into UTF-8: Latin-1 is copied byte by byte; UTF-8 passes through, with broken
 // sequences replaced by the replacement character; UTF-16 comes in the given byte order or with a
@@ -58,7 +58,7 @@ namespace {
 // A byte as an unsigned number, ready to be shifted into a wider integer.
 constexpr std::uint32_t sample(std::byte one) { return std::to_integer<std::uint32_t>(one); }
 
-// The least a `need` loads: `window`, unless the trials shrank it.
+// The least a `load` loads: `window`, unless the trials shrank it.
 std::atomic<std::size_t> loaded{window};
 
 // How many compressed bytes the inflater is fed at a time: deflate expands a byte at most about a
@@ -103,7 +103,7 @@ Task<Walk> Walk::over(Reader& from) {
 // Loads the next `much` bytes, or what is left of them before the bound, into the window, unless
 // it holds them already; at least 64 KiB when the bound allows, so that small reads after it cost
 // nothing. A file shorter than its size said moves the bound to where it ends, with the flag.
-Task<void> Walk::need(std::size_t much) {
+Task<void> Walk::load(std::size_t much) {
     const std::uint64_t wanted = std::min<std::uint64_t>(much, left());
 
     if (at_ >= window_at_ && at_ + wanted <= window_at_ + window_.size()) co_return;
@@ -144,13 +144,13 @@ Task<Bytes> Walk::take(std::size_t much) {
     co_return made;
 }
 
-// The least a `need` loads, 64 KiB (`window`) unless set otherwise.
+// The least a `load` loads, 64 KiB (`window`) unless set otherwise.
 std::size_t windowed() { return loaded.load(std::memory_order_relaxed); }
 
-// Sets the least a `need` loads to `least` bytes (at least one). The trials set a byte, so that
-// every read a `need` before it did not cover stops a debug build, whatever else the window
+// Sets the least a `load` loads to `least` bytes (at least one). The trials set a byte, so that
+// every read a `load` before it did not cover stops a debug build, whatever else the window
 // would have held by chance.
-void windowed(std::size_t least) { loaded.store(std::max<std::size_t>(least, 1), std::memory_order_relaxed); }
+void set_window(std::size_t least) { loaded.store(std::max<std::size_t>(least, 1), std::memory_order_relaxed); }
 
 // A pointer to `much` bytes at the current position in the window, which moves past them. Past
 // the bound it returns null, moves to the end and sets the flag.
@@ -308,10 +308,10 @@ Walk Walk::part(std::uint64_t much) {
 // Appends one field to the description, while what the description holds stays within
 // `most_held`; past it the field is left out and the file is damaged. The key is copied only once
 // the field is taken.
-void Gathered::field(Scheme scheme, std::string_view key, Value value) {
+void Gathered::add_field(Scheme scheme, std::string_view key, Value value) {
     const std::string* text = std::get_if<std::string>(&value);
 
-    if (!held(*spent, sizeof(Field) + key.size() + (text == nullptr ? 0 : text->size()))) return damaged();
+    if (!held(*spent, sizeof(Field) + key.size() + (text == nullptr ? 0 : text->size()))) return damage();
 
     into.fields.push_back({scheme, std::string{key}, std::move(value)});
 }
@@ -319,21 +319,21 @@ void Gathered::field(Scheme scheme, std::string_view key, Value value) {
 // Appends one stream to the description, within `most_held` as a field is.
 void Gathered::stream(Stream one) {
     if (!held(*spent, sizeof(Stream) + one.codec.size() + one.language.size() + one.name.size() + one.profile.size() + one.chroma.size() + one.layout.size() + one.commercial.size() + one.encoder.size() + one.settings.size()))
-        return damaged();
+        return damage();
 
     into.streams.push_back(std::move(one));
 }
 
 // Enters a chapter into the list, within the budget of what a description holds.
-void Gathered::chapter(Chapter one) {
-    if (!held(*spent, sizeof(Chapter) + one.title.size() + one.language.size())) return damaged();
+void Gathered::add_chapter(Chapter one) {
+    if (!held(*spent, sizeof(Chapter) + one.title.size() + one.language.size())) return damage();
 
     into.chapters.push_back(std::move(one));
 }
 
 // Enters an attachment into the list, within the budget of what a description holds.
-void Gathered::attachment(Attachment one) {
-    if (!held(*spent, sizeof(Attachment) + one.name.size() + one.type.size() + one.description.size())) return damaged();
+void Gathered::add_attachment(Attachment one) {
+    if (!held(*spent, sizeof(Attachment) + one.name.size() + one.type.size() + one.description.size())) return damage();
 
     into.attachments.push_back(std::move(one));
 }
@@ -343,7 +343,7 @@ void Gathered::attachment(Attachment one) {
 // description lists it as usual, with its real size.
 bool Gathered::pictured(Picture one) {
     if (!held(*spent, sizeof(Picture) + one.type.size() + one.said.size())) {
-        damaged();
+        damage();
 
         return false;
     }
@@ -375,11 +375,11 @@ std::uint64_t Gathered::unpackable() const {
 }
 
 // Counts bytes unpacked against the budget of the file.
-void Gathered::unpacked(std::uint64_t much) { spent->unpacked += std::min(much, unpackable()); }
+void Gathered::count_unpacked(std::uint64_t much) { spent->unpacked += std::min(much, unpackable()); }
 
 // Hands over the bytes of the wanted picture, when the caller gave a place for them, and marks the
 // search as finished.
-void Gathered::took(Bytes data) {
+void Gathered::hand_over(Bytes data) {
     if (bytes != nullptr) *bytes = std::move(data);
 
     found = true;
@@ -398,9 +398,9 @@ std::optional<Bytes> inflated(std::span<const std::byte> given, std::size_t most
 
     try {
         for (std::size_t at = 0; at < given.size(); at += inflated_piece) {
-            const Bytes more = inflater.fed(given.subspan(at, std::min(inflated_piece, given.size() - at)));
+            const Bytes more = inflater.feed(given.subspan(at, std::min(inflated_piece, given.size() - at)));
 
-            out.unpacked(more.size());
+            out.count_unpacked(more.size());
 
             if (more.size() > limit - made.size()) return std::nullopt;
 
@@ -634,7 +634,7 @@ namespace {
 // general_level_idc (thirty to a level, three to a tenth), the tier of general_tier_flag, the
 // chroma subsampling of chroma_format_idc, and the scan by general_progressive_source_flag and
 // general_interlaced_source_flag (neither: not known).
-void hevc_profiled(std::span<const std::byte> data, Stream& made) {
+void read_hevc_profile(std::span<const std::byte> data, Stream& made) {
     if (data.size() < 17 || byte_at(data, 0) != 1) return;
 
     const unsigned profile = byte_at(data, 1) & 0x1Fu;
@@ -652,7 +652,7 @@ void hevc_profiled(std::span<const std::byte> data, Stream& made) {
 // AVC's decoder configuration (avcC): the profile of AVCProfileIndication (Baseline under
 // constraint_set1 is Constrained Baseline), the level of AVCLevelIndication (ten to a level). The
 // High profiles carry the chroma subsampling after the parameter sets; the others are 4:2:0.
-void avc_profiled(std::span<const std::byte> data, Stream& made) {
+void read_avc_profile(std::span<const std::byte> data, Stream& made) {
     if (data.size() < 6 || byte_at(data, 0) != 1) return;
 
     const unsigned profile = byte_at(data, 1);
@@ -690,7 +690,7 @@ void avc_profiled(std::span<const std::byte> data, Stream& made) {
 // AV1's decoder configuration (av1C): the profile of seq_profile, the level of seq_level_idx_0
 // (2.0 at index 0, four indices to a level), the tier of seq_tier_0, and the chroma subsampling of
 // monochrome and the two subsampling flags.
-void av1_profiled(std::span<const std::byte> data, Stream& made) {
+void read_av1_profile(std::span<const std::byte> data, Stream& made) {
     if (data.size() < 3 || (byte_at(data, 0) & 0x80u) == 0) return;
 
     static constexpr std::string_view named[] = {"Main", "High", "Professional"};
@@ -817,10 +817,10 @@ Bytes unescaped(std::span<const std::byte> given) {
 // The profile, the level and the tier of a picture as MediaInfo writes them ("Main 10@L5.1@High"),
 // and its chroma subsampling ("4:2:0"), from its decoder configuration `data` (hvcC, avcC or av1C,
 // by `codec`); what the configuration does not say stays as it was.
-void profiled(std::string_view codec, std::span<const std::byte> data, Stream& made) {
-    if (codec == "hevc") hevc_profiled(data, made);
-    else if (codec == "h264") avc_profiled(data, made);
-    else if (codec == "av1") av1_profiled(data, made);
+void read_profile(std::string_view codec, std::span<const std::byte> data, Stream& made) {
+    if (codec == "hevc") read_hevc_profile(data, made);
+    else if (codec == "h264") read_avc_profile(data, made);
+    else if (codec == "av1") read_av1_profile(data, made);
 }
 
 // `numerator` to `denominator` in lowest terms; none for a zero in either.
@@ -859,7 +859,7 @@ std::optional<Ratio> frame_rate_of(double per_second) {
 // when they `prevail` (a container's over its stream's), else only where `made` tells none (a
 // stream's under its container's); the transfer of `made` follows a transfer put. Nothing for
 // colours that tell nothing.
-void coloured(const Colour& said, Stream& made, bool prevail) {
+void put_colours(const Colour& said, Stream& made, bool prevail) {
     if (said == Colour{}) return;
 
     Colour& held = made.colour ? *made.colour : made.colour.emplace();

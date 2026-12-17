@@ -9,7 +9,7 @@ namespace tal::crypto::curving {
 
 using Limbs = std::array<std::int64_t, 16>;
 
-void carried(Limbs& one);
+void carry(Limbs& one);
 
 [[nodiscard]] Limbs sum(const Limbs& one, const Limbs& two);
 
@@ -19,7 +19,7 @@ void carried(Limbs& one);
 
 [[nodiscard]] Limbs small(std::int64_t value);
 
-void swapped(Limbs& one, Limbs& two, std::int64_t swap);
+void swap_if(Limbs& one, Limbs& two, std::int64_t swap);
 
 [[nodiscard]] Limbs powered(const Limbs& base, const std::array<std::uint8_t, 32>& exponent);
 

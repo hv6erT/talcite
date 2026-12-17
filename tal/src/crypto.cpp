@@ -215,7 +215,7 @@ namespace {
 // Zeroes the `much` units at `at` through a volatile pointer, so that the compiler cannot drop the
 // stores as unread.
 template <typename Unit>
-void zeroed(Unit* at, std::size_t much) {
+void zero(Unit* at, std::size_t much) {
     volatile Unit* const each = at;
 
     for (std::size_t one = 0; one < much; ++one) each[one] = Unit{};
@@ -224,10 +224,10 @@ void zeroed(Unit* at, std::size_t much) {
 }
 
 // Zeroes the secret `secret`; its length stays.
-void wipe(std::string& secret) { zeroed(secret.data(), secret.size()); }
+void wipe(std::string& secret) { zero(secret.data(), secret.size()); }
 
 // Zeroes the secret `secret`; its length stays.
-void wipe(Bytes& secret) { zeroed(secret.data(), secret.size()); }
+void wipe(Bytes& secret) { zero(secret.data(), secret.size()); }
 
 // Whether `one` and `other` are equal, in a time that depends on their length only, never on where
 // they differ; different lengths are unequal at once, since a length is no secret.

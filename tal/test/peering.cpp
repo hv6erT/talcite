@@ -44,7 +44,7 @@ public:
     Fake(tal::Loop& loop, Script script, Script forged = {})
         : script_(std::move(script)), forged_(std::move(forged)), post_(tal::wait(loop, Udp::bound(Address::loopback(Family::four, 0)))),
           aside_(tal::wait(loop, Udp::bound(Address::loopback(Family::four, 0)))), scope_(loop) {
-        scope_.run(answering());
+        scope_.run(answer_all());
     }
 
     // Stops answering.
@@ -63,7 +63,7 @@ public:
 
 private:
     // Answers datagram after datagram.
-    tal::Task<void> answering() {
+    tal::Task<void> answer_all() {
         try {
             for (;;) {
                 const tal::net::Datagram got = co_await post_.received();
@@ -216,7 +216,7 @@ public:
     // Listens on the loopback of `loop` and answers by `script`.
     Web(tal::Loop& loop, Script script)
         : script_(std::move(script)), listener_(tal::wait(loop, tal::net::Listener::opened(Address::loopback(Family::four, 0)))), scope_(loop) {
-        scope_.run(accepting());
+        scope_.run(accept_all());
     }
 
     // Stops listening.
@@ -232,19 +232,19 @@ public:
 
 private:
     // Takes the connections as they come.
-    tal::Task<void> accepting() {
+    tal::Task<void> accept_all() {
         try {
             for (;;) {
                 const tal::net::Connection one = co_await listener_.accepted();
 
-                scope_.run(talking(one.stream));
+                scope_.run(talk(one.stream));
             }
         } catch (const tal::Trouble&) {
         }
     }
 
     // One request and its answer.
-    tal::Task<void> talking(tal::Stream stream) {
+    tal::Task<void> talk(tal::Stream stream) {
         try {
             std::string request;
 

@@ -26,7 +26,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::size_t frames = 0;
 
     try {
-        tal::media::gifting::gifted(given, [&](std::span<const std::byte> rgba, tal::media::Size seen, std::chrono::milliseconds after) {
+        tal::media::gifting::decode_gif(given, [&](std::span<const std::byte> rgba, tal::media::Size seen, std::chrono::milliseconds after) {
             if (!header || !(seen == *header) || rgba.size() != std::size_t{seen.width} * seen.height * 4) std::terminate();
 
             if (after < std::chrono::milliseconds{10}) std::terminate();

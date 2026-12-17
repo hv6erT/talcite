@@ -22,23 +22,23 @@
 // Segment and the Clusters.
 //
 // Read here: the document type and its version from the EBML header (matroska or webm), and from
-// the Segment the Info (the duration in units of the timestamp scale, by default a millisecond,
-// the title of the whole file, which MakeMKV and "mkvmerge --title" write, as the field TITLE, the
+// the Segment the Info (the duration in units of the timestamp scale, by default a millisecond, the
+// title of the whole file, which MakeMKV and "mkvmerge --title" write, as the field TITLE, the
 // segment's id, the programs that wrote it and the date) and the Tracks: every track entry becomes
 // a stream with its number, codec, language, name and flags, a picture's size, display aspect,
 // frame rate, profile, chroma subsampling, bit depth and colours (PQ and HLG mean HDR, with the
 // mastering display and the light levels), a sound's channels, sample rate and depth. Both stand
 // before the first Cluster in what mkvmerge and ffmpeg write. Past it come the frames, possibly
 // gigabytes of them: only the heads of the first blocks are read, which give each track's first
-// timestamp (a sound's delay after the picture), a sound's first frame (its layout, commercial
-// name and bitrate, `sounded`) and a picture's (its encoder, `encoded`). A picture's Dolby Vision
-// comes from the BlockAdditionMapping of its entry. The Chapters (of the default edition) and the
-// AttachedFiles (listed, the cover art among them a picture) are read before the first Cluster or
-// where the SeekHead says they lie. Of the Tags, which writers put
-// after the Clusters, only the statistics mkvmerge writes for each track are read (its bitrate,
-// frames and bytes), where the SeekHead says the Tags lie: one more read near the end of the file.
-// An element of known size that fits in the window is loaded together with its header; a larger
-// one is read piece by piece.
+// timestamp (a sound's delay after the picture), a sound's first frame (its layout, commercial name
+// and bitrate, `read_sound`) and a picture's (its encoder, `read_encoded`). A picture's Dolby
+// Vision comes from the BlockAdditionMapping of its entry. The Chapters (of the default edition)
+// and the AttachedFiles (listed, the cover art among them a picture) are read before the first
+// Cluster or where the SeekHead says they lie. Of the Tags, which writers put after the Clusters,
+// only the statistics mkvmerge writes for each track are read (its bitrate, frames and bytes),
+// where the SeekHead says the Tags lie: one more read near the end of the file. An element of known
+// size that fits in the window is loaded together with its header; a larger one is read piece by
+// piece.
 namespace tal::meta::tagging {
 
 namespace {
@@ -228,13 +228,13 @@ struct Size {
 [[nodiscard]] Task<std::optional<Element>> next(Walk& parent, Gathered& out, bool load = true) {
     if (parent.left() < 2) co_return std::nullopt;
 
-    co_await parent.need(4 + 8);
+    co_await parent.load(4 + 8);
 
     const std::optional<std::uint32_t> id = identified(parent);
     const std::optional<Size> size = id ? sized(parent) : std::nullopt;
 
     if (!size) {
-        out.damaged();
+        out.damage();
         parent.seek(parent.end());
 
         co_return std::nullopt;
@@ -242,9 +242,9 @@ struct Size {
 
     if (size->unknown) co_return Element{*id, parent.part(parent.left())};
 
-    if (size->value > parent.left()) out.damaged();
+    if (size->value > parent.left()) out.damage();
 
-    if (load && size->value <= windowed()) co_await parent.need(static_cast<std::size_t>(size->value));
+    if (load && size->value <= windowed()) co_await parent.load(static_cast<std::size_t>(size->value));
 
     co_return Element{*id, parent.part(size->value)};
 }
@@ -370,7 +370,7 @@ struct Seen {
 // the programs that wrote the file (the library muxing, the application writing) and the date
 // (nanoseconds since the start of 2001). Each child is loaded up to `most_said` bytes, the most
 // any of them reads.
-[[nodiscard]] Task<void> info_read(Walk& body, Seen& seen, Gathered& out) {
+[[nodiscard]] Task<void> read_info(Walk& body, Seen& seen, Gathered& out) {
     seen.info = true;
 
     while (true) {
@@ -378,14 +378,14 @@ struct Seen {
 
         if (!one) break;
 
-        co_await one->body.need(most_said);
+        co_await one->body.load(most_said);
 
         if (one->id == timestamp_scale) {
             if (const std::optional<std::uint64_t> scale = unsigned_of(one->body); scale && *scale > 0) seen.scale = *scale;
         } else if (one->id == duration) {
             seen.duration = float_of(one->body);
         } else if (one->id == title) {
-            if (std::string said = text_of(one->body); !said.empty()) out.field(Scheme::matroska, "TITLE", std::move(said));
+            if (std::string said = text_of(one->body); !said.empty()) out.add_field(Scheme::matroska, "TITLE", std::move(said));
         } else if (one->id == segment_uid) {
             seen.container.id = hex_of(one->body);
         } else if (one->id == muxing_app) {
@@ -439,7 +439,7 @@ struct Seen {
 
         if (!one) break;
 
-        co_await one->body.need(8);
+        co_await one->body.load(8);
 
         if (one->id >= 0x55D1 && one->id <= 0x55DA) got[one->id - 0x55D1] = float_of(one->body);
     }
@@ -461,8 +461,8 @@ struct Seen {
 // the codes of ITU-T H.273 (primaries, transfer, matrix), the range (1 limited, 2 full), the light
 // levels (MaxCLL, MaxFALL) and the mastering display; the chroma subsampling from the
 // subsampling of the two axes (the codec's own configuration, read after, has the last word).
-// The colours prevail over the stream's (`coloured`); none when the element says none of them.
-[[nodiscard]] Task<void> colour_read(Walk& body, Stream& made, Gathered& out) {
+// The colours prevail over the stream's (`put_colours`); none when the element says none of them.
+[[nodiscard]] Task<void> read_colour(Walk& body, Stream& made, Gathered& out) {
     Colour said;
     std::optional<std::uint64_t> across;
     std::optional<std::uint64_t> down;
@@ -478,7 +478,7 @@ struct Seen {
             continue;
         }
 
-        co_await one->body.need(8);
+        co_await one->body.load(8);
 
         const std::optional<std::uint64_t> value = unsigned_of(one->body);
 
@@ -512,13 +512,13 @@ struct Seen {
 
     if (across && down && *across <= 1 && *down <= 1) made.chroma = *across == 0 ? "4:4:4" : *down == 1 ? "4:2:0" : "4:2:2";
 
-    coloured(said, made, true);
+    put_colours(said, made, true);
 }
 
 // The Video element of a track entry: the size, the display size (each side the picture's own
 // where it is not given) that gives the display aspect in any known unit, and the Colour
-// (`colour_read`). Each number is loaded with its eight bytes at most before it is read.
-[[nodiscard]] Task<void> video_read(Walk& body, Stream& made, Gathered& out) {
+// (`read_colour`). Each number is loaded with its eight bytes at most before it is read.
+[[nodiscard]] Task<void> read_video(Walk& body, Stream& made, Gathered& out) {
     std::optional<std::uint64_t> shown_wide;
     std::optional<std::uint64_t> shown_high;
     std::uint64_t unit = 0;
@@ -529,12 +529,12 @@ struct Seen {
         if (!one) break;
 
         if (one->id == colour) {
-            co_await colour_read(one->body, made, out);
+            co_await read_colour(one->body, made, out);
 
             continue;
         }
 
-        co_await one->body.need(8);
+        co_await one->body.load(8);
 
         if (one->id == pixel_width) {
             if (const std::optional<std::uint64_t> value = unsigned_of(one->body); value && *value > 0 && *value < 0x10000)
@@ -556,7 +556,7 @@ struct Seen {
 
 // The Audio element of a track entry: the sample rate, the channels (one when not given) and the
 // bit depth. Each number is loaded with its eight bytes at most before it is read.
-[[nodiscard]] Task<void> audio_read(Walk& body, Stream& made, Gathered& out) {
+[[nodiscard]] Task<void> read_audio(Walk& body, Stream& made, Gathered& out) {
     made.channels = std::uint16_t{1};
 
     while (true) {
@@ -564,7 +564,7 @@ struct Seen {
 
         if (!one) break;
 
-        co_await one->body.need(8);
+        co_await one->body.load(8);
 
         if (one->id == sampling_frequency) {
             if (const std::optional<double> value = float_of(one->body); value && *value >= 1 && *value < 1e7)
@@ -581,7 +581,7 @@ struct Seen {
 
 // A BlockAdditionMapping of a track entry: Dolby Vision's configuration record when its
 // BlockAddIDType is dvcC, dvvC or dvwC.
-[[nodiscard]] Task<void> mapping_read(Walk& body, Stream& made, Gathered& out) {
+[[nodiscard]] Task<void> read_mapping(Walk& body, Stream& made, Gathered& out) {
     std::uint64_t kind = 0;
     Bytes record;
 
@@ -590,7 +590,7 @@ struct Seen {
 
         if (!one) break;
 
-        co_await one->body.need(most_said);
+        co_await one->body.load(most_said);
 
         if (one->id == block_add_id_type) kind = unsigned_of(one->body).value_or(0);
         else if (one->id == block_add_id_extra_data) record = one->body.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), most_said)));
@@ -626,7 +626,7 @@ struct Seen {
 
                 if (!one) break;
 
-                co_await one->body.need(most_said);
+                co_await one->body.load(most_said);
 
                 if (one->id == content_comp_algo) algorithm = unsigned_of(one->body).value_or(0);
                 else if (one->id == content_comp_settings) settings = one->body.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), most_said)));
@@ -643,11 +643,11 @@ struct Seen {
 // (17); other types (buttons, logos, complex tracks) are none. The language is English when the
 // entry does not say it, as the specification sets; a BCP 47 language takes the place of the older
 // code. The flags take the specification's defaults (on by default, not forced) where the entry
-// leaves them out; a picture gets its profile and chroma subsampling from CodecPrivate (`profiled`)
-// and its frame rate from DefaultDuration, a constant one; AAC its profile and layout from its
-// AudioSpecificConfig, Opus its layout from OpusHead. The track's UID (zero without one), for the
-// tags that name it, and the bytes stripped off its frames go to `entry`. Each child is loaded up
-// to `most_said` bytes, the most any of the simple ones reads.
+// leaves them out; a picture gets its profile and chroma subsampling from CodecPrivate
+// (`read_profile`) and its frame rate from DefaultDuration, a constant one; AAC its profile and
+// layout from its AudioSpecificConfig, Opus its layout from OpusHead. The track's UID (zero without
+// one), for the tags that name it, and the bytes stripped off its frames go to `entry`. Each child
+// is loaded up to `most_said` bytes, the most any of the simple ones reads.
 [[nodiscard]] Task<std::optional<Stream>> track_read(Walk& body, Entry& entry, Gathered& out) {
     Stream made;
     std::optional<std::uint64_t> kind;
@@ -664,7 +664,7 @@ struct Seen {
 
         if (!one) break;
 
-        co_await one->body.need(most_said);
+        co_await one->body.load(most_said);
 
         switch (one->id) {
             case track_type: kind = unsigned_of(one->body); break;
@@ -673,7 +673,7 @@ struct Seen {
                 made.codec = codec_named(made.codec_id);
                 break;
             case codec_private:
-                co_await one->body.need(most_frame);
+                co_await one->body.load(most_frame);
                 data = one->body.bytes(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), most_frame)));
                 break;
             case track_number:
@@ -690,10 +690,10 @@ struct Seen {
             case language: older = text_of(one->body); break;
             case language_bcp47: newer = text_of(one->body); break;
             case track_name: made.name = text_of(one->body); break;
-            case video: co_await video_read(one->body, made, out); break;
-            case audio: co_await audio_read(one->body, made, out); break;
+            case video: co_await read_video(one->body, made, out); break;
+            case audio: co_await read_audio(one->body, made, out); break;
             case content_encodings: entry.stripped = co_await stripping_read(one->body, out); break;
-            case block_addition_mapping: co_await mapping_read(one->body, made, out); break;
+            case block_addition_mapping: co_await read_mapping(one->body, made, out); break;
             default: break;
         }
     }
@@ -716,9 +716,9 @@ struct Seen {
 
     if (made.kind == Stream::Kind::video && !made.depth) made.depth = depth_in(made.codec, data);
 
-    if (made.kind == Stream::Kind::video) profiled(made.codec, data, made);
+    if (made.kind == Stream::Kind::video) read_profile(made.codec, data, made);
 
-    if (made.kind == Stream::Kind::video) configuration_read(data, made);
+    if (made.kind == Stream::Kind::video) read_configuration(data, made);
 
     if (made.codec == "h264" && data.size() > 4) entry.length_size = (std::to_integer<unsigned>(data[4]) & 3u) + 1;
     else if (made.codec == "hevc" && data.size() > 21) entry.length_size = (std::to_integer<unsigned>(data[21]) & 3u) + 1;
@@ -728,10 +728,10 @@ struct Seen {
         made.constant_rate = made.frame_rate.has_value();
     }
 
-    if (made.kind == Stream::Kind::audio && made.codec == "aac" && !data.empty()) aac_configured(data, made);
+    if (made.kind == Stream::Kind::audio && made.codec == "aac" && !data.empty()) read_aac_config(data, made);
 
     if (made.kind == Stream::Kind::audio && made.codec == "opus" && data.size() >= 19 && std::equal(data.begin(), data.begin() + 8, std::as_bytes(std::span{"OpusHead", 8}).begin()))
-        opus_configured(std::to_integer<unsigned>(data[9]), std::to_integer<unsigned>(data[18]), made);
+        read_opus_config(std::to_integer<unsigned>(data[9]), std::to_integer<unsigned>(data[18]), made);
 
     // A lossy sound has no depth of its own; the one a muxer writes is the decoder's sample format.
     if (made.kind == Stream::Kind::audio && !lossless(made.codec)) made.depth.reset();
@@ -741,7 +741,7 @@ struct Seen {
 
 // The Tracks element: every track entry as a stream, with the UID and the number of each one
 // taken (with the bytes stripped off its frames), and whether there is a video and a sound track.
-[[nodiscard]] Task<void> tracks_read(Walk& body, Seen& seen, Gathered& out) {
+[[nodiscard]] Task<void> read_tracks(Walk& body, Seen& seen, Gathered& out) {
     seen.tracks = true;
 
     while (true) {
@@ -793,7 +793,7 @@ struct Seen {
 
             if (!one) break;
 
-            co_await one->body.need(8);
+            co_await one->body.load(8);
 
             if (one->id == seek_id) id = unsigned_of(one->body);
             else if (one->id == seek_position) position = unsigned_of(one->body);
@@ -852,7 +852,7 @@ struct Seen {
 // writes for a track (BPS, NUMBER_OF_FRAMES, NUMBER_OF_BYTES, in decimal), the duration ffmpeg and
 // mkvmerge write (DURATION, `clocked_tag`), and the encoder ffmpeg writes (ENCODER) of a sound or
 // subtitles, a picture's coming from its SEI. Other tags are passed.
-[[nodiscard]] Task<void> statistics_read(Walk& body, Seen& seen, Gathered& out) {
+[[nodiscard]] Task<void> read_statistics(Walk& body, Seen& seen, Gathered& out) {
     std::optional<std::uint64_t> uid;
     std::vector<std::pair<std::string, std::string>> said;
 
@@ -867,7 +867,7 @@ struct Seen {
 
                 if (!inner) break;
 
-                co_await inner->body.need(8);
+                co_await inner->body.load(8);
 
                 if (inner->id == tag_track_uid) uid = unsigned_of(inner->body);
             }
@@ -880,7 +880,7 @@ struct Seen {
 
                 if (!inner) break;
 
-                co_await inner->body.need(most_said);
+                co_await inner->body.load(most_said);
 
                 if (inner->id == tag_name) name = text_of(inner->body);
                 else if (inner->id == tag_string) value = text_of(inner->body);
@@ -924,14 +924,14 @@ struct Seen {
     co_return found;
 }
 
-// The Tags element `found`: the statistics of each Tag (`statistics_read`).
-[[nodiscard]] Task<void> tags_read(Element& found, Seen& seen, Gathered& out) {
+// The Tags element `found`: the statistics of each Tag (`read_statistics`).
+[[nodiscard]] Task<void> read_tags(Element& found, Seen& seen, Gathered& out) {
     while (true) {
         std::optional<Element> one = co_await next(found.body, out);
 
         if (!one) break;
 
-        if (one->id == tag) co_await statistics_read(one->body, seen, out);
+        if (one->id == tag) co_await read_statistics(one->body, seen, out);
     }
 }
 
@@ -965,7 +965,7 @@ struct Edition {
 
                 if (!inner) break;
 
-                co_await inner->body.need(most_said);
+                co_await inner->body.load(most_said);
 
                 if (inner->id == chap_string) title = text_of(inner->body);
                 else if (inner->id == chap_language) older = text_of(inner->body);
@@ -981,7 +981,7 @@ struct Edition {
             continue;
         }
 
-        co_await one->body.need(8);
+        co_await one->body.load(8);
 
         const std::optional<std::uint64_t> value = unsigned_of(one->body);
 
@@ -1006,7 +1006,7 @@ struct Edition {
 
 // The Chapters element: the chapters of its default edition (of its first shown one without a
 // default, of its first without a shown one), at most `most_chapters` atoms read in all.
-[[nodiscard]] Task<void> chapters_read(Walk& body, Gathered& out) {
+[[nodiscard]] Task<void> read_chapters(Walk& body, Gathered& out) {
     std::vector<Edition> editions;
     std::size_t atoms = 0;
 
@@ -1032,7 +1032,7 @@ struct Edition {
                 continue;
             }
 
-            co_await one->body.need(8);
+            co_await one->body.load(8);
 
             const std::uint64_t value = unsigned_of(one->body).value_or(0);
 
@@ -1051,14 +1051,14 @@ struct Edition {
 
     if (chosen == editions.end()) chosen = editions.begin();
 
-    for (Chapter& one : chosen->chapters) out.chapter(std::move(one));
+    for (Chapter& one : chosen->chapters) out.add_chapter(std::move(one));
 }
 
 // The AttachedFiles element: each file's name, type, size and description, its data not read; at
 // most `most_attachments` of them. An image named as Matroska names its cover art (cover,
 // cover_land, small_cover, small_cover_land) is a picture too, cover itself the front cover; its
 // bytes are read only when it is the picture asked for.
-[[nodiscard]] Task<void> attachments_read(Walk& body, Gathered& out) {
+[[nodiscard]] Task<void> read_attachments(Walk& body, Gathered& out) {
     std::size_t listed = 0;
 
     while (listed < most_attachments && !out.done()) {
@@ -1083,7 +1083,7 @@ struct Edition {
                 continue;
             }
 
-            co_await one->body.need(most_said);
+            co_await one->body.load(most_said);
 
             if (one->id == file_name) made.name = text_of(one->body);
             else if (one->id == file_media_type) made.type = text_of(one->body);
@@ -1101,11 +1101,11 @@ struct Edition {
             if (out.pictured({stem == "cover" ? Role::front : Role::other, made.type, made.description, static_cast<std::size_t>(size)})) {
                 Bytes bytes = co_await data->take(static_cast<std::size_t>(size));
 
-                out.took(std::move(bytes));
+                out.hand_over(std::move(bytes));
             }
         }
 
-        out.attachment(std::move(made));
+        out.add_attachment(std::move(made));
     }
 }
 
@@ -1164,10 +1164,10 @@ struct Edition {
 // A block (SimpleBlock, or Block in a BlockGroup) in `body`: the number of its track, its timestamp
 // relative to its Cluster (`clocked`) and its flags. The first block of a track gives the track's
 // first timestamp, and its first frame (with the stripped header put back, at most `most_frame`
-// bytes of it): a sound's to `sounded`, a picture's to `encoded`, its NAL units after lengths of
-// the size its CodecPrivate gives. The bodies of other blocks are not read.
-[[nodiscard]] Task<void> block_read(Walk& body, std::int64_t clocked, Seen& seen, Gathered& out) {
-    co_await body.need(8 + 2 + 1);
+// bytes of it): a sound's to `read_sound`, a picture's to `read_encoded`, its NAL units after
+// lengths of the size its CodecPrivate gives. The bodies of other blocks are not read.
+[[nodiscard]] Task<void> read_block(Walk& body, std::int64_t clocked, Seen& seen, Gathered& out) {
+    co_await body.load(8 + 2 + 1);
 
     const std::optional<Size> number = sized(body);
     const std::uint16_t offset = body.be16();
@@ -1192,8 +1192,8 @@ struct Edition {
 
     restored.insert(restored.end(), frame.begin(), frame.end());
 
-    if (stream.kind == Stream::Kind::audio) sounded(restored, stream);
-    else encoded(restored, found->length_size, stream);
+    if (stream.kind == Stream::Kind::audio) read_sound(restored, stream);
+    else read_encoded(restored, found->length_size, stream);
 }
 
 // Whether every picture and sound track has its first block.
@@ -1207,7 +1207,7 @@ struct Edition {
 // `segment`, their headers only, until every picture and sound has its first block or
 // `most_walked` bytes of Clusters or `most_blocks` blocks have gone by. Then each sound's delay:
 // its first timestamp less the first picture's.
-[[nodiscard]] Task<void> frames_read(Walk& segment, Walk first, Seen& seen, Gathered& out) {
+[[nodiscard]] Task<void> read_frames(Walk& segment, Walk first, Seen& seen, Gathered& out) {
     std::optional<Walk> current = first;
     std::uint64_t walked = 0;
     std::size_t blocks = 0;
@@ -1223,11 +1223,11 @@ struct Edition {
             if (!one) break;
 
             if (one->id == cluster_timestamp) {
-                co_await one->body.need(8);
+                co_await one->body.load(8);
                 clocked = static_cast<std::int64_t>(unsigned_of(one->body).value_or(0) & 0x7FFF'FFFF'FFFF'FFFFu);
             } else if (one->id == simple_block) {
                 ++blocks;
-                co_await block_read(one->body, clocked, seen, out);
+                co_await read_block(one->body, clocked, seen, out);
             } else if (one->id == block_group) {
                 while (true) {
                     std::optional<Element> inner = co_await next(one->body, out, false);
@@ -1237,7 +1237,7 @@ struct Edition {
                     if (inner->id != block) continue;
 
                     ++blocks;
-                    co_await block_read(inner->body, clocked, seen, out);
+                    co_await read_block(inner->body, clocked, seen, out);
                 }
             }
         }
@@ -1278,13 +1278,13 @@ struct Edition {
 
 // The Chapters or the AttachedFiles met among the top elements of the Segment, read once; other
 // elements are passed.
-[[nodiscard]] Task<void> aside_read(Element& one, Seen& seen, Gathered& out) {
+[[nodiscard]] Task<void> read_aside(Element& one, Seen& seen, Gathered& out) {
     if (one.id == chapters && !seen.chaptered) {
         seen.chaptered = true;
-        co_await chapters_read(one.body, out);
+        co_await read_chapters(one.body, out);
     } else if (one.id == attached_files && !seen.attached) {
         seen.attached = true;
-        co_await attachments_read(one.body, out);
+        co_await read_attachments(one.body, out);
     }
 }
 
@@ -1293,16 +1293,16 @@ struct Edition {
 // or where the SeekHead says they lie (as mkvpropedit leaves them, at the end, when they grow), a
 // further SeekHead the first one names, the Chapters and the AttachedFiles before the Cluster or
 // where the SeekHeads say they lie, the first blocks of the tracks from the first Cluster
-// (`frames_read`), and the statistics of the Tags where the SeekHead says they lie. Sets the type
+// (`read_frames`), and the statistics of the Tags where the SeekHead says they lie. Sets the type
 // (video with a video track or without tracks, audio with sound tracks only), the duration and the
 // container. A file without a Segment, or whose header is not EBML, is marked damaged.
-Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
+Task<void> read_matroska(Reader& from, std::uint64_t size, Gathered& out) {
     Walk file{from, size, 0, size};
 
     const std::optional<Element> head = co_await next(file, out);
 
     if (!head || head->id != ebml_head) {
-        out.damaged();
+        out.damage();
 
         co_return;
     }
@@ -1317,14 +1317,14 @@ Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
         if (!one) break;
 
         if (one->id == doc_type_version) {
-            co_await one->body.need(8);
+            co_await one->body.load(8);
 
             if (const std::optional<std::uint64_t> value = unsigned_of(one->body)) version = std::to_string(*value);
         }
 
         if (one->id != doc_type) continue;
 
-        co_await one->body.need(16);
+        co_await one->body.load(16);
         document = one->body.chars(static_cast<std::size_t>(std::min<std::uint64_t>(one->body.left(), 16)));
     }
 
@@ -1361,9 +1361,9 @@ Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
             }
 
             if (child->id == seek_head) co_await seek_head_read(child->body, seen, out);
-            else if (child->id == info) co_await info_read(child->body, seen, out);
-            else if (child->id == tracks) co_await tracks_read(child->body, seen, out);
-            else co_await aside_read(*child, seen, out);
+            else if (child->id == info) co_await read_info(child->body, seen, out);
+            else if (child->id == tracks) co_await read_tracks(child->body, seen, out);
+            else co_await read_aside(*child, seen, out);
 
             if (seen.info && seen.tracks) break;
         }
@@ -1374,30 +1374,30 @@ Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
             if (!child) break;
 
             if (child->id == cluster) clustered = child->body;
-            else co_await aside_read(*child, seen, out);
+            else co_await read_aside(*child, seen, out);
         }
 
         if (seen.head_at)
             if (std::optional<Element> found = co_await located(whole, start, *seen.head_at, seek_head, out)) co_await seek_head_read(found->body, seen, out);
 
         if (!seen.info && seen.info_at)
-            if (std::optional<Element> found = co_await located(whole, start, *seen.info_at, info, out)) co_await info_read(found->body, seen, out);
+            if (std::optional<Element> found = co_await located(whole, start, *seen.info_at, info, out)) co_await read_info(found->body, seen, out);
 
         if (!seen.tracks && seen.tracks_at)
-            if (std::optional<Element> found = co_await located(whole, start, *seen.tracks_at, tracks, out)) co_await tracks_read(found->body, seen, out);
+            if (std::optional<Element> found = co_await located(whole, start, *seen.tracks_at, tracks, out)) co_await read_tracks(found->body, seen, out);
 
         if (!seen.attached && seen.attachments_at)
-            if (std::optional<Element> found = co_await located(whole, start, *seen.attachments_at, attached_files, out)) co_await aside_read(*found, seen, out);
+            if (std::optional<Element> found = co_await located(whole, start, *seen.attachments_at, attached_files, out)) co_await read_aside(*found, seen, out);
 
         if (out.done()) co_return;
 
         if (!seen.chaptered && seen.chapters_at)
-            if (std::optional<Element> found = co_await located(whole, start, *seen.chapters_at, chapters, out)) co_await aside_read(*found, seen, out);
+            if (std::optional<Element> found = co_await located(whole, start, *seen.chapters_at, chapters, out)) co_await read_aside(*found, seen, out);
 
-        if (clustered) co_await frames_read(top->body, *clustered, seen, out);
+        if (clustered) co_await read_frames(top->body, *clustered, seen, out);
 
         if (seen.tags_at && !seen.uids.empty())
-            if (std::optional<Element> found = co_await located(whole, start, *seen.tags_at, tags, out)) co_await tags_read(*found, seen, out);
+            if (std::optional<Element> found = co_await located(whole, start, *seen.tags_at, tags, out)) co_await read_tags(*found, seen, out);
 
         break;
     }
@@ -1407,7 +1407,7 @@ Task<void> matroska(Reader& from, std::uint64_t size, Gathered& out) {
     out.into.type = web ? (sound ? "audio/webm" : "video/webm") : (sound ? "audio/x-matroska" : "video/x-matroska");
 
     if (!found) {
-        out.damaged();
+        out.damage();
 
         co_return;
     }

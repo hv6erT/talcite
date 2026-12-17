@@ -80,7 +80,7 @@ char32_t drawn(char32_t one, bool special) {
 }
 
 // Appends text to bytes for an answer.
-void told(Bytes& into, std::string_view said) {
+void append_answer(Bytes& into, std::string_view said) {
     for (const char each : said) into.push_back(static_cast<std::byte>(each));
 }
 
@@ -125,7 +125,7 @@ Line blank(int wide) { return Line{std::vector<Cell>(static_cast<std::size_t>(wi
 
 // Leaves no half of a wide character alone in `one`: a second half without its first, or a first
 // half without its second, becomes a space with its look.
-void mended(Line& one) {
+void mend_halves(Line& one) {
     std::vector<Cell>& cells = one.cells;
 
     for (std::size_t at = 0; at < cells.size(); ++at) {
@@ -181,7 +181,7 @@ Line unpacked(const Packed& one, int wide) {
         }
 
     made.cells.resize(static_cast<std::size_t>(wide));
-    mended(made);
+    mend_halves(made);
 
     return made;
 }
@@ -216,7 +216,7 @@ public:
         if (column_ + much > wide_) {
             if (much == 2 && column_ == wide_ - 1) row_.spilled = true;
 
-            next();
+            continue_row();
         }
 
         const Carriage made{rows_.size(), column_, false};
@@ -242,14 +242,14 @@ public:
         std::size_t total = static_cast<std::size_t>(column_) + beyond;
 
         if (total > 0 && total % wide == 0) {
-            for (; total > wide; total -= wide) next();
+            for (; total > wide; total -= wide) continue_row();
 
             column_ = wide_;
 
             return Carriage{rows_.size(), wide_ - 1, true};
         }
 
-        for (; total >= wide; total -= wide) next();
+        for (; total >= wide; total -= wide) continue_row();
 
         column_ = static_cast<int>(total);
 
@@ -257,7 +257,7 @@ public:
     }
 
     // Ends the line: the row being filled is finished and goes on in no other.
-    void ended() {
+    void end_line() {
         rows_.push_back(packed(row_));
         row_ = blank(wide_);
         column_ = 0;
@@ -265,9 +265,9 @@ public:
 
 private:
     // The row being filled is finished and goes on in the next one.
-    void next() {
+    void continue_row() {
         row_.wrapped = true;
-        ended();
+        end_line();
     }
 
     int wide_ = 1;
@@ -304,39 +304,39 @@ struct Emulator::Held {
 
     void step(char32_t one, Fed& fed);
 
-    void control(char32_t one, Fed& fed);
+    void run_control(char32_t one, Fed& fed);
 
     void print(char32_t one);
 
-    void joined(char32_t one);
+    void join_mark(char32_t one);
 
-    void broke(int at);
+    void break_wide(int at);
 
-    void index();
+    void line_down();
 
     void reverse();
 
-    void newline();
+    void next_line();
 
-    void wrapped();
+    void wrap_line();
 
     void scroll_up(int many);
 
     void scroll_down(int many);
 
-    void remembered(Line one);
+    void remember_line(Line one);
 
-    void escaped(char32_t final);
+    void finish_escape(char32_t final);
 
-    void parameter(char32_t one);
+    void take_parameter(char32_t one);
 
     [[nodiscard]] int number(std::size_t at, int fallback) const;
 
-    void dispatched(char32_t final, Fed& fed);
+    void dispatch(char32_t final, Fed& fed);
 
-    void soft_reset();
+    void reset_softly();
 
-    void form_cursor();
+    void set_cursor_form();
 
     void dispatch_plain(char32_t final, Fed& fed);
 
@@ -346,53 +346,53 @@ struct Emulator::Held {
 
     void erase_cells(int many);
 
-    void reported(bool asked_private, Fed& fed) const;
+    void report_mode(bool asked_private, Fed& fed) const;
 
-    void moded(bool on, Fed& fed);
+    void set_private_modes(bool on, Fed& fed);
 
     [[nodiscard]] std::optional<Color> colored(std::size_t& at) const;
 
-    void graphic();
+    void set_look();
 
     void erase_display(int how);
 
     void erase_line(int how);
 
-    void inserted_lines(int many);
+    void insert_lines(int many);
 
-    void deleted_lines(int many);
+    void delete_lines(int many);
 
     void tab(int many);
 
-    void placed(int across, int down);
+    void place_cursor(int across, int down);
 
-    void saved();
+    void save_cursor();
 
-    void restored();
+    void restore_cursor();
 
     void reset();
 
-    void switched(bool to, bool clearing, Fed& fed);
+    void switch_screen(bool to, bool clearing, Fed& fed);
 
-    void stringed(Fed& fed);
+    void take_string(Fed& fed);
 
-    void foldered(const std::string& said);
+    void take_folder(const std::string& said);
 
-    void linked(std::string_view said);
+    void take_link(std::string_view said);
 
-    void marked(const std::string& said, Fed& fed);
+    void take_prompt_mark(const std::string& said, Fed& fed);
 
     [[nodiscard]] std::uint32_t interned(std::string_view address);
 
-    void swept();
+    void sweep_links();
 
     [[nodiscard]] std::uint64_t first() const { return dropped + history.size(); }
 
     void resize(Size given);
 
-    void heightened(int high);
+    void set_height(int high);
 
-    void reflowed(Size given);
+    void reflow(Size given);
 
     Size size;
     std::size_t kept = 0;
@@ -472,13 +472,13 @@ void Emulator::Held::step(char32_t one, Fed& fed) {
         if (gathered_escape) {
             gathered_escape = false;
 
-            stringed(fed);
+            take_string(fed);
 
             state = State::escape;
             intermediates.clear();
             overlong = false;
 
-            escaped(one);
+            finish_escape(one);
 
             return;
         }
@@ -490,7 +490,7 @@ void Emulator::Held::step(char32_t one, Fed& fed) {
         }
 
         if (one == 0x07) {
-            stringed(fed);
+            take_string(fed);
 
             state = State::ground;
 
@@ -532,7 +532,7 @@ void Emulator::Held::step(char32_t one, Fed& fed) {
     }
 
     if (one < 0x20) {
-        control(one, fed);
+        run_control(one, fed);
 
         return;
     }
@@ -542,10 +542,10 @@ void Emulator::Held::step(char32_t one, Fed& fed) {
     switch (state) {
         case State::ground: print(one); return;
         case State::escape:
-        case State::intermediate: escaped(one); return;
+        case State::intermediate: finish_escape(one); return;
         case State::csi:
             if ((one >= U'0' && one <= U'9') || one == U';' || one == U':') {
-                parameter(one);
+                take_parameter(one);
 
                 return;
             }
@@ -566,7 +566,7 @@ void Emulator::Held::step(char32_t one, Fed& fed) {
             if (one >= 0x40 && one <= 0x7E) {
                 state = State::ground;
 
-                if (!overlong) dispatched(one, fed);
+                if (!overlong) dispatch(one, fed);
 
                 intermediates.clear();
                 overlong = false;
@@ -583,7 +583,7 @@ void Emulator::Held::step(char32_t one, Fed& fed) {
 // A digit, a semicolon or a colon of a control sequence's parameters. A semicolon starts the next
 // parameter and a colon the next part of one; parameters and parts past their bounds are read and
 // dropped (`dropping`).
-void Emulator::Held::parameter(char32_t one) {
+void Emulator::Held::take_parameter(char32_t one) {
     const auto started = [this] {
         dropping = parameters.size() >= most_parameters;
 
@@ -621,7 +621,7 @@ void Emulator::Held::parameter(char32_t one) {
 
 // A control character, wherever it comes: in the middle of a sequence it acts at once, and the
 // sequence goes on.
-void Emulator::Held::control(char32_t one, Fed& fed) {
+void Emulator::Held::run_control(char32_t one, Fed& fed) {
     switch (one) {
         case 0x07: ++fed.bells; return;
         case 0x08:
@@ -634,7 +634,7 @@ void Emulator::Held::control(char32_t one, Fed& fed) {
         case 0x0A:
         case 0x0B:
         case 0x0C:
-            index();
+            line_down();
 
             if (modes.newline) x = 0;
 
@@ -661,21 +661,21 @@ void Emulator::Held::print(char32_t one) {
     const int much = text::width(one);
 
     if (much == 0) {
-        joined(one);
+        join_mark(one);
 
         return;
     }
 
-    if (pending && modes.wrap) wrapped();
+    if (pending && modes.wrap) wrap_line();
 
     if (much == 2 && x == size.wide - 1) {
         if (!modes.wrap || size.wide < 2) return;
 
-        broke(x);
+        break_wide(x);
         screen()[static_cast<std::size_t>(y)].cells[static_cast<std::size_t>(x)] = erased();
         screen()[static_cast<std::size_t>(y)].spilled = true;
 
-        wrapped();
+        wrap_line();
     }
 
     Line& row = screen()[static_cast<std::size_t>(y)];
@@ -686,9 +686,9 @@ void Emulator::Held::print(char32_t one) {
         row.wrapped = row.spilled = false;
     }
 
-    broke(x);
+    break_wide(x);
 
-    if (much == 2) broke(x + 1);
+    if (much == 2) break_wide(x + 1);
 
     Cell made{concealed ? std::string{" "} : std::string{}, look, 0, link};
 
@@ -698,7 +698,7 @@ void Emulator::Held::print(char32_t one) {
 
     if (much == 2) row.cells[static_cast<std::size_t>(x + 1)] = Cell{concealed ? std::string{" "} : std::string{}, look, 0, link};
 
-    if (modes.insert) mended(row);
+    if (modes.insert) mend_halves(row);
 
     printed = Spot{x, y};
     printed_wide = much;
@@ -715,7 +715,7 @@ void Emulator::Held::print(char32_t one) {
 // last, while the cursor stands right after it, or on it at the last column, when the two stay one
 // cluster of the same width, as a terminal measures it, and the cluster stays within its bound;
 // otherwise it is left out.
-void Emulator::Held::joined(char32_t one) {
+void Emulator::Held::join_mark(char32_t one) {
     const int end = printed.x + printed_wide;
 
     if (printed.x < 0 || printed.y != y || (end != x && !(end >= size.wide && x == size.wide - 1))) return;
@@ -735,7 +735,7 @@ void Emulator::Held::joined(char32_t one) {
 
 // A cell about to be written over: when it is half of a wide character, the other half becomes a
 // space, so no half character stays on the screen.
-void Emulator::Held::broke(int at) {
+void Emulator::Held::break_wide(int at) {
     if (at < 0 || at >= size.wide) return;
 
     std::vector<Cell>& cells = screen()[static_cast<std::size_t>(y)].cells;
@@ -750,7 +750,7 @@ void Emulator::Held::broke(int at) {
 }
 
 // A line down, scrolling the region when the cursor stands on its last line.
-void Emulator::Held::index() {
+void Emulator::Held::line_down() {
     pending = false;
 
     if (y == bottom) scroll_up(1);
@@ -766,17 +766,17 @@ void Emulator::Held::reverse() {
 }
 
 // The start of the next line.
-void Emulator::Held::newline() {
+void Emulator::Held::next_line() {
     x = 0;
 
-    index();
+    line_down();
 }
 
 // The start of the next line after the text wrapped: the line left goes on in it.
-void Emulator::Held::wrapped() {
+void Emulator::Held::wrap_line() {
     screen()[static_cast<std::size_t>(y)].wrapped = true;
 
-    newline();
+    next_line();
 }
 
 // Scrolls the region up: its top lines leave, empty ones come in at its bottom. Lines that leave
@@ -792,7 +792,7 @@ void Emulator::Held::scroll_up(int many) {
         lines.erase(lines.begin() + top);
         lines.insert(lines.begin() + bottom, Line{std::vector<Cell>(static_cast<std::size_t>(size.wide), erased()), false, false});
 
-        if (!modes.alternate && top == 0) remembered(std::move(gone));
+        if (!modes.alternate && top == 0) remember_line(std::move(gone));
     }
 }
 
@@ -810,7 +810,7 @@ void Emulator::Held::scroll_down(int many) {
 
 // A line into the history, the oldest leaving when it is full; a line that leaves counts in
 // `dropped`, so that rows keep their numbers from the start.
-void Emulator::Held::remembered(Line one) {
+void Emulator::Held::remember_line(Line one) {
     if (kept == 0) {
         ++dropped;
 
@@ -826,7 +826,7 @@ void Emulator::Held::remembered(Line one) {
 }
 
 // The final character of an escape sequence, after its intermediates.
-void Emulator::Held::escaped(char32_t final) {
+void Emulator::Held::finish_escape(char32_t final) {
     if (final >= 0x20 && final <= 0x2F) {
         if (intermediates.size() < most_intermediates) intermediates += static_cast<char>(final);
         else overlong = true;
@@ -886,10 +886,10 @@ void Emulator::Held::escaped(char32_t final) {
             osc = false;
 
             return;
-        case U'7': saved(); return;
-        case U'8': restored(); return;
-        case U'D': index(); return;
-        case U'E': newline(); return;
+        case U'7': save_cursor(); return;
+        case U'8': restore_cursor(); return;
+        case U'D': line_down(); return;
+        case U'E': next_line(); return;
         case U'M': reverse(); return;
         case U'H': tabs[static_cast<std::size_t>(x)] = true; return;
         case U'c': reset(); return;
@@ -907,39 +907,39 @@ int Emulator::Held::number(std::size_t at, int fallback) const {
     return parameters[at].front();
 }
 
-// A control sequence: a question about a mode, a private mode set (`moded`), the secondary device
-// attributes, a soft reset, the cursor's form, one of neither a prefix nor an intermediate
-// (`dispatch_plain`). Anything else with an intermediate the screen does not keep, so it is read
-// and dropped.
-void Emulator::Held::dispatched(char32_t final, Fed& fed) {
+// A control sequence: a question about a mode, a private mode set (`set_private_modes`), the
+// secondary device attributes, a soft reset, the cursor's form, one of neither a prefix nor an
+// intermediate (`dispatch_plain`). Anything else with an intermediate the screen does not keep, so
+// it is read and dropped.
+void Emulator::Held::dispatch(char32_t final, Fed& fed) {
     if (intermediates == "$" && final == U'p' && (prefix == '?' || prefix == 0)) {
-        reported(prefix == '?', fed);
+        report_mode(prefix == '?', fed);
 
         return;
     }
 
     if (prefix == '?') {
-        if (intermediates.empty() && (final == U'h' || final == U'l')) moded(final == U'h', fed);
+        if (intermediates.empty() && (final == U'h' || final == U'l')) set_private_modes(final == U'h', fed);
 
         return;
     }
 
     if (prefix == '>') {
         // The secondary device attributes: a VT220-like terminal of the first version.
-        if (intermediates.empty() && final == U'c') told(fed.replies, "\x1b[>1;10;0c");
+        if (intermediates.empty() && final == U'c') append_answer(fed.replies, "\x1b[>1;10;0c");
 
         return;
     }
 
     if (prefix != 0) return;
 
-    if (intermediates == "!" && final == U'p') soft_reset();
-    else if (intermediates == " " && final == U'q') form_cursor();
+    if (intermediates == "!" && final == U'p') reset_softly();
+    else if (intermediates == " " && final == U'q') set_cursor_form();
     else if (intermediates.empty()) dispatch_plain(final, fed);
 }
 
 // A soft reset (DECSTR): the modes, the region and the look, not the screen.
-void Emulator::Held::soft_reset() {
+void Emulator::Held::reset_softly() {
     modes.insert = false;
     modes.origin = false;
     modes.wrap = true;
@@ -955,7 +955,7 @@ void Emulator::Held::soft_reset() {
 
 // The cursor's form the program asks for (DECSCUSR): 0 the terminal's usual one, 1 and 2 a block,
 // 3 and 4 an underline, 5 and 6 a bar, the odd ones blinking.
-void Emulator::Held::form_cursor() {
+void Emulator::Held::set_cursor_form() {
     const int asked = number(0, 0);
 
     if (asked >= 1 && asked <= 6) {
@@ -975,7 +975,7 @@ void Emulator::Held::insert_cells(int many) {
     row.cells.erase(row.cells.end() - many, row.cells.end());
     row.cells.insert(row.cells.begin() + x, static_cast<std::size_t>(many), erased());
     row.wrapped = row.spilled = false;
-    mended(row);
+    mend_halves(row);
     pending = false;
 }
 
@@ -987,7 +987,7 @@ void Emulator::Held::delete_cells(int many) {
     row.cells.erase(row.cells.begin() + x, row.cells.begin() + x + many);
     row.cells.insert(row.cells.end(), static_cast<std::size_t>(many), erased());
     row.wrapped = row.spilled = false;
-    mended(row);
+    mend_halves(row);
     pending = false;
 }
 
@@ -1000,13 +1000,13 @@ void Emulator::Held::erase_cells(int many) {
 
     if (x + many >= wide) row.wrapped = row.spilled = false;
 
-    mended(row);
+    mend_halves(row);
     pending = false;
 }
 
 // A control sequence of neither a prefix nor an intermediate, by its final character `final`: the
 // cursor moved, cells and lines inserted, deleted and erased, the screen scrolled, tabs, the look
-// (`graphic`), modes of ANSI, the region, the cursor saved and restored, and answers in
+// (`set_look`), modes of ANSI, the region, the cursor saved and restored, and answers in
 // `Fed::replies` to what the program asks of the terminal.
 void Emulator::Held::dispatch_plain(char32_t final, Fed& fed) {
     const int one = number(0, 1);
@@ -1016,29 +1016,29 @@ void Emulator::Held::dispatch_plain(char32_t final, Fed& fed) {
 
     switch (final) {
         case U'@': insert_cells(one); return;
-        case U'A': placed(x, std::max(y - one, y >= top ? top : 0)); return;
+        case U'A': place_cursor(x, std::max(y - one, y >= top ? top : 0)); return;
         case U'B':
-        case U'e': placed(x, std::min(y + one, y <= bottom ? bottom : high - 1)); return;
+        case U'e': place_cursor(x, std::min(y + one, y <= bottom ? bottom : high - 1)); return;
         case U'C':
-        case U'a': placed(std::min(x + one, wide - 1), y); return;
-        case U'D': placed(std::max(x - one, 0), y); return;
-        case U'E': placed(0, std::min(y + one, y <= bottom ? bottom : high - 1)); return;
-        case U'F': placed(0, std::max(y - one, y >= top ? top : 0)); return;
+        case U'a': place_cursor(std::min(x + one, wide - 1), y); return;
+        case U'D': place_cursor(std::max(x - one, 0), y); return;
+        case U'E': place_cursor(0, std::min(y + one, y <= bottom ? bottom : high - 1)); return;
+        case U'F': place_cursor(0, std::max(y - one, y >= top ? top : 0)); return;
         case U'G':
-        case U'`': placed(std::clamp(one - 1, 0, wide - 1), y); return;
+        case U'`': place_cursor(std::clamp(one - 1, 0, wide - 1), y); return;
         case U'H':
         case U'f': {
             const int row = std::clamp(number(0, 1) - 1 + origin, origin, modes.origin ? bottom : high - 1);
 
-            placed(std::clamp(number(1, 1) - 1, 0, wide - 1), row);
+            place_cursor(std::clamp(number(1, 1) - 1, 0, wide - 1), row);
 
             return;
         }
         case U'I': tab(one); return;
         case U'J': erase_display(number(0, 0)); return;
         case U'K': erase_line(number(0, 0)); return;
-        case U'L': inserted_lines(one); return;
-        case U'M': deleted_lines(one); return;
+        case U'L': insert_lines(one); return;
+        case U'M': delete_lines(one); return;
         case U'P': delete_cells(one); return;
         case U'S': scroll_up(one); return;
         case U'T': scroll_down(one); return;
@@ -1061,10 +1061,10 @@ void Emulator::Held::dispatch_plain(char32_t final, Fed& fed) {
         case U'c':
             // The primary device attributes: a VT220 with color (22), which is what programs need
             // to hear to use colors and the line-drawing set.
-            if (number(0, 0) == 0) told(fed.replies, "\x1b[?62;22c");
+            if (number(0, 0) == 0) append_answer(fed.replies, "\x1b[?62;22c");
 
             return;
-        case U'd': placed(x, std::clamp(one - 1 + origin, 0, high - 1)); return;
+        case U'd': place_cursor(x, std::clamp(one - 1 + origin, 0, high - 1)); return;
         case U'g':
             if (number(0, 0) == 0) tabs[static_cast<std::size_t>(x)] = false;
             else if (number(0, 0) == 3) std::fill(tabs.begin(), tabs.end(), false);
@@ -1081,11 +1081,11 @@ void Emulator::Held::dispatch_plain(char32_t final, Fed& fed) {
 
             return;
         }
-        case U'm': graphic(); return;
+        case U'm': set_look(); return;
         case U'n':
-            if (number(0, 0) == 5) told(fed.replies, "\x1b[0n");
+            if (number(0, 0) == 5) append_answer(fed.replies, "\x1b[0n");
 
-            if (number(0, 0) == 6) told(fed.replies, "\x1b[" + std::to_string(y - origin + 1) + ";" + std::to_string(x + 1) + "R");
+            if (number(0, 0) == 6) append_answer(fed.replies, "\x1b[" + std::to_string(y - origin + 1) + ";" + std::to_string(x + 1) + "R");
 
             return;
         case U'r': {
@@ -1096,20 +1096,20 @@ void Emulator::Held::dispatch_plain(char32_t final, Fed& fed) {
                 top = first;
                 bottom = end;
 
-                placed(0, modes.origin ? top : 0);
+                place_cursor(0, modes.origin ? top : 0);
             }
 
             return;
         }
-        case U's': saved(); return;
-        case U'u': restored(); return;
+        case U's': save_cursor(); return;
+        case U'u': restore_cursor(); return;
         default: return;
     }
 }
 
 // The answer to a question about a mode (DECRQM), private (`CSI ? Ps $ p`) or of ANSI
 // (`CSI Ps $ p`): 1 when it is set, 2 when it is not, 0 for a mode the screen does not know.
-void Emulator::Held::reported(bool asked_private, Fed& fed) const {
+void Emulator::Held::report_mode(bool asked_private, Fed& fed) const {
     const int which = number(0, 0);
     std::optional<bool> on;
 
@@ -1139,36 +1139,36 @@ void Emulator::Held::reported(bool asked_private, Fed& fed) const {
 
     const int setting = !on ? 0 : *on ? 1 : 2;
 
-    told(fed.replies, std::string{"\x1b["} + (asked_private ? "?" : "") + std::to_string(which) + ";" + std::to_string(setting) + "$y");
+    append_answer(fed.replies, std::string{"\x1b["} + (asked_private ? "?" : "") + std::to_string(which) + ";" + std::to_string(setting) + "$y");
 }
 
 // The private modes, `CSI ? Ps h` and `CSI ? Ps l`, several in one sequence.
-void Emulator::Held::moded(bool on, Fed& fed) {
+void Emulator::Held::set_private_modes(bool on, Fed& fed) {
     for (std::size_t at = 0; at < parameters.size(); ++at) {
         switch (number(at, 0)) {
             case 1: modes.cursor_keys = on; break;
             case 6:
                 modes.origin = on;
 
-                placed(0, on ? top : 0);
+                place_cursor(0, on ? top : 0);
 
                 break;
             case 7: modes.wrap = on; break;
             case 25: modes.cursor = on; break;
-            case 47: switched(on, false, fed); break;
-            case 1047: switched(on, true, fed); break;
+            case 47: switch_screen(on, false, fed); break;
+            case 1047: switch_screen(on, true, fed); break;
             case 1048:
-                if (on) saved();
-                else restored();
+                if (on) save_cursor();
+                else restore_cursor();
 
                 break;
             case 1049:
                 if (on) {
-                    saved();
-                    switched(true, true, fed);
+                    save_cursor();
+                    switch_screen(true, true, fed);
                 } else {
-                    switched(false, false, fed);
-                    restored();
+                    switch_screen(false, false, fed);
+                    restore_cursor();
                 }
 
                 break;
@@ -1230,7 +1230,7 @@ std::optional<Color> Emulator::Held::colored(std::size_t& at) const {
 // The look of what is written next (SGR). An empty sequence is a reset. Colors 0–7 and their bright
 // halves come from the palette of 256; the default colors stay empty, so whoever draws the screen
 // gives them its own. An underline of any kind (4:3 is curly) is an underline.
-void Emulator::Held::graphic() {
+void Emulator::Held::set_look() {
     if (parameters.empty()) {
         look = Look{};
         concealed = false;
@@ -1311,11 +1311,11 @@ void Emulator::Held::erase_line(int how) {
 
     if (to >= size.wide) row.wrapped = row.spilled = false;
 
-    mended(row);
+    mend_halves(row);
 }
 
 // Inserts empty lines at the cursor, within the scroll region; the region's last lines leave.
-void Emulator::Held::inserted_lines(int many) {
+void Emulator::Held::insert_lines(int many) {
     if (y < top || y > bottom) return;
 
     const int was = top;
@@ -1331,7 +1331,7 @@ void Emulator::Held::inserted_lines(int many) {
 
 // Deletes lines at the cursor, within the scroll region; empty ones come in at its bottom. The
 // lines deleted go nowhere: they are not the top of the screen leaving.
-void Emulator::Held::deleted_lines(int many) {
+void Emulator::Held::delete_lines(int many) {
     if (y < top || y > bottom) return;
 
     std::vector<Line>& lines = screen();
@@ -1365,7 +1365,7 @@ void Emulator::Held::tab(int many) {
 }
 
 // The cursor to a cell of the screen; it waits for no wrap there.
-void Emulator::Held::placed(int across, int down) {
+void Emulator::Held::place_cursor(int across, int down) {
     x = std::clamp(across, 0, size.wide - 1);
     y = std::clamp(down, 0, size.high - 1);
     pending = false;
@@ -1373,17 +1373,17 @@ void Emulator::Held::placed(int across, int down) {
 
 // Saves the cursor (DECSC): its place, the look, the origin mode and the character sets, one set
 // for each screen.
-void Emulator::Held::saved() {
+void Emulator::Held::save_cursor() {
     Saved& into = modes.alternate ? alternate_saved : primary_saved;
 
     into = Saved{x, y, pending, look, concealed, modes.origin, special, spare, shifted};
 }
 
-// Restores what `saved` kept; without a save, the top left corner and the default look.
-void Emulator::Held::restored() {
+// Restores what `save_cursor` kept; without a save, the top left corner and the default look.
+void Emulator::Held::restore_cursor() {
     const Saved& from = modes.alternate ? alternate_saved : primary_saved;
 
-    placed(from.x, from.y);
+    place_cursor(from.x, from.y);
 
     pending = from.pending && from.x == size.wide - 1;
     look = from.look;
@@ -1412,12 +1412,12 @@ void Emulator::Held::reset() {
 
     for (int at = 8; at < size.wide; at += 8) tabs[static_cast<std::size_t>(at)] = true;
 
-    placed(0, 0);
+    place_cursor(0, 0);
 }
 
 // To the alternate screen and back. `clearing` empties the alternate screen on the way in; the
 // primary one waits under it unchanged.
-void Emulator::Held::switched(bool to, bool clearing, Fed& fed) {
+void Emulator::Held::switch_screen(bool to, bool clearing, Fed& fed) {
     if (modes.alternate == to) return;
 
     if (to && clearing) alternate.assign(static_cast<std::size_t>(size.high), blank(size.wide));
@@ -1432,7 +1432,7 @@ void Emulator::Held::switched(bool to, bool clearing, Fed& fed) {
 // address; 9;9, as a path, the way Windows Terminal takes it from cmd and PowerShell), a link (8)
 // and the stages of a shell's prompt (133). The other strings are dropped, and so is one longer
 // than its bound, of which nothing was kept.
-void Emulator::Held::stringed(Fed& fed) {
+void Emulator::Held::take_string(Fed& fed) {
     const std::string said = std::move(gathered);
 
     gathered.clear();
@@ -1453,7 +1453,7 @@ void Emulator::Held::stringed(Fed& fed) {
     if (kind == "7") {
         const std::string was = folder;
 
-        foldered(rest);
+        take_folder(rest);
 
         fed.moved = folder != was;
 
@@ -1461,7 +1461,7 @@ void Emulator::Held::stringed(Fed& fed) {
     }
 
     if (kind == "8") {
-        linked(rest);
+        take_link(rest);
 
         return;
     }
@@ -1477,12 +1477,12 @@ void Emulator::Held::stringed(Fed& fed) {
         return;
     }
 
-    if (kind == "133") marked(rest, fed);
+    if (kind == "133") take_prompt_mark(rest, fed);
 }
 
 // The folder from an address `file://host/path`, its escapes undone. On Windows the path comes as
 // `/C:/...`, and the slash before the drive goes.
-void Emulator::Held::foldered(const std::string& said) {
+void Emulator::Held::take_folder(const std::string& said) {
     constexpr std::string_view scheme = "file://";
 
     if (!said.starts_with(scheme)) return;
@@ -1501,7 +1501,7 @@ void Emulator::Held::foldered(const std::string& said) {
 // A link (OSC 8, `params;address`): the cells written next carry its address, until a link with
 // no address ends it. An address longer than its bound, or with anything but the printable
 // characters of ASCII an address is made of, gives no link.
-void Emulator::Held::linked(std::string_view said) {
+void Emulator::Held::take_link(std::string_view said) {
     const std::size_t semicolon = said.find(';');
 
     link = 0;
@@ -1523,7 +1523,7 @@ void Emulator::Held::linked(std::string_view said) {
 std::uint32_t Emulator::Held::interned(std::string_view address) {
     if (const auto found = known.find(address); found != known.end()) return found->second;
 
-    if (link_bytes + address.size() > most_links) swept();
+    if (link_bytes + address.size() > most_links) sweep_links();
 
     if (link_bytes + address.size() > most_links) return 0;
 
@@ -1545,8 +1545,8 @@ std::uint32_t Emulator::Held::interned(std::string_view address) {
 }
 
 // Forgets the addresses of links no cell holds, on either screen or in the history. The cells
-// written next carry none meanwhile, since `linked` ends the link before it asks for a new one.
-void Emulator::Held::swept() {
+// written next carry none meanwhile, since `take_link` ends the link before it asks for a new one.
+void Emulator::Held::sweep_links() {
     std::vector<bool> used(addresses.size() + 1, false);
     const auto use = [&used](std::uint32_t one) {
         if (one < used.size()) used[one] = true;
@@ -1572,7 +1572,7 @@ void Emulator::Held::swept() {
 // A stage of a shell's prompt (OSC 133): A where the prompt begins, B where the command line does,
 // C where the command's output does, D with the exit code when it ends. The screen keeps where the
 // last prompt began, so the prompt can be left out of the picture while the shell waits there.
-void Emulator::Held::marked(const std::string& said, Fed& fed) {
+void Emulator::Held::take_prompt_mark(const std::string& said, Fed& fed) {
     if (said.empty()) return;
 
     Staged made;
@@ -1610,7 +1610,7 @@ void Emulator::Held::marked(const std::string& said, Fed& fed) {
 }
 
 // A new size, its sides within 1 and 1024. A new width lays the text of the primary screen and of
-// the history out anew (`reflowed`); a new height alone keeps the lines (`heightened`). The
+// the history out anew (`reflow`); a new height alone keeps the lines (`set_height`). The
 // alternate screen is cut or widened at its right and grows and shrinks at its bottom: its program
 // draws it anew at once anyway. The scroll region goes back to the whole screen.
 void Emulator::Held::resize(Size given) {
@@ -1623,13 +1623,13 @@ void Emulator::Held::resize(Size given) {
     for (Line& one : alternate) {
         one.cells.resize(static_cast<std::size_t>(given.wide));
         one.wrapped = one.spilled = false;
-        mended(one);
+        mend_halves(one);
     }
 
     alternate.resize(static_cast<std::size_t>(given.high), blank(given.wide));
 
-    if (given.wide != size.wide) reflowed(given);
-    else heightened(given.high);
+    if (given.wide != size.wide) reflow(given);
+    else set_height(given.high);
 
     tabs.resize(static_cast<std::size_t>(given.wide), false);
 
@@ -1639,7 +1639,7 @@ void Emulator::Held::resize(Size given) {
     top = 0;
     bottom = size.high - 1;
 
-    if (modes.alternate) placed(x, y);
+    if (modes.alternate) place_cursor(x, y);
 }
 
 // A new height of the primary screen, its width the same. A lower screen first drops the empty
@@ -1647,7 +1647,7 @@ void Emulator::Held::resize(Size given) {
 // around it stay in sight; a higher one takes lines back from the history, so what scrolled away
 // comes back, as in xterm. While a full-screen program holds the alternate screen, the primary one
 // does the same around the cursor saved for it.
-void Emulator::Held::heightened(int high) {
+void Emulator::Held::set_height(int high) {
     int& row = modes.alternate ? primary_saved.y : y;
     int excess = size.high - high;
 
@@ -1657,7 +1657,7 @@ void Emulator::Held::heightened(int high) {
     }
 
     for (; excess > 0; --excess, --row) {
-        remembered(std::move(primary.front()));
+        remember_line(std::move(primary.front()));
         primary.erase(primary.begin());
     }
 
@@ -1674,10 +1674,10 @@ void Emulator::Held::heightened(int high) {
 // line that went on in the next one (`wrapped`) joins it, and the text of each line so joined fills
 // rows of the new width; a line's vacant cells at its end are no text. The cursor, the cursor saved
 // for the primary screen and the row where the prompt began stay by the same character; a cursor
-// past the text keeps its distance from it. Then the height is taken as `heightened` takes it: the
+// past the text keeps its distance from it. Then the height is taken as `set_height` takes it: the
 // rows from the one where the screen began, without the empty ones under the cursor, and as many
 // more from the history as the screen has room for.
-void Emulator::Held::reflowed(Size given) {
+void Emulator::Held::reflow(Size given) {
     const bool own = !modes.alternate;
     const std::size_t start = history.size();
     std::vector<Carriage> places{{start + static_cast<std::size_t>(own ? y : primary_saved.y), own ? x : primary_saved.x, own ? pending : primary_saved.pending},
@@ -1764,7 +1764,7 @@ void Emulator::Held::reflowed(Size given) {
             index = after(each);
         }
 
-        flow.ended();
+        flow.end_line();
     }
 
     std::vector<Packed>& rows = flow.rows();

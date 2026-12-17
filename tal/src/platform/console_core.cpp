@@ -282,7 +282,7 @@ public:
             const int x = told.dwCursorPosition.X - told.srWindow.Left;
             const int y = told.dwCursorPosition.Y - told.srWindow.Top;
 
-            screen_.fed("\x1b[" + std::to_string(y + 1) + ";" + std::to_string(x + 1) + "H");
+            screen_.feed("\x1b[" + std::to_string(y + 1) + ";" + std::to_string(x + 1) + "H");
         }
 
         (void)screen_.dirty();
@@ -301,7 +301,7 @@ public:
 
     // Feeds what `Term` writes into the grid and copies the changes to the console.
     void feed(std::string_view bytes) {
-        screen_.fed(bytes);
+        screen_.feed(bytes);
 
         flush_grid();
     }
@@ -1372,7 +1372,7 @@ private:
 // arrives once more with its default action, so that the reason and the exit code of the end are
 // what the sender expects. Nothing without one, and nothing on Windows, where the process ends as
 // `main` returns.
-void detail::ended_again() {
+void detail::end_again() {
 #ifndef _WIN32
 
     if (ending_signal != 0) end_as_before(ending_signal);

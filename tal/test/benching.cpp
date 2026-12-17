@@ -67,7 +67,7 @@ bool benching() { return std::getenv("TAL_BENCH") != nullptr; }
 // Runs `work` `times` times as one measured stretch named `name` and prints its time per
 // repetition; under callgrind only this stretch is instrumented.
 template <typename Work>
-void measured(const std::string& name, int times, Work&& work) {
+void bench(const std::string& name, int times, Work&& work) {
     const std::string dumped = name + "/" + std::to_string(times);
     const auto began = std::chrono::steady_clock::now();
 
@@ -121,7 +121,7 @@ public:
     }
 
     // Puts the cursor on the row or takes it off.
-    void cursor(bool on) { set_state(State::focus, on); }
+    void set_cursor(bool on) { set_state(State::focus, on); }
 
 protected:
     // One row as wide as the room.
@@ -269,13 +269,13 @@ public:
     }
 
     // A film more at `at`.
-    void inserted(std::size_t at) {
+    void insert_film(std::size_t at) {
         ++many_;
         tell(tal::Changes{tal::Changes::Kind::inserted, at, 1});
     }
 
     // The film at `at` changed.
-    void touched(std::size_t at) { tell(tal::Changes{tal::Changes::Kind::changed, at, 1}); }
+    void touch_film(std::size_t at) { tell(tal::Changes{tal::Changes::Kind::changed, at, 1}); }
 
 private:
     std::size_t many_;
@@ -386,14 +386,14 @@ TRIAL("Bench: views of 20 000 rows") {
     SAME(wheel_asked, 3 * window);
     SAME(wheel.arranged, std::uint64_t{0});
 
-    const auto [far, far_asked] = viewed.turned([&viewed] { viewed.films->touched(5); });
+    const auto [far, far_asked] = viewed.turned([&viewed] { viewed.films->touch_film(5); });
 
     SAME(far_asked, std::size_t{0});
     SAME(far.painted, std::uint64_t{0});
 
     viewed.line->written.clear();
 
-    const auto [above, above_asked] = viewed.turned([&viewed] { viewed.films->inserted(5); });
+    const auto [above, above_asked] = viewed.turned([&viewed] { viewed.films->insert_film(5); });
 
     SAME(above_asked, std::size_t{0});
     SAME(above.painted, std::uint64_t{0});
@@ -406,23 +406,23 @@ TRIAL("Bench: views of 20 000 rows") {
 
     bool back = false;
 
-    measured("view-still", 200, [&viewed] { (void)viewed.app->turn(); });
-    measured("view-down", 200, [&viewed, &back] {
+    bench("view-still", 200, [&viewed] { (void)viewed.app->turn(); });
+    bench("view-down", 200, [&viewed, &back] {
         back = !back;
         viewed.document.deliver_key(tal::Key{back ? Code::up : Code::down});
         (void)viewed.app->turn();
     });
-    measured("view-page", 100, [&viewed, &back] {
+    bench("view-page", 100, [&viewed, &back] {
         back = !back;
         viewed.document.deliver_key(tal::Key{back ? Code::pageup : Code::pagedown});
         (void)viewed.app->turn();
     });
-    measured("view-hidden", 200, [&viewed] {
-        viewed.films->touched(5);
+    bench("view-hidden", 200, [&viewed] {
+        viewed.films->touch_film(5);
         (void)viewed.app->turn();
     });
-    measured("view-above", 200, [&viewed] {
-        viewed.films->inserted(5);
+    bench("view-above", 200, [&viewed] {
+        viewed.films->insert_film(5);
         (void)viewed.app->turn();
     });
 }
@@ -436,15 +436,15 @@ TRIAL("Bench: turns of the application over the panels") {
     Panels& panels = measured_app.panels;
     std::size_t row = 0;
 
-    panels.left[row]->cursor(true);
+    panels.left[row]->set_cursor(true);
 
     (void)app.turn();
 
     // Moves the cursor one row down, around the 55 rows after the first, and turns.
     const auto moved = [&] {
-        panels.left[row]->cursor(false);
+        panels.left[row]->set_cursor(false);
         row = row % 55 + 1;
-        panels.left[row]->cursor(true);
+        panels.left[row]->set_cursor(true);
 
         measured_app.line->written.clear();
 
@@ -476,8 +476,8 @@ TRIAL("Bench: turns of the application over the panels") {
                 static_cast<unsigned long long>(touched.styled), static_cast<unsigned long long>(touched.measured),
                 static_cast<unsigned long long>(touched.arranged), static_cast<unsigned long long>(touched.painted), sent);
 
-    measured("frame-still", 200, [&app] { (void)app.turn(); });
-    measured("cursor-move", 200, moved);
+    bench("frame-still", 200, [&app] { (void)app.turn(); });
+    bench("cursor-move", 200, moved);
 }
 
 // For information, without a threshold: the first frame of the whole screen, and a new window size
@@ -487,12 +487,12 @@ TRIAL("Bench: the first frame and a new size") {
 
     Measured fresh{0};
 
-    measured("first-frame", 1, [&fresh] { (void)fresh.app->turn(); });
+    bench("first-frame", 1, [&fresh] { (void)fresh.app->turn(); });
 
     Measured measured_app;
     bool wide = false;
 
-    measured("resize", 50, [&measured_app, &wide] {
+    bench("resize", 50, [&measured_app, &wide] {
         wide = !wide;
         measured_app.line->window = wide ? Size{180, 56} : Size{200, 60};
         measured_app.line->written.clear();
@@ -546,11 +546,11 @@ struct Paged {
         pager->wrap = wrapping;
         scene.show(document);
         pager->focus();
-        settled();
+        settle();
     }
 
     // Lets the reads come, and draws.
-    void settled() {
+    void settle() {
         while (tal::loop().turn()) {
         }
 
@@ -558,9 +558,9 @@ struct Paged {
     }
 
     // A step down or up and its frame.
-    void stepped(bool back) {
+    void step_row(bool back) {
         scene.press(tal::Key{back ? Code::up : Code::down});
-        settled();
+        settle();
     }
 };
 
@@ -584,7 +584,7 @@ struct Composed {
     }
 
     // Types `key` and draws.
-    void typed(tal::Key key) {
+    void type_key(tal::Key key) {
         scene.press(key);
         scene.wait(std::chrono::milliseconds{0});
     }
@@ -611,17 +611,17 @@ TRIAL("Bench: a pager over a line of 100 MB") {
 
     bool back = false;
 
-    measured("pager-short", 200, [&short_one, &back] {
+    bench("pager-short", 200, [&short_one, &back] {
         back = !back;
-        short_one.stepped(back);
+        short_one.step_row(back);
     });
-    measured("pager-long", 200, [&long_one, &back] {
+    bench("pager-long", 200, [&long_one, &back] {
         back = !back;
-        long_one.stepped(back);
+        long_one.step_row(back);
     });
-    measured("pager-cut", 200, [&cut, &back] {
+    bench("pager-cut", 200, [&cut, &back] {
         back = !back;
-        cut.stepped(back);
+        cut.step_row(back);
     });
 }
 
@@ -633,8 +633,8 @@ TRIAL("Bench: typing in an editor of 200 000 lines") {
     Composed small{100};
     Composed big{200000};
 
-    small.typed(tal::Key{U'x'});
-    big.typed(tal::Key{U'x'});
+    small.type_key(tal::Key{U'x'});
+    big.type_key(tal::Key{U'x'});
 
     SAME(small.editor->cursor->byte, std::size_t{1});
     SAME(big.editor->cursor->line, std::size_t{100000});
@@ -644,12 +644,12 @@ TRIAL("Bench: typing in an editor of 200 000 lines") {
     bool back = false;
     const auto step = [&back](Composed& one, tal::Key key) {
         back = !back;
-        one.typed(back ? tal::Key{Code::backspace} : key);
+        one.type_key(back ? tal::Key{Code::backspace} : key);
     };
 
-    measured("editor-small", 200, [&small, &step] { step(small, tal::Key{U'x'}); });
-    measured("editor-big", 200, [&big, &step] { step(big, tal::Key{U'x'}); });
-    measured("editor-big-enter", 20, [&big, &step] { step(big, tal::Key{Code::enter}); });
+    bench("editor-small", 200, [&small, &step] { step(small, tal::Key{U'x'}); });
+    bench("editor-big", 200, [&big, &step] { step(big, tal::Key{U'x'}); });
+    bench("editor-big-enter", 20, [&big, &step] { step(big, tal::Key{Code::enter}); });
 }
 
 // The hostile texts the JSON reader is built against cost in proportion to their size: an object of
@@ -684,8 +684,8 @@ TRIAL("Bench: hostile JSON") {
 
     if (!benching()) return;
 
-    measured("json-names", 3, [&names] { (void)tal::json::parsed(names); });
-    measured("json-values", 3, [&values] { (void)tal::json::parsed(values); });
-    measured("json-deep", 3, [&deep] { (void)tal::json::parsed(deep); });
-    measured("json-digits", 3, [&digits] { (void)tal::json::parsed(digits); });
+    bench("json-names", 3, [&names] { (void)tal::json::parsed(names); });
+    bench("json-values", 3, [&values] { (void)tal::json::parsed(values); });
+    bench("json-deep", 3, [&deep] { (void)tal::json::parsed(deep); });
+    bench("json-digits", 3, [&digits] { (void)tal::json::parsed(digits); });
 }

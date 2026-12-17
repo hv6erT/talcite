@@ -417,7 +417,7 @@ TRIAL("Pixels: a frame over the ceiling, of nothing or of a wrong length stops t
 
         const auto decoding = std::make_shared<Faking>(std::move(frames));
 
-        tal::media::decoded(lump(png), counting, tal::Optional<tal::media::Decoding>{decoding});
+        tal::media::decode(lump(png), counting, tal::Optional<tal::media::Decoding>{decoding});
 
         return std::pair{seen, decoding->handed};
     };
@@ -429,7 +429,7 @@ TRIAL("Pixels: a frame over the ceiling, of nothing or of a wrong length stops t
 
     const auto decoding = std::make_shared<Faking>(std::vector<Frame>{{{1, 1}}});
 
-    tal::media::decoded(lump(png), tal::media::Taking{}, tal::Optional<tal::media::Decoding>{decoding});
+    tal::media::decode(lump(png), tal::media::Taking{}, tal::Optional<tal::media::Decoding>{decoding});
 
     SAME(decoding->handed, std::size_t{0});
 }

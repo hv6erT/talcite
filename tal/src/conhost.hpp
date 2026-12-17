@@ -50,7 +50,7 @@ class Screen {
 public:
     Screen(Size size, std::uint8_t ink, std::uint8_t paper, Palette palette = classic());
 
-    void fed(std::string_view bytes);
+    void feed(std::string_view bytes);
 
     void resize(Size size);
 
@@ -87,25 +87,25 @@ private:
         bool reverse = false;
     };
 
-    void taken(unsigned char byte);
-    void escaped(unsigned char byte);
-    void gathered(unsigned char byte);
-    void stringed(unsigned char byte);
+    void take_byte(unsigned char byte);
+    void take_escape_byte(unsigned char byte);
+    void swallow_byte(unsigned char byte);
+    void take_string_byte(unsigned char byte);
     void put(char32_t one);
-    void control(unsigned char one);
-    void dispatched(char last);
-    void moded(bool on);
-    void asked_mode();
-    void styled();
-    void colored(std::size_t& at, bool foreground);
-    void told();
-    void lined();
-    void erased_line(int how);
-    void erased_screen(int how);
-    void cleared(int x, int y, int much);
-    void written(int x, int y, const Cell& one);
-    void touched(int y);
-    void switched(bool on, bool cursor);
+    void run_control(unsigned char one);
+    void dispatch(char last);
+    void set_private_modes(bool on);
+    void report_mode();
+    void set_look();
+    void set_color(std::size_t& at, bool foreground);
+    void take_osc();
+    void new_line();
+    void erase_line(int how);
+    void erase_screen(int how);
+    void clear_cells(int x, int y, int much);
+    void write_cell(int x, int y, const Cell& one);
+    void touch_row(int y);
+    void switch_screen(bool on, bool cursor);
     [[nodiscard]] Cell blank() const;
     [[nodiscard]] Cell inked(char32_t glyph) const;
     [[nodiscard]] int parameter(std::size_t which, int fallback) const;

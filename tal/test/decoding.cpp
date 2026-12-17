@@ -595,7 +595,7 @@ TRIAL("Decoder: every value reaches the document as its event") {
 
     SAME(all.size(), std::size_t{8});
 
-    for (const Heard& one : all) dispatched(one, sheet);
+    for (const Heard& one : all) dispatch(one, sheet);
 
     OUGHT(among == std::vector<std::string>{"'q'", "Ctrl+Up", "down right at 3,2", "wheel -1 horizontal at 0,0", "paste 'x'", "window focused",
                                             "window blurred"});
@@ -604,7 +604,7 @@ TRIAL("Decoder: every value reaches the document as its event") {
 TRIAL("Decoder: SGR reports in pixels (1016) give the cell of the pixel and the pixel itself, the wheel too; in cells again without") {
     Ear ear;
 
-    ear.decoder.pixels(Size{10, 20});
+    ear.decoder.set_pixel_cell(Size{10, 20});
 
     const std::vector<Heard> all = ear.decoder.fed("\x1b[<0;35;41M\x1b[<64;1;1M\x1b[<0;0;5M", ear.now);
 
@@ -619,10 +619,10 @@ TRIAL("Decoder: SGR reports in pixels (1016) give the cell of the pixel and the 
     SAME(wheeled->where, (Spot{0, 0}));
     SAME(wheeled->pixel, (std::optional<Spot>{Spot{0, 0}}));
 
-    ear.decoder.pixels(std::nullopt);
+    ear.decoder.set_pixel_cell(std::nullopt);
     SAME(ear.heard("\x1b[<0;35;41m"), std::string{"up left at 34,40"});
 
-    ear.decoder.pixels(Size{0, 20});
+    ear.decoder.set_pixel_cell(Size{0, 20});
 
     const std::vector<Heard> cells = ear.decoder.fed("\x1b[<0;5;6M", ear.now);
 
@@ -651,16 +651,16 @@ TRIAL("Decoder: the cell in pixels from the answer to 16t and from the size in-b
 TRIAL("Decoder: following measurements, a new cell counts at once for the pixel reports behind it") {
     Ear ear;
 
-    ear.decoder.pixels(Size{10, 20});
+    ear.decoder.set_pixel_cell(Size{10, 20});
 
     SAME(ear.heard("\x1b[6;10;5t\x1b[<0;12;25M"), std::string{"cell 5x10 | down left at 1,1"});
 
-    ear.decoder.following(true);
+    ear.decoder.set_following(true);
 
     SAME(ear.heard("\x1b[6;10;5t\x1b[<0;12;25M"), std::string{"cell 5x10 | down left at 2,2"});
     SAME(ear.heard("\x1b[<0;12;25m"), std::string{"up left at 2,2"});
 
-    ear.decoder.pixels(std::nullopt);
+    ear.decoder.set_pixel_cell(std::nullopt);
 
     SAME(ear.heard("\x1b[6;20;10t\x1b[<0;12;25M"), std::string{"cell 10x20 | down left at 11,24"});
 }

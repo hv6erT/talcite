@@ -22,7 +22,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     if (tal::media::format_of(given) == tal::media::Format::png && header && std::uint64_t{header->width} * header->height <= (1U << 16)) {
         try {
-            tal::media::pnging::pnged(given, [&](std::span<const std::byte> rgba, tal::media::Size seen, std::chrono::milliseconds) {
+            tal::media::pnging::decode_png(given, [&](std::span<const std::byte> rgba, tal::media::Size seen, std::chrono::milliseconds) {
                 if (!(seen == *header) || rgba.size() != std::size_t{seen.width} * seen.height * 4) std::terminate();
 
                 return true;
@@ -42,7 +42,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const tal::Bytes encoded = tal::media::encoded(tal::media::Pixels{{width, height}, {tal::media::Still{tal::Bytes(rgba.begin(), rgba.end()), {}}}});
     bool back = false;
 
-    tal::media::pnging::pnged(encoded, [&](std::span<const std::byte> again, tal::media::Size seen, std::chrono::milliseconds) {
+    tal::media::pnging::decode_png(encoded, [&](std::span<const std::byte> again, tal::media::Size seen, std::chrono::milliseconds) {
         if (!(seen == tal::media::Size{width, height}) || !std::equal(again.begin(), again.end(), rgba.begin(), rgba.end())) std::terminate();
 
         back = true;

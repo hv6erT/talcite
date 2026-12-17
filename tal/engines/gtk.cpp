@@ -376,7 +376,7 @@ void navigate(const Frame& frame) {
     view->network = from.u8() != 0;
     view->width = from.u32();
     view->height = from.u32();
-    from.ended();
+    from.check_ended();
 
     if (views.contains(view->number)) return answer_failure(frame.id, Trouble{Kind::other, "A view of that number is open."});
 
@@ -593,7 +593,7 @@ void handle_frame(const Frame& frame) {
 
                 view->width = from.u32();
                 view->height = from.u32();
-                from.ended();
+                from.check_ended();
 
                 if (view->sizing) answer_failure(*view->sizing, Trouble{Kind::other, "Another size was asked."});
 
@@ -638,13 +638,13 @@ void handle_frame(const Frame& frame) {
                 if (how == rendering::Going::address) {
                     const std::string address = from.text();
 
-                    from.ended();
+                    from.check_ended();
 
                     if (!allowed(*view, address)) return answer_failure(frame.id, Trouble{Kind::refused, "The view may not go there."});
 
                     webkit_web_view_load_uri(view->web, address.c_str());
                 } else {
-                    from.ended();
+                    from.check_ended();
 
                     if (how == rendering::Going::back) webkit_web_view_go_back(view->web);
                     else if (how == rendering::Going::forward) webkit_web_view_go_forward(view->web);
@@ -665,7 +665,7 @@ void handle_frame(const Frame& frame) {
                 const double x = from.f64();
                 const double y = from.f64();
 
-                from.ended();
+                from.check_ended();
 
                 const std::string call = frame.sort == Sort::click ? "tal.click(" : "tal.wheel(";
 
@@ -680,7 +680,7 @@ void handle_frame(const Frame& frame) {
                 const std::uint32_t letter = from.u32();
                 const std::uint8_t mods = from.u8();
 
-                from.ended();
+                from.check_ended();
 
                 return run_helper(*view, frame.id, "tal.key(" + literal(key_name(named)) + "," + std::to_string(letter) + "," + std::to_string(mods) + ")");
             }
@@ -691,7 +691,7 @@ void handle_frame(const Frame& frame) {
 
                 const std::string text = from.text();
 
-                from.ended();
+                from.check_ended();
 
                 return run_helper(*view, frame.id, "tal.type(" + literal(text) + ")");
             }
@@ -702,7 +702,7 @@ void handle_frame(const Frame& frame) {
 
                 const double factor = from.f64();
 
-                from.ended();
+                from.check_ended();
 
                 if (!(factor >= 0.25 && factor <= 5)) return answer_failure(frame.id, Trouble{Kind::other, "A zoom out of range."});
 

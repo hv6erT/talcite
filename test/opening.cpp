@@ -79,7 +79,7 @@ template <typename T>
 T answered(Loop& loop, Promise<T> asked, std::source_location where = std::source_location::current()) {
     Promise<Outcome<T>> waiting = std::move(asked).outcome();
 
-    tal::testing::waited(where.file_name(), static_cast<int>(where.line()), "no answer", loop, [&waiting] { return waiting.ready(); });
+    tal::testing::wait_until(where.file_name(), static_cast<int>(where.line()), "no answer", loop, [&waiting] { return waiting.ready(); });
 
     return std::move(waiting).get().value();
 }

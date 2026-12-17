@@ -35,7 +35,7 @@ public:
 
     // Up to `much` bytes from `at`, from the head when they lie in it.
     Task<Bytes> read(std::uint64_t at, std::size_t much) override {
-        co_await loaded();
+        co_await load_head();
 
         if (at <= head_.size() && much <= head_.size() - at) {
             const auto from = static_cast<std::ptrdiff_t>(at);
@@ -48,13 +48,13 @@ public:
 
     // The head of the file, read the first time it is asked for.
     [[nodiscard]] Task<Bytes> head() {
-        co_await loaded();
+        co_await load_head();
         co_return head_;
     }
 
 private:
     // Reads the head, once.
-    Task<void> loaded() {
+    Task<void> load_head() {
         if (read_) co_return;
 
         head_ = co_await file_.read(0, head_size);

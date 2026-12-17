@@ -22,7 +22,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (header && std::uint64_t{header->width} * header->height > (1U << 16)) return 0;
 
     try {
-        tal::media::jpeging::jpeged(given, [&](std::span<const std::byte> rgba, tal::media::Size seen, std::chrono::milliseconds) {
+        tal::media::jpeging::decode_jpeg(given, [&](std::span<const std::byte> rgba, tal::media::Size seen, std::chrono::milliseconds) {
             if (rgba.size() != std::size_t{seen.width} * seen.height * 4) std::terminate();
 
             if (header && !(seen == *header)) std::terminate();

@@ -9,6 +9,6 @@ namespace tal::testing {
 
 using Making = std::function<std::shared_ptr<net::Tls>(net::Credentials)>;
 
-void handshaken(const Making& made);
+void check_handshakes(const Making& made);
 
 }

@@ -28,7 +28,7 @@ using tal::Look;
 using tal::Surface;
 using tal::media::Pixels;
 using tal::media::Still;
-using tal::mosaicking::drawn;
+using tal::mosaicking::draw_mosaic;
 using tal::mosaicking::grain;
 
 // The paper of the cells before a picture is drawn on them.
@@ -111,7 +111,7 @@ Drawn one(const Pixels& what, Blocks kind, const Look& under = {}, Colors colors
     Surface made = laid({1, 1});
     tal::Canvas all = made.canvas({{0, 0}, {1, 1}});
 
-    drawn(all, {0, 0}, what, 0, kind, under, colors, unicode);
+    draw_mosaic(all, {0, 0}, what, 0, kind, under, colors, unicode);
 
     return {made.at({0, 0}), !made.damaged().empty()};
 }
@@ -255,8 +255,8 @@ TRIAL("Mosaic: each cell takes its own piece of the image, from the place given"
     tal::Canvas on_two = two.canvas({{0, 0}, {2, 1}});
     tal::Canvas on_three = three.canvas({{0, 0}, {3, 3}});
 
-    drawn(on_two, {0, 0}, held({4, 3}, halves), 0, Blocks::sextants);
-    drawn(on_three, {1, 2}, held({2, 3}, flat({2, 3}, 10, 20, 30)), 0, Blocks::sextants);
+    draw_mosaic(on_two, {0, 0}, held({4, 3}, halves), 0, Blocks::sextants);
+    draw_mosaic(on_three, {1, 2}, held({2, 3}, flat({2, 3}, 10, 20, 30)), 0, Blocks::sextants);
 
     OUGHT(two.at({0, 0}).cluster == "█" && two.at({0, 0}).look.ink == (Color{0, 0, 0}));
     OUGHT(two.at({1, 0}).cluster == "█" && two.at({1, 0}).look.ink == (Color{255, 0, 0}));
@@ -272,9 +272,9 @@ TRIAL("Mosaic: nothing to draw: an empty image, a frame out of range, less than 
     Surface made = laid({1, 1});
     tal::Canvas all = made.canvas({{0, 0}, {1, 1}});
 
-    drawn(all, {0, 0}, held({2, 3}, flat({2, 3}, 255, 0, 0)), 7, Blocks::sextants);
-    drawn(all, {0, 0}, held({1, 1}, flat({1, 1}, 255, 0, 0)), 0, Blocks::sextants);
-    drawn(all, {0, 0}, held({2, 2}, flat({2, 2}, 255, 0, 0)), 0, Blocks::sextants);
+    draw_mosaic(all, {0, 0}, held({2, 3}, flat({2, 3}, 255, 0, 0)), 7, Blocks::sextants);
+    draw_mosaic(all, {0, 0}, held({1, 1}, flat({1, 1}, 255, 0, 0)), 0, Blocks::sextants);
+    draw_mosaic(all, {0, 0}, held({2, 2}, flat({2, 2}, 255, 0, 0)), 0, Blocks::sextants);
 
     OUGHT(made.damaged().empty());
 }
@@ -326,8 +326,8 @@ TRIAL("Mosaic: monochrome with transparency is the silhouette of what is seen") 
     tal::Canvas on_colored = colored.canvas({{0, 0}, {2, 1}});
     tal::Canvas on_mono = mono.canvas({{0, 0}, {2, 1}});
 
-    drawn(on_colored, {0, 0}, held({4, 3}, bytes), 0, Blocks::sextants, {}, Colors::rgb, true);
-    drawn(on_mono, {0, 0}, held({4, 3}, bytes), 0, Blocks::sextants, {}, Colors::mono, true);
+    draw_mosaic(on_colored, {0, 0}, held({4, 3}, bytes), 0, Blocks::sextants, {}, Colors::rgb, true);
+    draw_mosaic(on_mono, {0, 0}, held({4, 3}, bytes), 0, Blocks::sextants, {}, Colors::mono, true);
 
     OUGHT(colored.at({1, 0}).cluster != "█");
     SAME(mono.at({1, 0}).cluster, std::string{"█"});

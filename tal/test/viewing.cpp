@@ -151,7 +151,7 @@ public:
     }
 
     // Tells that `many` rows from `at` changed, without changing them.
-    void touched(std::size_t at, std::size_t many) { tell(Changes{Changes::Kind::changed, at, many}); }
+    void touch_rows(std::size_t at, std::size_t many) { tell(Changes{Changes::Kind::changed, at, many}); }
 
     // Keeps the first `many` rows and tells a reset.
     void reset(std::size_t many) {
@@ -310,7 +310,7 @@ TRIAL("List: only the rows that changed are painted") {
     SAME(shown.asked(), std::size_t{1});
     SAME(shown.scene.row(2), std::string{"near        "});
 
-    shown.rows->touched(0, 3);
+    shown.rows->touch_rows(0, 3);
     shown.scene.wait(0ms);
 
     SAME(shown.asked(), std::size_t{2});

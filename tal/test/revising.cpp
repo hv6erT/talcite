@@ -502,7 +502,7 @@ struct Revised {
     tal::wait(loop, tal::fs::write(file, raw));
 
     try {
-        tal::wait(loop, meta::revised(file, revision));
+        tal::wait(loop, meta::revise(file, revision));
     } catch (const tal::Trouble& why) {
         made.refused = std::string{tal::spoken(why.kind())};
     }
@@ -522,7 +522,7 @@ struct Revised {
 }
 
 // The fields of `one` without its title, and with `title` when it is not empty.
-void titled(meta::Description& one, const std::string& title) {
+void set_title(meta::Description& one, const std::string& title) {
     std::erase_if(one.fields, [](const meta::Field& field) { return field.key == "TITLE"; });
 
     if (!title.empty()) one.fields.insert(one.fields.begin(), meta::Field{meta::Scheme::matroska, "TITLE", title});
@@ -547,7 +547,7 @@ TRIAL("Revising: a shorter title written in place, a Void after it") {
         const Revised got = revised(raw, retitled(title));
         meta::Description wanted = described(raw);
 
-        titled(wanted, title);
+        set_title(wanted, title);
 
         SAME(got.refused, std::string{});
         SAME(got.bytes.size(), raw.size());
@@ -564,7 +564,7 @@ TRIAL("Revising: a size written in fewer bytes makes room") {
     const Revised got = revised(raw, retitled("Filmowy"));
     meta::Description wanted = described(raw);
 
-    titled(wanted, "Filmowy");
+    set_title(wanted, "Filmowy");
 
     SAME(got.refused, std::string{});
     SAME(got.bytes.size(), raw.size());
@@ -579,7 +579,7 @@ TRIAL("Revising: one byte left over goes into a longer size") {
     const Revised got = revised(raw, retitled("Fil"));
     meta::Description wanted = described(raw);
 
-    titled(wanted, "Fil");
+    set_title(wanted, "Fil");
 
     SAME(got.refused, std::string{});
     SAME(got.bytes.size(), raw.size());
@@ -593,7 +593,7 @@ TRIAL("Revising: an empty title takes it away") {
     const Revised got = revised(raw, retitled(""));
     meta::Description wanted = described(raw);
 
-    titled(wanted, "");
+    set_title(wanted, "");
 
     SAME(got.refused, std::string{});
     SAME(got.bytes.size(), raw.size());
@@ -708,7 +708,7 @@ TRIAL("Revising: a Segment of unknown size") {
     const Revised got = revised(raw, revision);
     meta::Description wanted = described(raw);
 
-    titled(wanted, "Film o wiele dłuższy");
+    set_title(wanted, "Film o wiele dłuższy");
 
     SAME(got.refused, std::string{});
     OUGHT(got.bytes.size() > raw.size());
@@ -830,7 +830,7 @@ TRIAL("Revising: a file of ffmpeg revised and revised back") {
     const meta::Description before = described(raw);
     meta::Description wanted = before;
 
-    titled(wanted, "Gorączka");
+    set_title(wanted, "Gorączka");
     wanted.streams[1].name = "Lektor PL";
     wanted.streams[1].language = "pl-PL";
     wanted.streams[1].by_default = false;

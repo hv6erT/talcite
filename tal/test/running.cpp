@@ -205,7 +205,7 @@ TRIAL("Running: a wait that never comes fails with the condition") {
     const auto began = std::chrono::steady_clock::now();
 
     try {
-        tal::testing::waited(__FILE__, __LINE__, "never came: false", loop, [] { return false; }, 80ms);
+        tal::testing::wait_until(__FILE__, __LINE__, "never came: false", loop, [] { return false; }, 80ms);
     } catch (const tal::testing::Failed& why) {
         said = why.what();
     }
@@ -247,7 +247,7 @@ TRIAL("Running: came gives up at its deadline, and SOON fails with the condition
     std::string said;
 
     try {
-        tal::testing::waited(__FILE__, __LINE__, "never came: false", [] { return false; }, 60ms);
+        tal::testing::wait_until(__FILE__, __LINE__, "never came: false", [] { return false; }, 60ms);
     } catch (const tal::testing::Failed& why) {
         said = why.what();
     }

@@ -134,7 +134,7 @@ struct Head {
 }
 
 // Appends `value` to `out` in `many` bytes, the highest first.
-void big(Bytes& out, std::uint64_t value, std::size_t many) {
+void put_big(Bytes& out, std::uint64_t value, std::size_t many) {
     for (std::size_t at = many; at > 0; --at) out.push_back(static_cast<std::byte>(value >> (8 * (at - 1)) & 0xFFu));
 }
 
@@ -158,7 +158,7 @@ void big(Bytes& out, std::uint64_t value, std::size_t many) {
 
     Bytes made;
 
-    big(made, size | std::uint64_t{1} << (7 * length), length);
+    put_big(made, size | std::uint64_t{1} << (7 * length), length);
 
     return made;
 }
@@ -170,7 +170,7 @@ void big(Bytes& out, std::uint64_t value, std::size_t many) {
 [[nodiscard]] Bytes element(std::uint32_t id, std::span<const std::byte> body, std::size_t length = 0) {
     Bytes made;
 
-    big(made, id, needed(id));
+    put_big(made, id, needed(id));
 
     const Bytes size = size_bytes(body.size(), length);
 
@@ -184,7 +184,7 @@ void big(Bytes& out, std::uint64_t value, std::size_t many) {
 [[nodiscard]] Bytes number_element(std::uint32_t id, std::uint64_t value) {
     Bytes body;
 
-    big(body, value, needed(value));
+    put_big(body, value, needed(value));
 
     return element(id, body);
 }
@@ -249,7 +249,7 @@ struct Piece {
 
 // The pieces `parts` with every child of `id` taken away, and `made`, when given, put where the
 // first of them stood (at the end when there was none).
-void replaced(std::vector<Piece>& parts, std::uint32_t id, std::optional<Bytes> made) {
+void replace_children(std::vector<Piece>& parts, std::uint32_t id, std::optional<Bytes> made) {
     const auto first = std::find_if(parts.begin(), parts.end(), [id](const Piece& one) { return one.id == id; });
     const auto at = static_cast<std::size_t>(first - parts.begin());
 
@@ -278,7 +278,7 @@ void replaced(std::vector<Piece>& parts, std::uint32_t id, std::optional<Bytes> 
 [[nodiscard]] Bytes info_revised(std::span<const std::byte> body, const std::string& title) {
     std::vector<Piece> parts = pieces_of(body);
 
-    replaced(parts, segment_title, title.empty() ? std::nullopt : std::optional{text_element(segment_title, title)});
+    replace_children(parts, segment_title, title.empty() ? std::nullopt : std::optional{text_element(segment_title, title)});
 
     return sealed(info, std::move(parts));
 }
@@ -289,18 +289,18 @@ void replaced(std::vector<Piece>& parts, std::uint32_t id, std::optional<Bytes> 
 [[nodiscard]] Bytes entry_revised(std::span<const std::byte> body, const TrackRevision& revision) {
     std::vector<Piece> parts = pieces_of(body);
 
-    if (revision.name) replaced(parts, track_name, revision.name->empty() ? std::nullopt : std::optional{text_element(track_name, *revision.name)});
+    if (revision.name) replace_children(parts, track_name, revision.name->empty() ? std::nullopt : std::optional{text_element(track_name, *revision.name)});
 
-    if (revision.language) replaced(parts, language, text_element(language, *revision.language));
+    if (revision.language) replace_children(parts, language, text_element(language, *revision.language));
 
-    if (revision.language_bcp47) replaced(parts, language_bcp47, text_element(language_bcp47, *revision.language_bcp47));
-    else if (revision.language) replaced(parts, language_bcp47, std::nullopt);
+    if (revision.language_bcp47) replace_children(parts, language_bcp47, text_element(language_bcp47, *revision.language_bcp47));
+    else if (revision.language) replace_children(parts, language_bcp47, std::nullopt);
 
     const std::array<std::pair<std::uint32_t, std::optional<bool>>, 4> flags{
         {{flag_default, revision.by_default}, {flag_forced, revision.forced}, {flag_hearing_impaired, revision.hearing_impaired}, {flag_commentary, revision.commentary}}};
 
     for (const auto& [id, value] : flags)
-        if (value) replaced(parts, id, number_element(id, *value ? 1 : 0));
+        if (value) replace_children(parts, id, number_element(id, *value ? 1 : 0));
 
     return sealed(track_entry, std::move(parts));
 }
@@ -344,7 +344,7 @@ void replaced(std::vector<Piece>& parts, std::uint32_t id, std::optional<Bytes> 
     } else {
         std::vector<Piece> inner = pieces_of(body_of(*display));
 
-        replaced(inner, chap_string, text_element(chap_string, title));
+        replace_children(inner, chap_string, text_element(chap_string, title));
         display->bytes = sealed(chapter_display, std::move(inner));
     }
 
@@ -457,7 +457,7 @@ void replaced(std::vector<Piece>& parts, std::uint32_t id, std::optional<Bytes> 
         for (const auto& [which, at] : moved) {
             if (id != which) continue;
 
-            replaced(inner, seek_position, number_element(seek_position, at));
+            replace_children(inner, seek_position, number_element(seek_position, at));
             part.bytes = sealed(seek, std::move(inner));
             placed.push_back(which);
 
@@ -471,7 +471,7 @@ void replaced(std::vector<Piece>& parts, std::uint32_t id, std::optional<Bytes> 
         Bytes inner;
         Bytes id;
 
-        big(id, which, needed(which));
+        put_big(id, which, needed(which));
 
         const Bytes named = element(seek_id, id);
         const Bytes position = number_element(seek_position, at);
@@ -663,7 +663,7 @@ struct Layout {
 // another format, for an element too large or a change that has no room; malformed for a broken
 // file; missing for a track or chapter there is not, or an element the revision needs; busy when
 // the file changed meanwhile; and the files' own.
-Task<void> revised(Path where, Revision revision, Port<fs::Files> files) {
+Task<void> revise(Path where, Revision revision, Port<fs::Files> files) {
     where = co_await files->canonical(where);
 
     const std::optional<fs::Entry> before = co_await files->look(where);

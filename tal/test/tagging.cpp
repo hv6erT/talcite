@@ -157,13 +157,13 @@ struct Remembering {
     Remembering& operator=(const Remembering&) = delete;
 };
 
-// The least a `need` loads set to `least` bytes while it lives.
+// The least a `load` loads set to `least` bytes while it lives.
 struct Narrowed {
     // Sets the window.
-    explicit Narrowed(std::size_t least) { meta::tagging::windowed(least); }
+    explicit Narrowed(std::size_t least) { meta::tagging::set_window(least); }
 
     // Gives the window its size back.
-    ~Narrowed() { meta::tagging::windowed(meta::tagging::window); }
+    ~Narrowed() { meta::tagging::set_window(meta::tagging::window); }
 
     Narrowed(const Narrowed&) = delete;
     Narrowed& operator=(const Narrowed&) = delete;
@@ -1624,7 +1624,7 @@ constexpr std::string_view flac_coverart =
     "85fe5ab99a5c906adc3ae4f3c8ba320c02296d9d42957695a6697e47aff5e600102a";
 
 // Appends a size as the four synchsafe bytes of ID3v2.4, seven bits in each.
-void safe(Bytes& into, std::size_t size) {
+void put_synchsafe(Bytes& into, std::size_t size) {
     for (const int shift : {21, 14, 7, 0}) into.push_back(std::byte{static_cast<std::uint8_t>((size >> shift) & 0x7F)});
 }
 
@@ -1679,10 +1679,10 @@ void safe(Bytes& into, std::size_t size) {
 
     for (const char one : id) frame.push_back(static_cast<std::byte>(one));
 
-    safe(frame, 4 + packed.size());
+    put_synchsafe(frame, 4 + packed.size());
     frame.push_back(std::byte{0x00});
     frame.push_back(std::byte{0x09});
-    safe(frame, 2 + matches * 258);
+    put_synchsafe(frame, 2 + matches * 258);
     frame.insert(frame.end(), packed.begin(), packed.end());
 
     return frame;
@@ -1725,10 +1725,10 @@ void safe(Bytes& into, std::size_t size) {
 
     for (const char one : id) frame.push_back(static_cast<std::byte>(one));
 
-    safe(frame, 4 + packed.size());
+    put_synchsafe(frame, 4 + packed.size());
     frame.push_back(std::byte{0x00});
     frame.push_back(std::byte{0x09});
-    safe(frame, content.size());
+    put_synchsafe(frame, content.size());
     frame.insert(frame.end(), packed.begin(), packed.end());
 
     return frame;
@@ -1743,7 +1743,7 @@ void safe(Bytes& into, std::size_t size) {
 
     Bytes made = lump("494433040000");
 
-    safe(made, all.size());
+    put_synchsafe(made, all.size());
     made.insert(made.end(), all.begin(), all.end());
 
     return made;
@@ -2170,7 +2170,7 @@ TRIAL("Meta: what a description holds has a budget, a long key counted with ever
 
         Bytes frame = lump("54585858");
 
-        safe(frame, content.size());
+        put_synchsafe(frame, content.size());
         frame.push_back(std::byte{0x00});
         frame.push_back(std::byte{0x00});
         frame.insert(frame.end(), content.begin(), content.end());
@@ -2180,7 +2180,7 @@ TRIAL("Meta: what a description holds has a budget, a long key counted with ever
         Bytes file = lump("494433040000");
         Bytes old(128, std::byte{0x00});
 
-        safe(file, frame.size());
+        put_synchsafe(file, frame.size());
         file.insert(file.end(), frame.begin(), frame.end());
 
         for (const auto& [at, one] : std::vector<std::pair<std::size_t, std::string_view>>{{0, "TAG"}, {3, "Tytul"}})
@@ -2247,9 +2247,9 @@ TRIAL("Meta: the collector holds streams, pictures and fields within one budget,
     meta::Description seen;
     meta::tagging::Gathered aside{seen, out};
 
-    for (std::size_t at = 0; at < meta::tagging::most_held / (sizeof(meta::Field) + 1000); ++at) out.field(Scheme::id3v2, std::string(1000, 'k'), std::string{});
+    for (std::size_t at = 0; at < meta::tagging::most_held / (sizeof(meta::Field) + 1000); ++at) out.add_field(Scheme::id3v2, std::string(1000, 'k'), std::string{});
 
-    aside.field(Scheme::id3v1, "TITLE", std::string(1000, 'v'));
+    aside.add_field(Scheme::id3v1, "TITLE", std::string(1000, 'v'));
 
     OUGHT(seen.fields.empty());
     OUGHT(seen.damaged);
@@ -4212,8 +4212,8 @@ TRIAL("Meta: every truncation and every flipped byte of the sample files") {
     OUGHT(tried > 12000);
 }
 
-// The readers reach the file only through `need` and `take`; the least a `need` loads is shrunk to
-// a byte, so that a read no `need` covered stops a debug build instead of finding its bytes in a
+// The readers reach the file only through `load` and `take`; the least a `load` loads is shrunk to
+// a byte, so that a read no `load` covered stops a debug build instead of finding its bytes in a
 // window loaded for something else. Every sample whole and cut short must read alike either way.
 TRIAL("Meta: with a window of a byte every sample reads alike, each read loaded before it") {
     std::size_t tried = 0;
@@ -4249,19 +4249,19 @@ TRIAL("Meta: with a window of a byte every sample reads alike, each read loaded 
     OUGHT(tried > 500);
 }
 
-// The cursor reaches the file only when its window lacks the bytes: the first `need` loads the
+// The cursor reaches the file only when its window lacks the bytes: the first `load` loads the
 // whole small file, and later needs, reads and takes inside it come from memory.
 TRIAL("Meta: a walk reads the file once for what its window holds") {
     tal::Loop loop;
     Counted from{lump("000102030405060708090a0b0c0d0e0f"), 16};
     meta::tagging::Walk walk = tal::wait(loop, meta::tagging::Walk::over(from));
 
-    tal::wait(loop, walk.need(4));
+    tal::wait(loop, walk.load(4));
 
     SAME(from.reads(), std::size_t{1});
     SAME(walk.u8(), std::uint8_t{0});
 
-    tal::wait(loop, walk.need(4));
+    tal::wait(loop, walk.load(4));
 
     SAME(walk.be32(), std::uint32_t{0x01020304});
     OUGHT(tal::wait(loop, walk.take(8)) == lump("05060708090a0b0c"));
@@ -4269,7 +4269,7 @@ TRIAL("Meta: a walk reads the file once for what its window holds") {
     OUGHT(!walk.spoiled());
 }
 
-// A file shorter than its size said, as when it shrank while read: a `need` or a `take` that comes
+// A file shorter than its size said, as when it shrank while read: a `load` or a `take` that comes
 // back short moves the bound to where the file ends and sets the flag, so that nothing after it
 // reads past what there is.
 TRIAL("Meta: a walk over a file that shrank ends where the file ends, with the flag") {
@@ -4277,7 +4277,7 @@ TRIAL("Meta: a walk over a file that shrank ends where the file ends, with the f
     Counted from{lump("000102030405"), 16};
     meta::tagging::Walk loaded = tal::wait(loop, meta::tagging::Walk::over(from));
 
-    tal::wait(loop, loaded.need(4));
+    tal::wait(loop, loaded.load(4));
 
     SAME(loaded.end(), std::uint64_t{6});
     OUGHT(loaded.spoiled());
@@ -4297,11 +4297,11 @@ TRIAL("Meta: a piece of a walk keeps its window after the walk loads the next") 
     Counted from{lump("000102030405060708090a0b0c0d0e0f"), 16};
     meta::tagging::Walk walk = tal::wait(loop, meta::tagging::Walk::over(from));
 
-    tal::wait(loop, walk.need(4));
+    tal::wait(loop, walk.load(4));
 
     meta::tagging::Walk piece = walk.part(4);
 
-    tal::wait(loop, walk.need(4));
+    tal::wait(loop, walk.load(4));
 
     SAME(walk.be32(), std::uint32_t{0x04050607});
     SAME(piece.be32(), std::uint32_t{0x00010203});
@@ -4319,7 +4319,7 @@ TRIAL("Meta: a walk peeks only into its window") {
     OUGHT(!walk.ahead(std::string_view{"\x00", 1}));
 
     walk.seek(8);
-    tal::wait(loop, walk.need(4));
+    tal::wait(loop, walk.load(4));
 
     OUGHT(walk.ahead("\x08\x09\x0a\x0b"));
     OUGHT(!walk.ahead("\x08\x09\x0a\x0b\x0c"));
@@ -4355,14 +4355,14 @@ TRIAL("Meta: the whole way through a file on a disk in memory, the program's por
 
 namespace {
 
-// `raw` written as `name` on a disk in memory, changed by `edit` (`meta::written`), read back.
+// `raw` written as `name` on a disk in memory, changed by `edit` (`meta::write_edit`), read back.
 [[nodiscard]] Bytes rewritten(const Bytes& raw, const meta::Edit& edit, const std::string& name, std::vector<meta::Change> changes = {}) {
     const Remembering memory;
     tal::Loop loop;
     const tal::Path file{"/" + name};
 
     tal::wait(loop, tal::fs::write(file, raw));
-    tal::wait(loop, meta::written(file, edit, std::move(changes)));
+    tal::wait(loop, meta::write_edit(file, edit, std::move(changes)));
 
     return tal::wait(loop, tal::fs::read(file)).value();
 }
@@ -4814,14 +4814,14 @@ TRIAL("Meta: fields of sound written by their keys") {
     tal::wait(loop, tal::fs::write(m4a_path, lump(m4a_file)));
     tal::wait(loop, tal::fs::write(flac_path, lump(flac_file)));
 
-    THREW(tal::wait(loop, meta::written(mp3_path, none, {{Scheme::id3v2, "APIC", {std::string{"x"}}}})));
-    THREW(tal::wait(loop, meta::written(mp3_path, none, {{Scheme::vorbis, "TITLE", {std::string{"x"}}}})));
-    THREW(tal::wait(loop, meta::written(mp3_path, none, {{Scheme::vorbis, "TIT2", {std::string{"x"}}}})));
-    THREW(tal::wait(loop, meta::written(m4a_path, none, {{Scheme::itunes, "aART", {std::string{"x"}}}})));
-    THREW(tal::wait(loop, meta::written(flac_path, none, {{Scheme::vorbis, "A=B", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::write_edit(mp3_path, none, {{Scheme::id3v2, "APIC", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::write_edit(mp3_path, none, {{Scheme::vorbis, "TITLE", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::write_edit(mp3_path, none, {{Scheme::vorbis, "TIT2", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::write_edit(m4a_path, none, {{Scheme::itunes, "aART", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::write_edit(flac_path, none, {{Scheme::vorbis, "A=B", {std::string{"x"}}}})));
     SAME(tal::wait(loop, tal::fs::read(mp3_path)), lump(mp3_v24));
 
-    THREW(tal::wait(loop, meta::written(flac_path, none, {{Scheme::vorbis, "SOURCE", {std::string{"x"}}}, {Scheme::exif, "Artist", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::write_edit(flac_path, none, {{Scheme::vorbis, "SOURCE", {std::string{"x"}}}, {Scheme::exif, "Artist", {std::string{"x"}}}})));
     SAME(tal::wait(loop, tal::fs::read(flac_path)), lump(flac_file));
 }
 
@@ -4851,7 +4851,7 @@ TRIAL("Meta: fields by key replace their own kind and nothing else") {
 
     tal::wait(loop, tal::fs::write(m4a_path, lump(m4a_file)));
 
-    THREW(tal::wait(loop, meta::written(m4a_path, none, {{Scheme::itunes, "----::SOURCE", {std::string{"x"}}}})));
+    THREW(tal::wait(loop, meta::write_edit(m4a_path, none, {{Scheme::itunes, "----::SOURCE", {std::string{"x"}}}})));
 }
 
 TRIAL("Meta: tags of sound are not written where there is no sound") {
@@ -4864,7 +4864,7 @@ TRIAL("Meta: tags of sound are not written where there is no sound") {
 
     tal::wait(loop, tal::fs::write(tal::Path{"/t.txt"}, tal::bytes("plain text, no tags")));
 
-    THREW(tal::wait(loop, meta::written(tal::Path{"/t.txt"}, edit)));
+    THREW(tal::wait(loop, meta::write_edit(tal::Path{"/t.txt"}, edit)));
 }
 
 // A write of the tags of sound cut off anywhere, as by a disk that fills up, leaves the file as it
@@ -4898,7 +4898,7 @@ TRIAL("Meta: tags of sound cut off while written leave the file as it was") {
             tal::wait(loop, tal::fs::write(file, raw));
 
             try {
-                tal::wait(loop, meta::written(file, edit));
+                tal::wait(loop, meta::write_edit(file, edit));
             } catch (const tal::Trouble& why) {
                 said = why.what();
             }
@@ -4958,20 +4958,20 @@ TRIAL("Meta: the colours of a container over those of its stream") {
     const meta::Colour container{.primaries = 1, .full_range = true};
     const meta::Colour stream{.primaries = 9, .transfer = 16, .matrix = 9, .full_range = false, .brightest_content = 1000};
 
-    meta::tagging::coloured(container, made, true);
-    meta::tagging::coloured(stream, made, false);
+    meta::tagging::put_colours(container, made, true);
+    meta::tagging::put_colours(stream, made, false);
 
     OUGHT(made.colour == (meta::Colour{.primaries = 1, .transfer = 16, .matrix = 9, .full_range = true, .brightest_content = 1000}));
     OUGHT(made.transfer == meta::Transfer::pq);
 
-    meta::tagging::coloured(meta::Colour{.transfer = 18}, made, true);
-    meta::tagging::coloured(meta::Colour{.transfer = 1, .matrix = 1}, made, false);
+    meta::tagging::put_colours(meta::Colour{.transfer = 18}, made, true);
+    meta::tagging::put_colours(meta::Colour{.transfer = 1, .matrix = 1}, made, false);
 
     OUGHT(made.colour && made.colour->transfer == 18 && made.colour->matrix == 9 && made.transfer == meta::Transfer::hlg);
 
     meta::Stream plain;
 
-    meta::tagging::coloured(meta::Colour{}, plain, false);
+    meta::tagging::put_colours(meta::Colour{}, plain, false);
 
     OUGHT(!plain.colour && !plain.transfer);
 

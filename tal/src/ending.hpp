@@ -2,6 +2,6 @@
 
 namespace tal::detail {
 
-void ended_again();
+void end_again();
 
 }

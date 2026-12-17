@@ -47,7 +47,7 @@ std::string unfit_forms(const std::vector<std::string>& road, const json::Value&
 
 // The names in the object of plural forms `given` that are not forms `language` uses, each as a
 // problem.
-void unused_forms(const std::vector<std::string>& road, const json::Value& given, const text::Language& language, std::vector<Problem>& problems) {
+void report_unused_forms(const std::vector<std::string>& road, const json::Value& given, const text::Language& language, std::vector<Problem>& problems) {
     const std::vector<text::Plural> used = text::plurals(language);
 
     for (std::size_t at = 0; at < given.size(); ++at) {
@@ -61,7 +61,7 @@ void unused_forms(const std::vector<std::string>& road, const json::Value& given
 
 // The entries under the English object `one` at `road`, in the order of the text, with the
 // problems of their shape.
-void walked(const json::Value& one, std::vector<std::string>& road, std::vector<Entry>& made, std::vector<Problem>& problems) {
+void gather_entries(const json::Value& one, std::vector<std::string>& road, std::vector<Entry>& made, std::vector<Problem>& problems) {
     const text::Language english{"en-US"};
 
     for (std::size_t at = 0; at < one.size(); ++at) {
@@ -87,10 +87,10 @@ void walked(const json::Value& one, std::vector<std::string>& road, std::vector<
 
             if (const std::string why = unfit_forms(road, value, many, english); !why.empty()) problems.push_back(placed(value, why));
 
-            unused_forms(road, value, english, problems);
+            report_unused_forms(road, value, english, problems);
             made.push_back(Entry{road, Shape::counted, many, &value});
         } else {
-            walked(value, road, made, problems);
+            gather_entries(value, road, made, problems);
         }
 
         road.pop_back();
@@ -99,7 +99,7 @@ void walked(const json::Value& one, std::vector<std::string>& road, std::vector<
 
 // The texts `given` of `language` beside the English object `english` at `road`: names English
 // does not have, texts it has and `given` lacks, and texts that cannot stand for the English ones.
-void matched(const json::Value& english, const json::Value& given, std::vector<std::string>& road, const std::map<std::string, const Entry*>& known,
+void match_texts(const json::Value& english, const json::Value& given, std::vector<std::string>& road, const std::map<std::string, const Entry*>& known,
              const text::Language& language, std::vector<Problem>& problems) {
     if (given.kind() != json::Kind::object) {
         problems.push_back(placed(given, road.empty() ? std::string{"the texts are not an object"} : quoted(road) + " is not an object"));
@@ -122,10 +122,10 @@ void matched(const json::Value& english, const json::Value& given, std::vector<s
         if (const json::Value* ours = given.find(road.back()); ours == nullptr) {
             problems.push_back(placed(given, quoted(road) + " is missing"));
         } else if (theirs.kind() == json::Kind::object && !forms(theirs)) {
-            matched(theirs, *ours, road, known, language, problems);
+            match_texts(theirs, *ours, road, known, language, problems);
         } else if (const auto entry = known.find(joined(road)); entry != known.end()) {
             if (const std::string why = unfit(*entry->second, *ours, language); !why.empty()) problems.push_back(placed(*ours, why));
-            else if (entry->second->shape == Shape::counted) unused_forms(road, *ours, language, problems);
+            else if (entry->second->shape == Shape::counted) report_unused_forms(road, *ours, language, problems);
         }
 
         road.pop_back();
@@ -134,7 +134,7 @@ void matched(const json::Value& english, const json::Value& given, std::vector<s
 
 // The name of the language in `document` (`meta.name`), when it is there as a text but empty, as
 // a problem.
-void named(const json::Value& document, std::vector<Problem>& problems) {
+void check_name(const json::Value& document, std::vector<Problem>& problems) {
     const json::Value* name = found(document, {"meta", "name"});
 
     if (name != nullptr && name->kind() == json::Kind::string && name->string().empty())
@@ -204,13 +204,13 @@ std::vector<Entry> entries(const json::Value& english, std::vector<Problem>& pro
 
     std::vector<std::string> road;
 
-    walked(english, road, made, found_now);
+    gather_entries(english, road, made, found_now);
 
     const json::Value* name = found(english, {"meta", "name"});
 
     if (name == nullptr) found_now.push_back(placed(english, "\"meta.name\" is missing"));
     else if (name->kind() != json::Kind::string) found_now.push_back(placed(*name, "\"meta.name\" is not a text"));
-    else named(english, found_now);
+    else check_name(english, found_now);
 
     for (Problem& one : ordered(std::move(found_now))) problems.push_back(std::move(one));
 
@@ -262,9 +262,9 @@ std::vector<Problem> compared(const json::Value& given, const json::Value& engli
 
     std::vector<std::string> road;
 
-    if (english.kind() == json::Kind::object) matched(english, given, road, known, language, problems);
+    if (english.kind() == json::Kind::object) match_texts(english, given, road, known, language, problems);
 
-    if (given.kind() == json::Kind::object) named(given, problems);
+    if (given.kind() == json::Kind::object) check_name(given, problems);
 
     return ordered(std::move(problems));
 }

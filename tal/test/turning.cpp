@@ -72,7 +72,7 @@ public:
 
         if (!said_ && (!answering_ || heard_)) {
             said_ = true;
-            framed(tal::bytes("CZESC"));
+            append_record(tal::bytes("CZESC"));
         }
 
         return std::exchange(out_, {});
@@ -83,14 +83,14 @@ public:
         if (poison_) given = tal::bytes("TRUCIZNA");
 
         for (std::size_t at = 0; at < given.size(); at += 255)
-            framed(Bytes{given.begin() + static_cast<std::ptrdiff_t>(at), given.begin() + static_cast<std::ptrdiff_t>(std::min(at + 255, given.size()))});
+            append_record(Bytes{given.begin() + static_cast<std::ptrdiff_t>(at), given.begin() + static_cast<std::ptrdiff_t>(std::min(at + 255, given.size()))});
     }
 
     // The plaintext so far.
     [[nodiscard]] Bytes read() override { return std::exchange(plain_, {}); }
 
     // The goodbye.
-    void close() override { framed(tal::bytes("ZAMKNIJ")); }
+    void close() override { append_record(tal::bytes("ZAMKNIJ")); }
 
     // Whether the other side said goodbye.
     [[nodiscard]] bool closed() const override { return closed_; }
@@ -100,7 +100,7 @@ public:
 
 private:
     // Appends the record of `what`.
-    void framed(const Bytes& what) {
+    void append_record(const Bytes& what) {
         out_.push_back(static_cast<std::byte>(what.size()));
 
         for (const std::byte one : what) out_.push_back(one ^ std::byte{0x5a});

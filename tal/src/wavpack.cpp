@@ -28,10 +28,10 @@ constexpr std::uint8_t sample_rate = 0x27;
 
 // WavPack from "wvpk": properties from the first block, the bitrate from the size to `walk.end()`.
 // The block header (32 bytes) is loaded at once, and so is the head of each sub-block.
-Task<void> wavpack(Walk& walk, Gathered& out) {
+Task<void> read_wavpack(Walk& walk, Gathered& out) {
     const std::uint64_t began = walk.at();
 
-    co_await walk.need(32);
+    co_await walk.load(32);
 
     walk.skip(4);
 
@@ -51,7 +51,7 @@ Task<void> wavpack(Walk& walk, Gathered& out) {
     out.into.type = "audio/x-wavpack";
     out.codec = "wavpack";
 
-    if (walk.spoiled() || size < 24) co_return out.damaged();
+    if (walk.spoiled() || size < 24) co_return out.damage();
 
     const std::uint32_t index = (flags >> 23) & 0xFu;
     std::uint32_t rate = index < rates.size() ? rates[index] : 0;
@@ -64,7 +64,7 @@ Task<void> wavpack(Walk& walk, Gathered& out) {
     Walk blocks = walk.part(size - 24);
 
     while (blocks.left() >= 2) {
-        co_await blocks.need(4);
+        co_await blocks.load(4);
 
         const std::uint8_t id = blocks.u8();
         std::uint32_t words = blocks.u8();
@@ -79,7 +79,7 @@ Task<void> wavpack(Walk& walk, Gathered& out) {
         Walk body = blocks.part(static_cast<std::uint64_t>(words) * 2);
         const std::uint8_t kind = id & 0x3Fu;
 
-        co_await body.need(3);
+        co_await body.load(3);
 
         if (kind == channel_info && body.left() >= 1) {
             channels = body.u8();

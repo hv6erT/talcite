@@ -21,7 +21,7 @@ int digit(char one) {
 }
 
 // Appends a byte as a percent escape, %XX in capitals.
-void escaped(unsigned char one, std::string& into) {
+void append_escaped(unsigned char one, std::string& into) {
     into += '%';
     into += upper[one >> 4];
     into += upper[one & 0x0F];

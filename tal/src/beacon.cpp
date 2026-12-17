@@ -105,7 +105,7 @@ std::optional<Read> read(const Bytes& got) {
 }
 
 // Throws `Trouble` (other) for a tag of no bytes or of more than `Beacon::widest_tag`.
-void tagged(const Bytes& tag) {
+void check_tag(const Bytes& tag) {
     if (tag.empty() || tag.size() > Beacon::widest_tag) throw Trouble{Kind::other, "A beacon's tag takes 1 to 64 bytes."};
 }
 
@@ -163,7 +163,7 @@ namespace {
 // The listening of the beacon `weak` on `post`: a datagram, its answer, the next. It holds the
 // beacon only for a step, so a beacon gone ends it, as does its socket closed; a failed answer
 // loses that answer alone.
-Task<void> listened(Udp post, std::weak_ptr<Beacon::Held> weak) {
+Task<void> listen(Udp post, std::weak_ptr<Beacon::Held> weak) {
     for (;;) {
         Datagram got;
 
@@ -196,7 +196,7 @@ Task<Beacon> Beacon::opened(std::uint16_t port) {
     held->post = co_await Udp::bound(Address::any(Family::four, port));
     held->mine = held->post.mine();
 
-    listening().run(listened(held->post, held));
+    listening().run(listen(held->post, held));
 
     co_return Beacon{std::move(held)};
 }
@@ -207,7 +207,7 @@ Address Beacon::mine() const { return held_ == nullptr ? Address{} : held_->mine
 // Answers questions about `tag` with `payload` from now on, instead of an earlier offer of `tag`.
 // Throws `Trouble` (other) for a tag or a payload too long, and on a closed beacon.
 void Beacon::offer(Bytes tag, Bytes payload) const {
-    tagged(tag);
+    check_tag(tag);
 
     if (payload.size() > widest_payload) throw Trouble{Kind::other, "A beacon's answer takes at most 1024 bytes."};
 
@@ -239,7 +239,7 @@ void Beacon::close() {
 // and in the trials), asked again each third of `lasting`, gathered until `lasting` ends. One
 // answer of one sender counts once; nobody answering is an empty list, not a trouble.
 Task<std::vector<Sighting>> Beacon::sought(std::uint16_t port, Bytes tag, std::chrono::milliseconds lasting, std::vector<Address> to) {
-    tagged(tag);
+    check_tag(tag);
 
     Udp post = co_await Udp::bound(Address::any(Family::four, 0));
     const Bytes nonce = crypto::random(once);

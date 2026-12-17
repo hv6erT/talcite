@@ -128,13 +128,13 @@ struct Acting : Spawned {
     Task<Exit> ended() override { return exited.get(); }
 
     // A scripted program stops at once.
-    void stop() override { ended_by(stopping_signal); }
+    void stop() override { end_by_signal(stopping_signal); }
 
     // Ends the program by force.
-    void kill() override { ended_by(killing_signal); }
+    void kill() override { end_by_signal(killing_signal); }
 
     // A scripted program hung up ends at once, as by SIGHUP.
-    void hang_up() override { ended_by(hanging_signal); }
+    void hang_up() override { end_by_signal(hanging_signal); }
 
     // The program sees the new size of its terminal.
     void resize(int columns, int rows) override {
@@ -145,7 +145,7 @@ struct Acting : Spawned {
     }
 
     // Cancels the coroutine, ends its streams and settles the exit as killed by `signal`.
-    void ended_by(int signal) {
+    void end_by_signal(int signal) {
         if (scope) scope->cancel();
 
         exit.settle(Exit{Exit::Ended::killed, 0, signal});
@@ -159,7 +159,7 @@ struct Acting : Spawned {
 };
 
 // Runs a script to its end: its code, or lost when it fails; its streams end with it.
-Task<void> acted(std::shared_ptr<Running> running, Task<int> script, Pending<Exit> exit) {
+Task<void> run_script(std::shared_ptr<Running> running, Task<int> script, Pending<Exit> exit) {
     Exit made;
 
     try {
@@ -300,7 +300,7 @@ Task<Process> Scripted::start(Command what) {
             state->acting.push_back(acting);
         }
 
-        scope->run(acted(running, script->run(*running), acting->exit));
+        scope->run(run_script(running, script->run(*running), acting->exit));
 
         if (detached) {
             acting->exit.settle(Exit{Exit::Ended::lost, 0, 0});

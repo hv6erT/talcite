@@ -255,7 +255,7 @@ Task<std::optional<std::string>> fetched(Path where) {
 // Keeps the original `given` beside the file at `where`, under the ending `.broken`, with the
 // rights of the file itself: the original holds keys to services, and a file edited by hand is
 // often readable by everyone.
-Task<void> sheltered(Path where, Bytes given) {
+Task<void> shelter(Path where, Bytes given) {
     const Path copy = where.parent() / (std::string{where.name()} + std::string{sheltered_ending});
 
     co_await fs::write(copy, std::move(given), fs::Writing{.rights = owner_only});
@@ -264,7 +264,7 @@ Task<void> sheltered(Path where, Bytes given) {
 // Writes `bytes` to the file at `where` after the write `before` ended, well or not, so that the
 // writes of the settings go one after another in the order they were asked for. A file that is a
 // symbolic link is written in its target, so the link stays.
-Task<void> stored(std::shared_ptr<Shared<void>> before, Path where, Bytes bytes) {
+Task<void> store(std::shared_ptr<Shared<void>> before, Path where, Bytes bytes) {
     if (before) {
         try {
             co_await before->get();
@@ -290,14 +290,14 @@ Task<void> stored(std::shared_ptr<Shared<void>> before, Path where, Bytes bytes)
 }
 
 // A task that fails with `why`.
-Task<void> failing(std::exception_ptr why) {
+Task<void> fail_with(std::exception_ptr why) {
     std::rethrow_exception(why);
 
     co_return;
 }
 
 // A task that waits for `write`.
-Task<void> awaited(std::shared_ptr<Shared<void>> write) { co_await write->get(); }
+Task<void> await_write(std::shared_ptr<Shared<void>> write) { co_await write->get(); }
 
 }
 
@@ -361,9 +361,9 @@ Task<void> Settings::read() {
 // change of sorting would otherwise overwrite the person's whole file, keys included. A file of a
 // newer program stays too, since this one would drop what it does not know.
 Task<void> Settings::write() const {
-    if (damaged_) return failing(std::make_exception_ptr(Trouble{Kind::refused, "The settings file is damaged and stays untouched.", where_.text()}));
+    if (damaged_) return fail_with(std::make_exception_ptr(Trouble{Kind::refused, "The settings file is damaged and stays untouched.", where_.text()}));
 
-    if (newer_) return failing(std::make_exception_ptr(Trouble{Kind::refused, "The settings file comes from a newer version and stays untouched.", where_.text()}));
+    if (newer_) return fail_with(std::make_exception_ptr(Trouble{Kind::refused, "The settings file comes from a newer version and stays untouched.", where_.text()}));
 
     Bytes bytes;
 
@@ -376,14 +376,14 @@ Task<void> Settings::write() const {
 
         bytes = tal::bytes(json::written(whole, true) + "\n");
     } catch (...) {
-        return failing(std::current_exception());
+        return fail_with(std::current_exception());
     }
 
-    const auto made = std::make_shared<Shared<void>>(stored(gate_->last, where_, std::move(bytes)));
+    const auto made = std::make_shared<Shared<void>>(store(gate_->last, where_, std::move(bytes)));
 
     gate_->last = made;
 
-    return awaited(made);
+    return await_write(made);
 }
 
 // Repairs the file after hand edits (`mended`): comments, commas before a bracket and a cut-off end
@@ -409,7 +409,7 @@ Task<void> Settings::repair() {
 
     if (made.kind() != json::Kind::object) throw Trouble{Kind::malformed, "The settings file cannot be repaired: not an object.", where_.text()};
 
-    co_await sheltered(where_, tal::bytes(given));
+    co_await shelter(where_, tal::bytes(given));
     co_await to(back);
 
     newer_ = version_of(made) > version_of(builtin_);
@@ -429,7 +429,7 @@ Task<void> Settings::restore() {
 
     if (!held) throw Trouble{Kind::missing, "There is no settings file to restore.", where_.text()};
 
-    co_await sheltered(where_, tal::bytes(*held));
+    co_await shelter(where_, tal::bytes(*held));
 
     co_await to(back);
 

@@ -426,9 +426,9 @@ private:
 
 [[nodiscard]] Task<Bytes> pictured(Path where, std::size_t which, Port<fs::Files> files = {});
 
-[[nodiscard]] Task<void> written(Path where, Edit edit, std::vector<Change> changes = {}, Port<fs::Files> files = {});
+[[nodiscard]] Task<void> write_edit(Path where, Edit edit, std::vector<Change> changes = {}, Port<fs::Files> files = {});
 
-[[nodiscard]] Task<void> revised(Path where, Revision revision, Port<fs::Files> files = {});
+[[nodiscard]] Task<void> revise(Path where, Revision revision, Port<fs::Files> files = {});
 
 [[nodiscard]] Task<Check> checked(Reader& from, Progress& progress);
 
