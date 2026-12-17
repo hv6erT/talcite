@@ -25,7 +25,7 @@ using tal::inflating::Rest;
 using tal::inflating::Wrapping;
 
 // The bytes of the hexadecimal text `hex`.
-Bytes unhexed(std::string_view hex) {
+[[nodiscard]] Bytes unhexed(std::string_view hex) {
     Bytes made;
 
     for (std::size_t at = 0; at + 1 < hex.size(); at += 2) made.push_back(static_cast<std::byte>(std::stoi(std::string{hex.substr(at, 2)}, nullptr, 16)));
@@ -34,7 +34,7 @@ Bytes unhexed(std::string_view hex) {
 }
 
 // The text "Poirot: the little grey cells. " forty times, then every byte from 0 to 255.
-Bytes cells() {
+[[nodiscard]] Bytes cells() {
     std::string made;
 
     for (int one = 0; one < 40; ++one) made += "Poirot: the little grey cells. ";
@@ -48,7 +48,7 @@ Bytes cells() {
 
 // `much` bytes of a skewed alphabet from the generator of C's rand with `seed`, as the vectors
 // below were made in Python.
-Bytes skewed(std::size_t much, std::uint32_t seed) {
+[[nodiscard]] Bytes skewed(std::size_t much, std::uint32_t seed) {
     constexpr std::string_view alphabet = "aaaaaaaabbbbccd \n";
     Bytes made;
 
@@ -102,7 +102,7 @@ const std::string_view dynamic_vector =
     "80f";
 
 // What `inflater` gives for `given` fed in pieces of `piece` bytes.
-Bytes fed(Inflater& inflater, const Bytes& given, std::size_t piece) {
+[[nodiscard]] Bytes fed(Inflater& inflater, const Bytes& given, std::size_t piece) {
     Bytes made;
 
     for (std::size_t at = 0; at < given.size(); at += piece) {
@@ -115,7 +115,7 @@ Bytes fed(Inflater& inflater, const Bytes& given, std::size_t piece) {
 }
 
 // What raw deflate `given` comes to, read whole, or the trouble's message.
-std::string inflated(const Bytes& given, Wrapping how = Wrapping::raw) {
+[[nodiscard]] std::string inflated(const Bytes& given, Wrapping how = Wrapping::raw) {
     Inflater one{how};
 
     try {
@@ -185,21 +185,21 @@ private:
 };
 
 // `one` and then `two`.
-Bytes joined(Bytes one, const Bytes& two) {
+[[nodiscard]] Bytes joined(Bytes one, const Bytes& two) {
     one.insert(one.end(), two.begin(), two.end());
 
     return one;
 }
 
 // The 32 bits of `value`, the lowest byte first.
-Bytes little(std::uint32_t value) {
+[[nodiscard]] Bytes little(std::uint32_t value) {
     return Bytes{static_cast<std::byte>(value & 0xFF), static_cast<std::byte>((value >> 8) & 0xFF), static_cast<std::byte>((value >> 16) & 0xFF),
                  static_cast<std::byte>(value >> 24)};
 }
 
 // A gzip member of `text` in a stored block, with the header `flags` and `fields` after the fixed
 // part of the header, and its trailer.
-Bytes gzipped(const std::string& text, std::uint8_t flags = 0, const Bytes& fields = {}) {
+[[nodiscard]] Bytes gzipped(const std::string& text, std::uint8_t flags = 0, const Bytes& fields = {}) {
     Bytes made{std::byte{0x1F}, std::byte{0x8B}, std::byte{8}, static_cast<std::byte>(flags), std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{3}};
     const Bytes plain = tal::bytes(text);
 

@@ -268,7 +268,7 @@ struct Shown {
     }
 
     // What came to the program since the last time, and forgets it.
-    std::string typed() {
+    [[nodiscard]] std::string typed() {
         settle();
 
         std::string made = hands->typed;
@@ -279,7 +279,7 @@ struct Shown {
     }
 
     // The row `y` of the screen without the spaces at its end.
-    std::string row(int y) const {
+    [[nodiscard]] std::string row(int y) const {
         std::string made = scene.row(y);
 
         while (!made.empty() && made.back() == ' ') made.pop_back();

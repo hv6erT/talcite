@@ -36,12 +36,12 @@ namespace {
 constexpr std::size_t bands = 4;
 
 // The byte `one` as a number.
-constexpr unsigned sample(std::byte one) { return std::to_integer<unsigned>(one); }
+[[nodiscard]] constexpr unsigned sample(std::byte one) { return std::to_integer<unsigned>(one); }
 
 // The span of source pixels that falls on the target pixel `at` of `upto`, out of `from`, as
 // [near, far): at least one pixel, so that enlarging gives the nearest neighbor, sharp squares,
 // which is the right answer for icons and pixel art.
-std::pair<std::uint64_t, std::uint64_t> spanned(std::uint64_t at, std::uint64_t from, std::uint64_t upto) {
+[[nodiscard]] std::pair<std::uint64_t, std::uint64_t> spanned(std::uint64_t at, std::uint64_t from, std::uint64_t upto) {
     const std::uint64_t near = at * from / upto;
     const std::uint64_t far = (at + 1) * from / upto;
 
@@ -49,7 +49,7 @@ std::pair<std::uint64_t, std::uint64_t> spanned(std::uint64_t at, std::uint64_t 
 }
 
 // Whether `what` starts with `sign`.
-bool leads(std::span<const std::byte> what, std::span<const unsigned char> sign) {
+[[nodiscard]] bool leads(std::span<const std::byte> what, std::span<const unsigned char> sign) {
     if (what.size() < sign.size()) return false;
 
     for (std::size_t at = 0; at < sign.size(); ++at)
@@ -64,7 +64,7 @@ constexpr unsigned char bmp[2] = {'B', 'M'};
 constexpr unsigned char gif[4] = {'G', 'I', 'F', '8'};
 
 // The big-endian number of `much` bytes at `at` of `what`.
-std::uint32_t big(std::span<const std::byte> what, std::size_t at, std::size_t much) {
+[[nodiscard]] std::uint32_t big(std::span<const std::byte> what, std::size_t at, std::size_t much) {
     std::uint32_t made = 0;
 
     for (std::size_t each = 0; each < much; ++each) made = (made << 8) | sample(what[at + each]);
@@ -73,7 +73,7 @@ std::uint32_t big(std::span<const std::byte> what, std::size_t at, std::size_t m
 }
 
 // The little-endian number of `much` bytes at `at` of `what`.
-std::uint32_t little(std::span<const std::byte> what, std::size_t at, std::size_t much) {
+[[nodiscard]] std::uint32_t little(std::span<const std::byte> what, std::size_t at, std::size_t much) {
     std::uint32_t made = 0;
 
     for (std::size_t each = much; each > 0; --each) made = (made << 8) | sample(what[at + each - 1]);
@@ -82,7 +82,7 @@ std::uint32_t little(std::span<const std::byte> what, std::size_t at, std::size_
 }
 
 // The size of `width` by `height`, or nothing when either is zero or above 65535.
-std::optional<Size> sized(std::uint32_t width, std::uint32_t height) {
+[[nodiscard]] std::optional<Size> sized(std::uint32_t width, std::uint32_t height) {
     if (width == 0 || height == 0 || width > 65535 || height > 65535) return std::nullopt;
 
     return Size{width, height};
@@ -93,7 +93,7 @@ std::optional<Size> sized(std::uint32_t width, std::uint32_t height) {
 // for missing a sample. The average is in linear light and weighted by alpha: a transparent pixel
 // carries some color, usually black, which counted alike with the visible ones would outline every
 // cut-out shape in dark; a pixel with nothing visible on it stays transparent.
-Still resampled(std::span<const std::byte> rgba, Size from, Size to, std::chrono::milliseconds after) {
+[[nodiscard]] Still resampled(std::span<const std::byte> rgba, Size from, Size to, std::chrono::milliseconds after) {
     const std::array<double, 256>& tone = lighting::straight();
     Still fresh;
 
@@ -135,7 +135,7 @@ Still resampled(std::span<const std::byte> rgba, Size from, Size to, std::chrono
 }
 
 // The name of `format`, for troubles.
-std::string named(Format format) {
+[[nodiscard]] std::string named(Format format) {
     switch (format) {
         case Format::png: return "PNG";
         case Format::jpeg: return "JPEG";
@@ -148,7 +148,7 @@ std::string named(Format format) {
 }
 
 // Why no decoder takes the image of `head`, naming the format when tal knows it.
-std::string refusal_said(std::span<const std::byte> head) {
+[[nodiscard]] std::string refusal_said(std::span<const std::byte> head) {
     const Format format = format_of(head);
 
     return format == Format::none ? std::string{"Not an image tal knows."} : "No decoder of " + named(format) + ".";

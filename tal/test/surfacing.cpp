@@ -34,7 +34,7 @@ constexpr Color blue{0, 0, 128};
 
 // The letters of row `y`, a continuation of a wide character as nothing, so that "日" reads as
 // itself.
-std::string row(const Surface& one, int y) {
+[[nodiscard]] std::string row(const Surface& one, int y) {
     std::string made;
 
     for (int x = 0; x < one.size().wide; ++x) made += one.at({x, y}).cluster;
@@ -46,7 +46,7 @@ std::string row(const Surface& one, int y) {
 std::vector<Area> damage(const Surface& one) { return {one.damaged().begin(), one.damaged().end()}; }
 
 // A look with only the ink `ink`.
-Look inked(Color ink) {
+[[nodiscard]] Look inked(Color ink) {
     Look made;
 
     made.ink = ink;

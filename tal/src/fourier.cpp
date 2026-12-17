@@ -16,7 +16,7 @@ namespace tal::fourier {
 namespace {
 
 // Whether `size` is a power of two (one included).
-bool power_of_two(std::size_t size) { return size != 0 && (size & (size - 1)) == 0; }
+[[nodiscard]] bool power_of_two(std::size_t size) { return size != 0 && (size & (size - 1)) == 0; }
 
 }
 

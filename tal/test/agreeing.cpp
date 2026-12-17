@@ -18,7 +18,7 @@ namespace tal::testing {
 namespace {
 
 // Both ends of one TCP connection on the loopback of `loop`.
-std::pair<Stream, Stream> plain(Loop& loop) {
+[[nodiscard]] std::pair<Stream, Stream> plain(Loop& loop) {
     const net::Listener listener = wait(loop, net::Listener::opened(net::Address::loopback(net::Family::four, 0)));
     auto [near, far] = wait(loop, all(net::connect(listener.mine()), listener.accepted()));
 
@@ -26,14 +26,14 @@ std::pair<Stream, Stream> plain(Loop& loop) {
 }
 
 // Whether the agreement of the pair `calling` and `answering` ended with the keys crossed.
-bool crossed(const net::Handshake& calling, const net::Handshake& answering) {
+[[nodiscard]] bool crossed(const net::Handshake& calling, const net::Handshake& answering) {
     return calling.ready() && answering.ready() && calling.keys().sending == answering.keys().receiving && calling.keys().receiving == answering.keys().sending &&
            calling.keys().sending != calling.keys().receiving && calling.keys().sending.size() == 32;
 }
 
 // Whether `work` fails as `Trouble` of the kind `kind`.
 template <typename Work>
-bool refused(Work work, Kind kind) {
+[[nodiscard]] bool refused(Work work, Kind kind) {
     try {
         work();
     } catch (const Trouble& why) {

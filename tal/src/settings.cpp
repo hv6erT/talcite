@@ -34,7 +34,7 @@ constexpr std::uint16_t owner_only = 0600;
 constexpr std::string_view sheltered_ending = ".broken";
 
 // The road `road` split at its points.
-std::vector<std::string_view> split(std::string_view road) {
+[[nodiscard]] std::vector<std::string_view> split(std::string_view road) {
     std::vector<std::string_view> made;
 
     for (std::size_t from = 0;;) {
@@ -50,7 +50,7 @@ std::vector<std::string_view> split(std::string_view road) {
 
 // The version a document of settings is in: its member "version" when that is a whole number, 0
 // otherwise (files from before versions, and programs that do not count them).
-int version_of(const json::Value& document) {
+[[nodiscard]] int version_of(const json::Value& document) {
     const json::Value* found = document.kind() == json::Kind::object ? document.find("version") : nullptr;
 
     if (found == nullptr || found->kind() != json::Kind::integer || found->integer() < 0 || found->integer() > std::numeric_limits<int>::max()) return 0;
@@ -59,7 +59,7 @@ int version_of(const json::Value& document) {
 }
 
 // The object `document` without its member "version", which is the file's and not a setting.
-json::Value unversioned(const json::Value& document) {
+[[nodiscard]] json::Value unversioned(const json::Value& document) {
     json::Value made = json::Value::object();
 
     for (std::size_t at = 0; at < document.size(); ++at)
@@ -69,7 +69,7 @@ json::Value unversioned(const json::Value& document) {
 }
 
 // The value at `road` in `document`, or none when a step is missing or not an object.
-const json::Value* walked(const json::Value& document, std::string_view road) {
+[[nodiscard]] const json::Value* walked(const json::Value& document, std::string_view road) {
     const json::Value* here = &document;
 
     for (const std::string_view name : split(road)) {
@@ -85,7 +85,7 @@ const json::Value* walked(const json::Value& document, std::string_view road) {
 
 // `node` with `leaf` at the road `parts` from `at` on; what stands in the way and is not an object
 // becomes one, since the new value knows what it wants.
-json::Value with(json::Value node, const std::vector<std::string_view>& parts, std::size_t at, json::Value leaf) {
+[[nodiscard]] json::Value with(json::Value node, const std::vector<std::string_view>& parts, std::size_t at, json::Value leaf) {
     if (node.kind() != json::Kind::object) node = json::Value::object();
 
     if (at + 1 == parts.size()) {
@@ -104,7 +104,7 @@ json::Value with(json::Value node, const std::vector<std::string_view>& parts, s
 // `node` without the value at the road `parts` from `at` on, and without the objects that became
 // empty because of it; none when `node` itself became empty. A road that is not there changes
 // nothing.
-std::optional<json::Value> without(const json::Value& node, const std::vector<std::string_view>& parts, std::size_t at) {
+[[nodiscard]] std::optional<json::Value> without(const json::Value& node, const std::vector<std::string_view>& parts, std::size_t at) {
     if (node.kind() != json::Kind::object || node.find(parts[at]) == nullptr) return node;
 
     json::Value made = json::Value::object();
@@ -210,16 +210,16 @@ std::optional<Records> taken<Records>(const json::Value& from) {
 }
 
 // A boolean as JSON.
-json::Value written(bool given) { return json::Value{given}; }
+[[nodiscard]] json::Value written(bool given) { return json::Value{given}; }
 
 // A whole number as JSON.
-json::Value written(int given) { return json::Value{given}; }
+[[nodiscard]] json::Value written(int given) { return json::Value{given}; }
 
 // A text as JSON.
-json::Value written(const std::string& given) { return json::Value{given}; }
+[[nodiscard]] json::Value written(const std::string& given) { return json::Value{given}; }
 
 // A list of texts as JSON.
-json::Value written(const std::vector<std::string>& given) {
+[[nodiscard]] json::Value written(const std::vector<std::string>& given) {
     json::Value made = json::Value::array();
 
     for (const std::string& one : given) made.push(json::Value{one});
@@ -228,7 +228,7 @@ json::Value written(const std::vector<std::string>& given) {
 }
 
 // A list of records as JSON, the fields of each in their (alphabetical) order.
-json::Value written(const Records& given) {
+[[nodiscard]] json::Value written(const Records& given) {
     json::Value made = json::Value::array();
 
     for (const std::map<std::string, std::string>& row : given) {
@@ -244,7 +244,7 @@ json::Value written(const Records& given) {
 
 // The text of the file at `where`, at most one byte longer than JSON may be, so that a longer one
 // is refused by the reader rather than read whole into memory; none without the file.
-Task<std::optional<std::string>> fetched(Path where) {
+[[nodiscard]] Task<std::optional<std::string>> fetched(Path where) {
     const std::optional<Bytes> got = co_await fs::read(where, fs::Range{0, json::Limits{}.bytes + 1});
 
     if (!got) co_return std::nullopt;

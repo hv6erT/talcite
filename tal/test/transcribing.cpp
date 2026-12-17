@@ -24,7 +24,7 @@ using tal::docs::Plain;
 
 // What `work` threw: the kind and message of its trouble, or "none".
 template <typename Work>
-std::string refusal(Work work) {
+[[nodiscard]] std::string refusal(Work work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -35,7 +35,7 @@ std::string refusal(Work work) {
 }
 
 // The bytes of `text`.
-std::span<const std::byte> bytes_of(std::string_view text) { return {reinterpret_cast<const std::byte*>(text.data()), text.size()}; }
+[[nodiscard]] std::span<const std::byte> bytes_of(std::string_view text) { return {reinterpret_cast<const std::byte*>(text.data()), text.size()}; }
 
 // The text version of `html` read at `address`.
 Plain read(std::string_view html, std::string_view address = {}, Encoding fallback = Encoding::windows_1252, Bounds bounds = {}) {
@@ -44,7 +44,7 @@ Plain read(std::string_view html, std::string_view address = {}, Encoding fallba
 
 // The blocks of `plain` in short: each as its kind, level and mark, then its text or its cells
 // joined by '|', the blocks joined by " / ".
-std::string shown(const Plain& plain) {
+[[nodiscard]] std::string shown(const Plain& plain) {
     std::string made;
 
     for (const Block& one : plain.blocks) {
@@ -74,7 +74,7 @@ std::string shown(const Plain& plain) {
 }
 
 // The texts the anchors of `block` cover, each with its address: "text>address", joined by ' '.
-std::string linked(const Block& block) {
+[[nodiscard]] std::string linked(const Block& block) {
     std::string made;
 
     for (const Anchor& one : block.anchors) {

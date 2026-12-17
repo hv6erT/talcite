@@ -14,7 +14,7 @@ class Drop : public Window {
 public:
     Drop(Node& user, std::vector<std::string> rows, std::size_t current, std::size_t shown, std::string kind);
 
-    bool dropped();
+    [[nodiscard]] bool dropped();
 
 protected:
     virtual void take_row(Node& owner, std::size_t row) = 0;

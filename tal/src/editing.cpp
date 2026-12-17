@@ -10,7 +10,7 @@ namespace tal {
 namespace {
 
 // The pieces of `what` between its line ends: \n, with \r\n counted as \n.
-std::vector<std::string_view> broken(std::string_view what) {
+[[nodiscard]] std::vector<std::string_view> broken(std::string_view what) {
     std::vector<std::string_view> made;
     std::size_t from = 0;
 
@@ -29,12 +29,12 @@ std::vector<std::string_view> broken(std::string_view what) {
 }
 
 // Whether the byte `at` of `line` starts a character or ends the line: not inside a UTF-8 sequence.
-bool bordered(std::string_view line, std::size_t at) {
+[[nodiscard]] bool bordered(std::string_view line, std::size_t at) {
     return at == line.size() || (static_cast<unsigned char>(line[at]) & 0xC0) != 0x80;
 }
 
 // The character starting at the byte `at` of `where`, or none past its end or for broken UTF-8.
-std::optional<char32_t> character(std::string_view where, std::size_t at) {
+[[nodiscard]] std::optional<char32_t> character(std::string_view where, std::size_t at) {
     std::size_t next = at;
 
     return text::decoded(where, next);
@@ -42,7 +42,7 @@ std::optional<char32_t> character(std::string_view where, std::size_t at) {
 
 // Whether `one` stands in `where` as a whole word: no character of a word touches it on either
 // side.
-bool bounded(std::string_view where, Hit one) {
+[[nodiscard]] bool bounded(std::string_view where, Hit one) {
     if (one.from > 0) {
         std::size_t start = one.from - 1;
 
@@ -59,7 +59,7 @@ bool bounded(std::string_view where, Hit one) {
 // Where `what` stands in `where` from the byte `from` on, compared character by character, folded
 // unless `cased`; the end of the stretch it covers there goes to `upto`. A start inside a character
 // decodes to nothing and matches nothing.
-std::optional<std::size_t> hunted(std::string_view where, std::string_view what, std::size_t from, bool cased, std::size_t& upto) {
+[[nodiscard]] std::optional<std::size_t> hunted(std::string_view where, std::string_view what, std::size_t from, bool cased, std::size_t& upto) {
     for (std::size_t at = from; at < where.size(); ++at) {
         std::size_t here = at;
         std::size_t there = 0;

@@ -73,7 +73,7 @@ constexpr int most_side = 1024;
 constexpr std::u32string_view graphics = U" ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·";
 
 // A character through the DEC special graphics, when that set is in use.
-char32_t drawn(char32_t one, bool special) {
+[[nodiscard]] char32_t drawn(char32_t one, bool special) {
     if (!special || one < U'_' || one > U'~') return one;
 
     return graphics[static_cast<std::size_t>(one - U'_')];
@@ -85,13 +85,13 @@ void append_answer(Bytes& into, std::string_view said) {
 }
 
 // A side of the screen within its bounds.
-int sided(int one) { return std::clamp(one, 1, most_side); }
+[[nodiscard]] int sided(int one) { return std::clamp(one, 1, most_side); }
 
 // Whether `one` is a cell nothing was written to: a space without colors or a link.
-bool vacant(const Cell& one) { return one == Cell{}; }
+[[nodiscard]] bool vacant(const Cell& one) { return one == Cell{}; }
 
 // Whether `one` holds the first half of a wide character.
-bool wide(const Cell& one) { return !one.cluster.empty() && text::width(one.cluster) == 2; }
+[[nodiscard]] bool wide(const Cell& one) { return !one.cluster.empty() && text::width(one.cluster) == 2; }
 
 // A line of the screen: its cells, whether it goes on in the next line because the text wrapped
 // there (`wrapped`), and whether its last cell is only the room a wide character left when it went
@@ -140,7 +140,7 @@ void mend_halves(Line& one) {
 }
 
 // `one` packed for the history.
-Packed packed(const Line& one) {
+[[nodiscard]] Packed packed(const Line& one) {
     Packed made;
     std::size_t end = one.cells.size();
 
@@ -165,7 +165,7 @@ Packed packed(const Line& one) {
 }
 
 // The line `one` packed, back as `wide` cells: vacant ones after its text, or its text cut there.
-Line unpacked(const Packed& one, int wide) {
+[[nodiscard]] Line unpacked(const Packed& one, int wide) {
     Line made{{}, one.wrapped, one.spilled};
     std::size_t from = 0;
     std::size_t cell = 0;
@@ -187,7 +187,7 @@ Line unpacked(const Packed& one, int wide) {
 }
 
 // Whether nothing was written to `one`.
-bool vacant(const Line& one) { return std::all_of(one.cells.begin(), one.cells.end(), [](const Cell& each) { return vacant(each); }); }
+[[nodiscard]] bool vacant(const Line& one) { return std::all_of(one.cells.begin(), one.cells.end(), [](const Cell& each) { return vacant(each); }); }
 
 // A place carried through a new layout: the row and column, and whether the cursor waited there for
 // a wrap.
@@ -237,7 +237,7 @@ public:
     // The place `beyond` cells past the text put so far, over blanks, with the rows up to it. A
     // place at the end of a row is its last column, waiting for a wrap, as the cursor waits after a
     // row it filled; no row is begun for it.
-    Carriage past(std::size_t beyond) {
+    [[nodiscard]] Carriage past(std::size_t beyond) {
         const auto wide = static_cast<std::size_t>(wide_);
         std::size_t total = static_cast<std::size_t>(column_) + beyond;
 

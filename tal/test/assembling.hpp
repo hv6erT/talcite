@@ -45,11 +45,11 @@ public:
 
     [[nodiscard]] std::vector<std::array<std::uint64_t, 3>> entries(std::uint32_t number);
 
-    std::size_t xref_given(std::uint32_t number, std::string_view dict, std::string_view data);
+    [[nodiscard]] std::size_t xref_given(std::uint32_t number, std::string_view dict, std::string_view data);
 
     std::size_t table(std::string_view trailer);
 
-    std::size_t xref_stream(std::uint32_t number, std::string_view trailer, bool predicted);
+    [[nodiscard]] std::size_t xref_stream(std::uint32_t number, std::string_view trailer, bool predicted);
 
     [[nodiscard]] std::size_t offset(std::uint32_t number) const { return offsets_.at(number); }
 

@@ -35,7 +35,7 @@ constexpr std::array<std::string_view, 4> border_names{"none", "thin", "twin", "
 constexpr std::array<std::string_view, 2> caption_names{"middle", "bar"};
 
 // A mistake in the sheet (`why`) at the place of `where`, as a sentence (`placed_said`).
-std::string located(const Value& where, std::string_view why) {
+[[nodiscard]] std::string located(const Value& where, std::string_view why) {
     return placed_said(static_cast<std::size_t>(where.line()), static_cast<std::size_t>(where.column()), why);
 }
 
@@ -83,7 +83,7 @@ struct Kept {
 };
 
 // A decimal number of one to three digits, or nothing.
-std::optional<int> numbered(std::string_view said) {
+[[nodiscard]] std::optional<int> numbered(std::string_view said) {
     if (said.empty() || said.size() > 3) return std::nullopt;
 
     int made = 0;
@@ -98,7 +98,7 @@ std::optional<int> numbered(std::string_view said) {
 }
 
 // The value of a hexadecimal digit, or nothing.
-std::optional<int> hexed(char one) {
+[[nodiscard]] std::optional<int> hexed(char one) {
     if (one >= '0' && one <= '9') return one - '0';
     if (one >= 'a' && one <= 'f') return one - 'a' + 10;
     if (one >= 'A' && one <= 'F') return one - 'A' + 10;
@@ -108,7 +108,7 @@ std::optional<int> hexed(char one) {
 
 // A color in the spellings of Midnight Commander's skins: a basic name, colorN, grayN, rgbXYZ,
 // #rrggbb, #rgb, and "default" for no color. Nothing for a spelling it does not know.
-std::optional<std::optional<Color>> colored(std::string_view said) {
+[[nodiscard]] std::optional<std::optional<Color>> colored(std::string_view said) {
     if (said == "default") return std::optional<Color>{};
 
     for (std::size_t at = 0; at < basics.size(); ++at)
@@ -169,7 +169,7 @@ std::optional<std::optional<Color>> colored(std::string_view said) {
 
 // The index of `said` in `among`, or nothing.
 template <std::size_t many>
-std::optional<std::size_t> found(const std::array<std::string_view, many>& among, std::string_view said) {
+[[nodiscard]] std::optional<std::size_t> found(const std::array<std::string_view, many>& among, std::string_view said) {
     const auto at = std::find(among.begin(), among.end(), said);
 
     if (at == among.end()) return std::nullopt;
@@ -178,14 +178,14 @@ std::optional<std::size_t> found(const std::array<std::string_view, many>& among
 }
 
 // Whether `said` is a name in a selector: lower-case letters, digits, '-' and '_', at least one.
-bool named(std::string_view said) {
+[[nodiscard]] bool named(std::string_view said) {
     return !said.empty() && std::all_of(said.begin(), said.end(), [](char one) {
         return (one >= 'a' && one <= 'z') || (one >= '0' && one <= '9') || one == '-' || one == '_';
     });
 }
 
 // The parts of `said` between the separator `by`, empty ones too.
-std::vector<std::string_view> split(std::string_view said, std::string_view by) {
+[[nodiscard]] std::vector<std::string_view> split(std::string_view said, std::string_view by) {
     std::vector<std::string_view> made;
 
     while (true) {
@@ -250,7 +250,7 @@ void take_selector(const Value& where, Rule& into) {
 }
 
 // A whole non-negative number of cells, at most a thousand.
-int counted(const Value& one) {
+[[nodiscard]] int counted(const Value& one) {
     if ((one.kind() != json::Kind::integer && one.kind() != json::Kind::number) || one.number() < 0 || one.number() > 1000 || std::floor(one.number()) != one.number())
         throw Trouble{Kind::malformed, located(one, "a size is a whole number from 0 to 1000")};
 
@@ -258,7 +258,7 @@ int counted(const Value& one) {
 }
 
 // Sides from a number (all four) or from an array [top, right, bottom, left].
-Sides sided(const Value& one) {
+[[nodiscard]] Sides sided(const Value& one) {
     if (one.kind() == json::Kind::integer || one.kind() == json::Kind::number) {
         const int all = counted(one);
 
@@ -272,7 +272,7 @@ Sides sided(const Value& one) {
 }
 
 // What a style object says at one level. An unknown field is a mistake, since this format is ours.
-Partial partial(const Value& one) {
+[[nodiscard]] Partial partial(const Value& one) {
     if (one.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(one, "a style is an object")};
 
     Partial made;
@@ -329,7 +329,7 @@ Partial partial(const Value& one) {
 
 // The levels of a style: one flat style for every level, or an object of levels, each the style
 // from that level up to the next one given.
-std::array<std::optional<Partial>, 4> leveled(const Value& one) {
+[[nodiscard]] std::array<std::optional<Partial>, 4> leveled(const Value& one) {
     if (one.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(one, "a style is an object")};
 
     std::array<std::optional<Partial>, 4> made;
@@ -354,7 +354,7 @@ std::array<std::optional<Partial>, 4> leveled(const Value& one) {
 }
 
 // One glyph string: one cluster of letters, or none for a glyph left out.
-std::string lettered(const Value& one) {
+[[nodiscard]] std::string lettered(const Value& one) {
     if (one.kind() != json::Kind::string || text::clusters(one.string()).size() > 1)
         throw Trouble{Kind::malformed, located(one, "a glyph is one character or none")};
 
@@ -362,7 +362,7 @@ std::string lettered(const Value& one) {
 }
 
 // A glyph: one string for both levels, or an object with "ascii" and "unicode".
-Sign glyphed(const Value& one) {
+[[nodiscard]] Sign glyphed(const Value& one) {
     if (one.kind() == json::Kind::string) {
         const std::string same = lettered(one);
 
@@ -388,7 +388,7 @@ Sign glyphed(const Value& one) {
 }
 
 // The layer a sheet's text describes.
-Kept kept(std::string_view said) {
+[[nodiscard]] Kept kept(std::string_view said) {
     const Value doc = json::parsed(said);
 
     if (doc.kind() != json::Kind::object) throw Trouble{Kind::malformed, located(doc, "a style sheet is an object")};
@@ -438,7 +438,7 @@ Kept kept(std::string_view said) {
 
 // Whether `rule` applies to `who`: its part, all its states, all its classes on the node, and its
 // ancestor among the node's ancestors.
-bool matches(const Rule& rule, const Selection& who) {
+[[nodiscard]] bool matches(const Rule& rule, const Selection& who) {
     if (rule.part != who.part) return false;
 
     for (std::size_t at = 0; at < state_names.size(); ++at)
@@ -457,7 +457,7 @@ bool matches(const Rule& rule, const Selection& who) {
 }
 
 // The variant of a rule at the highest level not above `level`, or nothing.
-const Partial* fitted(const Rule& rule, Colors level) {
+[[nodiscard]] const Partial* fitted(const Rule& rule, Colors level) {
     for (int at = static_cast<int>(level); at >= 0; --at)
         if (rule.levels[static_cast<std::size_t>(at)]) return &*rule.levels[static_cast<std::size_t>(at)];
 

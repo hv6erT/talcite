@@ -57,7 +57,7 @@ struct Bench {
 
     // The kind of trouble a task fails with, or none when it does not fail.
     template <typename T>
-    std::optional<tal::Kind> refused(tal::Task<T> work) {
+    [[nodiscard]] std::optional<tal::Kind> refused(tal::Task<T> work) {
         try {
             (void)tal::wait(self().loop, std::move(work));
         } catch (const tal::Trouble& why) {
@@ -70,7 +70,7 @@ struct Bench {
     // What a task fails with, said, and the code of the system's failure behind it after "#" (0
     // for none), or "none" when it does not fail.
     template <typename T>
-    std::string failure_of(tal::Task<T> work) {
+    [[nodiscard]] std::string failure_of(tal::Task<T> work) {
         try {
             (void)tal::wait(self().loop, std::move(work));
         } catch (const tal::Trouble& why) {
@@ -84,10 +84,10 @@ struct Bench {
     void put(std::string_view where, std::string_view what) { run(self().files.write(self().at(where), tal::bytes(what))); }
 
     // The text of a file.
-    std::string got(std::string_view where) { return tal::text::of(run(self().files.read(self().at(where))).value()); }
+    [[nodiscard]] std::string got(std::string_view where) { return tal::text::of(run(self().files.read(self().at(where))).value()); }
 
     // The names in a folder, in the order listed.
-    std::vector<std::string> names(std::string_view folder) {
+    [[nodiscard]] std::vector<std::string> names(std::string_view folder) {
         std::vector<std::string> found;
 
         for (const tal::fs::Entry& one : run(self().files.list(self().at(folder)))) found.emplace_back(one.where.name());
@@ -96,10 +96,10 @@ struct Bench {
     }
 
     // Whether there is an entry at the path.
-    bool there(std::string_view where) { return run(self().files.look(self().at(where))).has_value(); }
+    [[nodiscard]] bool there(std::string_view where) { return run(self().files.look(self().at(where))).has_value(); }
 
     // The stored forms of the given paths of the tree.
-    std::vector<std::string> stored(const std::vector<std::string>& given) {
+    [[nodiscard]] std::vector<std::string> stored(const std::vector<std::string>& given) {
         std::vector<std::string> made;
 
         for (const std::string& one : given) made.emplace_back(self().at(one).stored());
@@ -108,14 +108,14 @@ struct Bench {
     }
 
     // Whether a time is the time of a change made just now, within the seconds a disk keeps.
-    bool near(std::chrono::system_clock::time_point when) {
+    [[nodiscard]] bool near(std::chrono::system_clock::time_point when) {
         const auto apart = when > self().now() ? when - self().now() : self().now() - when;
 
         return apart <= 3s;
     }
 
     // The bench as what it is.
-    Self& self() { return static_cast<Self&>(*this); }
+    [[nodiscard]] Self& self() { return static_cast<Self&>(*this); }
 };
 
 // A memory and a loop on one manual clock, so that times of changes are known.
@@ -174,14 +174,14 @@ struct DiskDesk : Bench<DiskDesk> {
     }
 
     // The trial's folder as a path of the port, every link on the way to it resolved.
-    static Path rooted(const std::filesystem::path& folder) {
+    [[nodiscard]] static Path rooted(const std::filesystem::path& folder) {
         const std::u8string spelled = std::filesystem::canonical(folder).generic_u8string();
 
         return Path::restored(std::string{spelled.begin(), spelled.end()});
     }
 
     // A new folder in the system's temporary folder.
-    static std::filesystem::path fresh() {
+    [[nodiscard]] static std::filesystem::path fresh() {
         static std::atomic<int> numbered{0};
         const std::filesystem::path made = std::filesystem::temp_directory_path() /
                                            ("tal-files-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" +
@@ -292,7 +292,7 @@ FILES_TRIAL("list() gives the entries in order of name; a missing folder, a file
 // The entries of `folder` of `desk` as `listing` gives them in portions of `most`: their names in
 // order of name, the portions' sizes in `sizes`.
 template <typename Desk>
-std::vector<std::string> portioned(Desk& desk, std::string_view folder, std::size_t most, std::vector<std::size_t>& sizes) {
+[[nodiscard]] std::vector<std::string> portioned(Desk& desk, std::string_view folder, std::size_t most, std::vector<std::size_t>& sizes) {
     const tal::fs::Listing listing = desk.files.listing(desk.at(folder), most);
     std::vector<std::string> names;
 
@@ -946,7 +946,7 @@ TRIAL("Disk: the root of a volume is a folder that lists") {
 namespace {
 
 // The next changes of a watch, or none when nothing came within two seconds.
-std::vector<Change> heard(DiskDesk& desk, const tal::fs::Watch& watch) {
+[[nodiscard]] std::vector<Change> heard(DiskDesk& desk, const tal::fs::Watch& watch) {
     try {
         return desk.run(tal::within(2000ms, watch.next()));
     } catch (const tal::Overdue&) {
@@ -955,12 +955,12 @@ std::vector<Change> heard(DiskDesk& desk, const tal::fs::Watch& watch) {
 }
 
 // Whether the changes hold one of the kind at the path.
-bool among(const std::vector<Change>& changes, Change::Kind kind, const Path& where) {
+[[nodiscard]] bool among(const std::vector<Change>& changes, Change::Kind kind, const Path& where) {
     return std::any_of(changes.begin(), changes.end(), [&](const Change& one) { return one.kind == kind && one.where == where; });
 }
 
 // Gathers changes until one of the kind at the path is among them, or two seconds pass quietly.
-std::vector<Change> awaited(DiskDesk& desk, const tal::fs::Watch& watch, Change::Kind kind, const Path& where) {
+[[nodiscard]] std::vector<Change> awaited(DiskDesk& desk, const tal::fs::Watch& watch, Change::Kind kind, const Path& where) {
     std::vector<Change> all;
 
     for (int round = 0; round < 10 && !among(all, kind, where); ++round) {
@@ -1345,7 +1345,7 @@ TRIAL("Memory: trash() tells where the entry went, restore() brings it back") {
     OUGHT(desk.run(watch.next()) == std::vector<Change>{Change{Change::Kind::created, desk.at("/q/x.txt"), {}}});
 
     struct Plain : tal::fs::Memory {
-        tal::Task<tal::fs::Trashed> trash(const Path& what) override { return Files::trash(what); }
+        [[nodiscard]] tal::Task<tal::fs::Trashed> trash(const Path& what) override { return Files::trash(what); }
 
         tal::Task<void> restore(const tal::fs::Trashed& one, Conflict how) override { return Files::restore(one, how); }
     };

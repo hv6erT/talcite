@@ -73,7 +73,7 @@ struct Info {
 // A ReplayGain field of the LAME tag: three bits of its name (1 for the track, 2 for the album),
 // three of who set it, the sign and the gain in tenths of a decibel. None when the name differs or
 // the field is empty.
-std::optional<double> gain_of(std::uint32_t field, std::uint32_t name) {
+[[nodiscard]] std::optional<double> gain_of(std::uint32_t field, std::uint32_t name) {
     if ((field >> 13) != name) return std::nullopt;
 
     const double made = static_cast<double>(field & 0x1FFu) / 10.0;
@@ -222,7 +222,7 @@ struct Header {
 // Where the first frame of the stream from `began` to `end` of `from` starts, with its header.
 // A frame is accepted only when a second one of the same kind follows it, or when it ends the
 // stream exactly.
-Task<std::optional<std::pair<Header, std::uint64_t>>> first_frame(Reader& from, std::uint64_t began, std::uint64_t end) {
+[[nodiscard]] Task<std::optional<std::pair<Header, std::uint64_t>>> first_frame(Reader& from, std::uint64_t began, std::uint64_t end) {
     const Bytes head = co_await from.read(began, static_cast<std::size_t>(std::min<std::uint64_t>(searched + 4, end - began)));
     const std::span<const std::byte> all{head};
 
@@ -260,7 +260,7 @@ Task<std::optional<std::pair<Header, std::uint64_t>>> first_frame(Reader& from, 
 
 // What the first frame `bytes` with header `one` holds beyond its sound: Xing or Info, VBRI and the
 // LAME tag. The encoder and the bitrate's mode go into `into`.
-Info info_of(std::span<const std::byte> bytes, const Header& one, Stream& into) {
+[[nodiscard]] Info info_of(std::span<const std::byte> bytes, const Header& one, Stream& into) {
     Info made;
 
     // Xing/Info follows the side information (and the CRC of a guarded frame).
@@ -433,7 +433,7 @@ private:
 // The position in `bytes` (from 1) where a frame of the kind of `one` starts and is followed by
 // another such frame or by the end of the stream, `left` bytes away from the start of `bytes`;
 // none in sight.
-std::optional<std::size_t> resumed(std::span<const std::byte> bytes, std::uint64_t left, const tagging::Header& one) {
+[[nodiscard]] std::optional<std::size_t> resumed(std::span<const std::byte> bytes, std::uint64_t left, const tagging::Header& one) {
     for (std::size_t at = 1; at + 4 <= bytes.size(); ++at) {
         if (std::to_integer<unsigned>(bytes[at]) != 0xFFu) continue;
 

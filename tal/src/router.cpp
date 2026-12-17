@@ -196,13 +196,13 @@ void put32(Bytes& into, std::uint32_t value) {
 }
 
 // The byte at `at` of `from`.
-std::uint32_t got8(const Bytes& from, std::size_t at) { return std::to_integer<std::uint32_t>(from[at]); }
+[[nodiscard]] std::uint32_t got8(const Bytes& from, std::size_t at) { return std::to_integer<std::uint32_t>(from[at]); }
 
 // The big-endian 16-bit number at `at` of `from`.
-std::uint32_t got16(const Bytes& from, std::size_t at) { return (got8(from, at) << 8) | got8(from, at + 1); }
+[[nodiscard]] std::uint32_t got16(const Bytes& from, std::size_t at) { return (got8(from, at) << 8) | got8(from, at + 1); }
 
 // The big-endian 32-bit number at `at` of `from`.
-std::uint32_t got32(const Bytes& from, std::size_t at) { return (got16(from, at) << 16) | got16(from, at + 2); }
+[[nodiscard]] std::uint32_t got32(const Bytes& from, std::size_t at) { return (got16(from, at) << 16) | got16(from, at + 2); }
 
 // Appends the address `one` to `into` as PCP writes it: IPv6 as it is, IPv4 as ::ffff:a.b.c.d.
 void put_address(Bytes& into, const Address& one) {
@@ -236,7 +236,7 @@ Address taken_address(const Bytes& from, std::size_t at, std::uint16_t port) {
 }
 
 // The meaning of the PCP result `code` (RFC 6887, 7.4).
-std::string pcp_said(std::uint32_t code) {
+[[nodiscard]] std::string pcp_said(std::uint32_t code) {
     switch (code) {
         case 1: return "unsupported version";
         case 2: return "not authorized";
@@ -256,7 +256,7 @@ std::string pcp_said(std::uint32_t code) {
 }
 
 // The meaning of the NAT-PMP result `code` (RFC 6886, 3.5).
-std::string pmp_said(std::uint32_t code) {
+[[nodiscard]] std::string pmp_said(std::uint32_t code) {
     switch (code) {
         case 1: return "unsupported version";
         case 2: return "not authorized";
@@ -268,10 +268,10 @@ std::string pmp_said(std::uint32_t code) {
 }
 
 // The kind of trouble of a router that refused the port with `code`: 2, not authorized, is denied.
-Kind refusal_kind(std::uint32_t code) { return code == 2 ? Kind::denied : Kind::refused; }
+[[nodiscard]] Kind refusal_kind(std::uint32_t code) { return code == 2 ? Kind::denied : Kind::refused; }
 
 // That the router refused the port, with what it said (`said`), as a sentence.
-std::string refusal_said(const std::string& said) { return "The router refused the port (" + said + ")."; }
+[[nodiscard]] std::string refusal_said(const std::string& said) { return "The router refused the port (" + said + ")."; }
 
 // What a router's datagram is to a request: not its answer, or its answer.
 enum class Verdict { foreign, answered };
@@ -280,7 +280,7 @@ enum class Verdict { foreign, answered };
 // send, until `lasting` is over; `judged` hears every datagram from `where` and says whether it is
 // the answer. Whether an answer came.
 template <typename Judge>
-Task<bool> asked(Udp post, Address where, Bytes what, std::chrono::milliseconds lasting, Judge judged) {
+[[nodiscard]] Task<bool> asked(Udp post, Address where, Bytes what, std::chrono::milliseconds lasting, Judge judged) {
     const auto start = std::chrono::steady_clock::now();
     const auto until = start + lasting;
     std::chrono::milliseconds wait{250};
@@ -330,7 +330,7 @@ namespace {
 using Kept = std::shared_ptr<Router::Held>;
 
 // The router's address for PCP and NAT-PMP: the gateway, on 5351 unless it has a port.
-Address aimed(const Routing& routing) {
+[[nodiscard]] Address aimed(const Routing& routing) {
     Address made = routing.gateway;
 
     if (made.port() == 0) made.set_port(pcp_port);
@@ -339,7 +339,7 @@ Address aimed(const Routing& routing) {
 }
 
 // The PCP nonce of the mapping of `carrier` and `inside`, drawn the first time.
-Bytes nonce_for(const Kept& held, Carrier carrier, std::uint16_t inside) {
+[[nodiscard]] Bytes nonce_for(const Kept& held, Carrier carrier, std::uint16_t inside) {
     const std::lock_guard<std::mutex> kept{held->guard};
     Bytes& one = held->nonces[{carrier, inside}];
 
@@ -356,7 +356,7 @@ struct PcpOutcome {
 
 // One PCP MAP request (RFC 6887, 11) from `mine`; a lifetime of zero deletes the mapping. Nothing
 // when the router stays silent; throws `Trouble` when it refuses.
-Task<PcpOutcome> pcp(Kept held, Address mine, Carrier carrier, std::uint16_t inside, std::uint32_t lifetime) {
+[[nodiscard]] Task<PcpOutcome> pcp(Kept held, Address mine, Carrier carrier, std::uint16_t inside, std::uint32_t lifetime) {
     const Bytes nonce = nonce_for(held, carrier, inside);
     const std::uint32_t protocol = carrier == Carrier::tcp ? 6 : 17;
     Bytes what{std::byte{2}, std::byte{1}};
@@ -408,7 +408,7 @@ Task<PcpOutcome> pcp(Kept held, Address mine, Carrier carrier, std::uint16_t ins
 // One NAT-PMP mapping request (RFC 6886, 3.3), and when opening the question for the external
 // address; a lifetime of zero deletes the mapping. Nothing when the router stays silent; throws
 // `Trouble` when it refuses.
-Task<std::optional<Opening>> pmp(Kept held, Carrier carrier, std::uint16_t inside, std::uint32_t lifetime) {
+[[nodiscard]] Task<std::optional<Opening>> pmp(Kept held, Carrier carrier, std::uint16_t inside, std::uint32_t lifetime) {
     const std::uint32_t op = carrier == Carrier::udp ? 1 : 2;
     const Address where = aimed(held->routing);
     const Udp post = co_await Udp::bound(Address::any(Family::four, 0));
@@ -474,14 +474,14 @@ constexpr std::array<std::string_view, 3> searched{"urn:schemas-upnp-org:device:
                                                    "urn:schemas-upnp-org:service:WANIPConnection:1"};
 
 // The milliseconds left until `until`, at least one.
-std::chrono::milliseconds left(std::chrono::steady_clock::time_point until) {
+[[nodiscard]] std::chrono::milliseconds left(std::chrono::steady_clock::time_point until) {
     const auto now = std::chrono::steady_clock::now();
 
     return now >= until ? std::chrono::milliseconds{1} : std::chrono::duration_cast<std::chrono::milliseconds>(until - now) + std::chrono::milliseconds{1};
 }
 
 // `text` without the white space around it.
-std::string_view trimmed(std::string_view text) {
+[[nodiscard]] std::string_view trimmed(std::string_view text) {
     const std::size_t from = text.find_first_not_of(" \t\r\n");
 
     if (from == std::string_view::npos) return {};
@@ -491,7 +491,7 @@ std::string_view trimmed(std::string_view text) {
 
 // The address of the description in an SSDP answer `came`: its LOCATION header, in any letter case;
 // nothing for anything but an answer of 200.
-std::optional<std::string> located(const Bytes& came) {
+[[nodiscard]] std::optional<std::string> located(const Bytes& came) {
     const std::string text = text::of(came);
 
     if (!text.starts_with("HTTP/1.1 200") && !text.starts_with("HTTP/1.0 200")) return std::nullopt;
@@ -519,7 +519,7 @@ std::optional<std::string> located(const Bytes& came) {
 // as a gateway, and only the real one opens the port. The question goes to `Routing::discovery`
 // and straight to the router on 1900, unless the gateway has a port of its own, where it speaks PCP
 // (as in the trials).
-Task<std::vector<Url>> discovered(Kept held, std::chrono::steady_clock::time_point until) {
+[[nodiscard]] Task<std::vector<Url>> discovered(Kept held, std::chrono::steady_clock::time_point until) {
     const Routing& routing = held->routing;
     const Udp post = co_await Udp::bound(Address::any(Family::four, 0));
     Address direct = routing.gateway;
@@ -573,7 +573,7 @@ Task<std::vector<Url>> discovered(Kept held, std::chrono::steady_clock::time_poi
 }
 
 // The local part of the XML name `name`, without its prefix.
-std::string_view local(std::string_view name) {
+[[nodiscard]] std::string_view local(std::string_view name) {
     const std::size_t at = name.rfind(':');
 
     return at == std::string_view::npos ? name : name.substr(at + 1);
@@ -589,7 +589,7 @@ void gather(const xml::Node& one, std::string_view name, std::vector<const xml::
 }
 
 // Every element named `name` in `document`, in its order.
-std::vector<const xml::Node*> found(const xml::Document& document, std::string_view name) {
+[[nodiscard]] std::vector<const xml::Node*> found(const xml::Document& document, std::string_view name) {
     std::vector<const xml::Node*> made;
 
     for (const xml::Node& one : document.nodes) gather(one, name, made);
@@ -598,7 +598,7 @@ std::vector<const xml::Node*> found(const xml::Document& document, std::string_v
 }
 
 // The first child element of `one` named `name`, any prefix, or null.
-const xml::Node* inner(const xml::Node& one, std::string_view name) {
+[[nodiscard]] const xml::Node* inner(const xml::Node& one, std::string_view name) {
     for (const xml::Node& each : one.children)
         if (each.kind == xml::Kind::element && local(each.name) == name) return &each;
 
@@ -606,7 +606,7 @@ const xml::Node* inner(const xml::Node& one, std::string_view name) {
 }
 
 // The text of the first element named `name` in `document`, trimmed; empty without one.
-std::string said_in(const xml::Document& document, std::string_view name) {
+[[nodiscard]] std::string said_in(const xml::Document& document, std::string_view name) {
     const std::vector<const xml::Node*> all = found(document, name);
 
     return all.empty() ? std::string{} : std::string{trimmed(xml::text(*all.front()))};
@@ -615,7 +615,7 @@ std::string said_in(const xml::Document& document, std::string_view name) {
 // The service of the description `document`, which came from `from`: the best one that opens ports,
 // its control address resolved against URLBase when the description has it, otherwise against
 // `from`; never over HTTPS, which a router does not speak.
-std::optional<std::pair<Url, std::string>> controlled(const xml::Document& document, const Url& from) {
+[[nodiscard]] std::optional<std::pair<Url, std::string>> controlled(const xml::Document& document, const Url& from) {
     Url base = from;
 
     if (const std::string told = said_in(document, "URLBase"); !told.empty())
@@ -642,7 +642,7 @@ std::optional<std::pair<Url, std::string>> controlled(const xml::Document& docum
 }
 
 // `text` with the five special characters of XML escaped.
-std::string escaped(std::string_view text) {
+[[nodiscard]] std::string escaped(std::string_view text) {
     std::string made;
 
     for (const char one : text) {
@@ -664,7 +664,7 @@ using Arguments = std::vector<std::pair<std::string, std::string>>;
 
 // The arguments of AddPortMapping: `inside` of `mine` as `outside` over `protocol`, described by
 // `label`, for `lease` seconds.
-Arguments mapping(std::uint16_t outside, const std::string& protocol, std::uint16_t inside, const Address& mine, const std::string& label, std::uint32_t lease) {
+[[nodiscard]] Arguments mapping(std::uint16_t outside, const std::string& protocol, std::uint16_t inside, const Address& mine, const std::string& label, std::uint32_t lease) {
     Arguments made;
 
     made.emplace_back("NewRemoteHost", "");
@@ -680,7 +680,7 @@ Arguments mapping(std::uint16_t outside, const std::string& protocol, std::uint1
 }
 
 // The arguments of DeletePortMapping for the opening `one`.
-Arguments unmapping(const Opening& one) {
+[[nodiscard]] Arguments unmapping(const Opening& one) {
     Arguments made;
 
     made.emplace_back("NewRemoteHost", "");
@@ -691,7 +691,7 @@ Arguments unmapping(const Opening& one) {
 }
 
 // The plain HTTP of the home network: no proxy, no TLS, small answers.
-Http homely() {
+[[nodiscard]] Http homely() {
     Limits most;
 
     most.body = upnp_body;
@@ -702,7 +702,7 @@ Http homely() {
 // The answer of the action `action` of the service `control` to `arguments`, before `until`. A
 // refusal is HTTP 500 with UPnPError, whose number goes into the `Trouble` (refused; denied for
 // 606, an action not allowed), since the caller decides about 718 and 725 itself.
-Task<xml::Document> soap(std::pair<Url, std::string> control, std::string action, Arguments arguments,
+[[nodiscard]] Task<xml::Document> soap(std::pair<Url, std::string> control, std::string action, Arguments arguments,
                          std::chrono::steady_clock::time_point until) {
     std::string body = "<?xml version=\"1.0\"?>\r\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
                        "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:" +
@@ -740,7 +740,7 @@ Task<xml::Document> soap(std::pair<Url, std::string> control, std::string action
 
 // The UPnP service: the one found before, or the first that a description found by SSDP offers,
 // then remembered; nothing when there is none before `until`.
-Task<std::optional<std::pair<Url, std::string>>> found_control(Kept held, std::chrono::steady_clock::time_point until) {
+[[nodiscard]] Task<std::optional<std::pair<Url, std::string>>> found_control(Kept held, std::chrono::steady_clock::time_point until) {
     {
         const std::lock_guard<std::mutex> kept{held->guard};
 
@@ -778,7 +778,7 @@ Task<std::optional<std::pair<Url, std::string>>> found_control(Kept held, std::c
 // `inside` of `mine` opened through UPnP IGD with AddPortMapping, then the question for the
 // external address; nothing without a service before `until`. Throws `Trouble` when the router
 // refuses.
-Task<std::optional<Opening>> upnp(Kept held, Address mine, Carrier carrier, std::uint16_t inside, std::uint32_t lifetime,
+[[nodiscard]] Task<std::optional<Opening>> upnp(Kept held, Address mine, Carrier carrier, std::uint16_t inside, std::uint32_t lifetime,
                                   std::chrono::steady_clock::time_point until) {
     const std::optional<std::pair<Url, std::string>> control = co_await found_control(held, until);
 
@@ -836,7 +836,7 @@ Task<std::optional<Opening>> upnp(Kept held, Address mine, Carrier carrier, std:
 }
 
 // Our address in the home network: the one given, or the one that leads to the router.
-Task<Address> ours(Kept held) {
+[[nodiscard]] Task<Address> ours(Kept held) {
     if (held->routing.mine.held()) co_return held->routing.mine;
 
     co_return co_await leaving(held->routing.gateway);
@@ -845,7 +845,7 @@ Task<Address> ours(Kept held) {
 // `inside` opened for `lasting`: the way that worked last time first, then PCP, NAT-PMP when the
 // router knows only that, and UPnP; a router that spoke NAT-PMP before is not asked PCP. The first
 // refusal comes out, or unsupported when nothing answered.
-Task<Opening> opening(Kept held, Carrier carrier, std::uint16_t inside, std::chrono::seconds lasting) {
+[[nodiscard]] Task<Opening> opening(Kept held, Carrier carrier, std::uint16_t inside, std::chrono::seconds lasting) {
     const auto until = std::chrono::steady_clock::now() + held->routing.patience;
     const Address mine = co_await ours(held);
     const auto lifetime = static_cast<std::uint32_t>(std::clamp<std::chrono::seconds::rep>(lasting.count(), 1, 0x7fffffff));

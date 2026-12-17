@@ -50,7 +50,7 @@ struct Placement {
 };
 
 // Whether two placements are the same picture at the same cell.
-bool same_place(const Placement& one, const Placement& two) { return one.picture.mark == two.picture.mark && one.at == two.at; }
+[[nodiscard]] bool same_place(const Placement& one, const Placement& two) { return one.picture.mark == two.picture.mark && one.at == two.at; }
 
 // A frame as it goes to the terminal: the document's surface, with the pictures it shows whole in
 // pixels. A picture is seen whole when every cell of its rectangle carries its mark and no cell
@@ -146,7 +146,7 @@ public:
 
 private:
     // Room for a mark per cell of `size`.
-    static std::vector<std::uint32_t> cells(Size size) { return std::vector<std::uint32_t>(static_cast<std::size_t>(size.wide) * static_cast<std::size_t>(size.high), 0); }
+    [[nodiscard]] static std::vector<std::uint32_t> cells(Size size) { return std::vector<std::uint32_t>(static_cast<std::size_t>(size.wide) * static_cast<std::size_t>(size.high), 0); }
 
     // The place of the cell `where` among them.
     [[nodiscard]] std::size_t index(Spot where) const {
@@ -215,11 +215,11 @@ private:
 };
 
 // The squared distance between two channel values.
-int apart(int one, int two) { return (one - two) * (one - two); }
+[[nodiscard]] int apart(int one, int two) { return (one - two) * (one - two); }
 
 // The nearest entry of the 256-color palette: the 6x6x6 cube or the grey ramp. The closer of the
 // two wins, because a grey from the cube may be farther than the separate grey ladder.
-int indexed(Color one) {
+[[nodiscard]] int indexed(Color one) {
     const auto closest = [](int given) {
         int best = 0;
 
@@ -252,7 +252,7 @@ int indexed(Color one) {
 
 // The nearest of the palette's sixteen basic colors. The values are xterm's; other terminals paint
 // them a little differently, but choosing the nearest is an approximation anyway.
-int shortened(Color one) {
+[[nodiscard]] int shortened(Color one) {
     int best = 0;
     int least = -1;
 
@@ -373,7 +373,7 @@ constexpr std::size_t farthest = 2083;
 // OSC 8 takes only printable ASCII, so every other byte (a space, a control character, each byte of
 // a multibyte character) goes as %XX, the way an address is written anyway; an escape or a BEL can
 // thus never end the control string early.
-std::optional<std::string> addressed(std::string_view address) {
+[[nodiscard]] std::optional<std::string> addressed(std::string_view address) {
     if (address.empty()) return std::nullopt;
 
     std::string made;
@@ -439,7 +439,7 @@ void append_link(std::uint32_t mark, const Addresses& known, std::string& into) 
 // a terminal following UAX #29 joins to the character beside it, unlike tal. The terminal moves its
 // cursor by its own count, so what is written after such a cluster in one piece lands elsewhere
 // than in its cells.
-bool uncertain(std::string_view cluster) {
+[[nodiscard]] bool uncertain(std::string_view cluster) {
     std::size_t at = 0;
     const std::optional<char32_t> first = text::decoded(cluster, at);
 
@@ -456,7 +456,7 @@ constexpr int nearby = 4;
 // (U+2000 to U+2BFF) or of the punctuation of CJK (U+3000 to U+303F). No script joins or shapes a
 // letter with such a sign, and they stand right beside text without a space: the frame of a
 // window, the dots of a cut text, the bar of a scroll.
-bool parting(std::string_view cluster) {
+[[nodiscard]] bool parting(std::string_view cluster) {
     std::size_t at = 0;
     const std::optional<char32_t> first = text::decoded(cluster, at);
 
@@ -473,7 +473,7 @@ bool parting(std::string_view cluster) {
 // alone, or a word, the cells up to the next space or parting sign. The terminal joins and shapes
 // characters only within a word, so a sign right after a word goes out after the jump that follows
 // the word, in its own cell whatever the terminal counted for the word.
-int worded(const Frame& made, int y, int x) {
+[[nodiscard]] int worded(const Frame& made, int y, int x) {
     const std::string& first = made.at({x, y}).cluster;
 
     if (first == " " || parting(first)) return x + 1;
@@ -486,7 +486,7 @@ int worded(const Frame& made, int y, int x) {
 }
 
 // Whether a cell in [from, upto) of row `y` has a cluster the terminal may count otherwise.
-bool unsure(const Frame& made, int y, int from, int upto) {
+[[nodiscard]] bool unsure(const Frame& made, int y, int from, int upto) {
     for (int x = from; x < upto; ++x)
         if (uncertain(made.at({x, y}).cluster)) return true;
 
@@ -494,7 +494,7 @@ bool unsure(const Frame& made, int y, int from, int upto) {
 }
 
 // Whether a cell in [from, upto) of row `y` differs from what the terminal has.
-bool altered(const Frame& made, const Standing& standing, int y, int from, int upto) {
+[[nodiscard]] bool altered(const Frame& made, const Standing& standing, int y, int from, int upto) {
     for (int x = from; x < upto; ++x)
         if (!standing.shows(made, {x, y})) return true;
 
@@ -522,7 +522,7 @@ struct Sending {
 // application did not fix one: zooming changes it while the program runs. Mode 2048 asks for the
 // size in-band with pixels at every change; a terminal that does not know it ignores it, and gets
 // `CSI 16 t` at every change of the size instead. `cell` is the cell as last measured.
-Sending sending(const Capabilities& compat, const Setup& wish, Size cell) {
+[[nodiscard]] Sending sending(const Capabilities& compat, const Setup& wish, Size cell) {
     Sending made;
 
     made.screen = wish.screen.value_or(compat.screen());
@@ -541,7 +541,7 @@ Sending sending(const Capabilities& compat, const Setup& wish, Size cell) {
 
 // The cell in pixels while the mouse reports pixels (`Mouse::pixels`), for the decoder to turn
 // them into cells; none while it reports cells. `cell` is the cell as last measured.
-std::optional<Size> pixelled(const Capabilities& compat, const Setup& wish, Size cell) {
+[[nodiscard]] std::optional<Size> pixelled(const Capabilities& compat, const Setup& wish, Size cell) {
     if (sending(compat, wish, cell).mouse != Mouse::pixels) return std::nullopt;
 
     return wish.cell.value_or(cell);
@@ -551,7 +551,7 @@ std::optional<Size> pixelled(const Capabilities& compat, const Setup& wish, Size
 // `Capabilities::blocks()` returns a ceiling, the density the terminal does not yet break up. A
 // glyph wider than a cell breaks the surface, mouse hits and writing the difference, so the smaller
 // of the two is taken.
-Blocks blocked(const Capabilities& compat, const Setup& wish) {
+[[nodiscard]] Blocks blocked(const Capabilities& compat, const Setup& wish) {
     const Blocks want = wish.blocks.value_or(Blocks::basic);
     const Blocks most = compat.blocks();
 
@@ -563,7 +563,7 @@ Blocks blocked(const Capabilities& compat, const Setup& wish) {
 // selector two columns wide means the selector widens, a Thai letter with its spacing vowel two
 // columns wide means the vowel takes a cell of its own. Without an answer the rendering stays tal's
 // usual one.
-text::Rendering drawn(const Capabilities& compat) {
+[[nodiscard]] text::Rendering drawn(const Capabilities& compat) {
     text::Rendering made;
 
     if (compat.joined() > 0) made.joined = compat.joined() <= 2;
@@ -577,7 +577,7 @@ text::Rendering drawn(const Capabilities& compat) {
 
 // What holds for this terminal: the wish where it says something, otherwise the measurement, and
 // the size and the cell as last measured.
-Abilities effective(const Capabilities& compat, const Setup& wish, Size size, Size cell) {
+[[nodiscard]] Abilities effective(const Capabilities& compat, const Setup& wish, Size size, Size cell) {
     Abilities made;
 
     made.size = size;
@@ -640,11 +640,11 @@ void leave_alternate(Console& out, Screen given) {
 constexpr Caret usual{};
 
 // Whether two carets look the same, wherever they stand.
-bool alike(const Caret& one, const Caret& two) { return one.form == two.form && one.blink == two.blink; }
+[[nodiscard]] bool alike(const Caret& one, const Caret& two) { return one.form == two.form && one.blink == two.blink; }
 
 // The sequence that asks the terminal for a cursor's shape (DECSCUSR, `CSI Ps SP q`): 0 for its
 // usual one, 1 and 2 a block, 3 and 4 an underline, 5 and 6 a bar, the odd ones blinking.
-std::string shaping(const Caret& shape) {
+[[nodiscard]] std::string shaping(const Caret& shape) {
     int number = 0;
 
     switch (shape.form) {
@@ -722,7 +722,7 @@ void send_changes(Console& out, const Sending& was, const Sending& now) {
 
 // Reads the size from the console; true when it changed. A console that does not know its size (a
 // pipe, a test) keeps the previous one, 80x25 at the start.
-bool measured(const Console& from, Size& size) {
+[[nodiscard]] bool measured(const Console& from, Size& size) {
     const std::optional<Size> now = from.size();
 
     if (!now.has_value() || now->wide <= 0 || now->high <= 0) return false;
@@ -750,7 +750,7 @@ struct Pen {
     // gap between changed cells is cheaper to rewrite than to jump over, provided the rewritten
     // cells come out exactly as they already are: the same look and the same hyperlink as the
     // current ones, no double-width character and nothing that is only its continuation.
-    bool bridged(int y, int from, int upto) {
+    [[nodiscard]] bool bridged(int y, int from, int upto) const {
         if (upto - from > nearby) return false;
 
         for (int x = from; x < upto; ++x) {

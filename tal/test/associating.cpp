@@ -44,7 +44,7 @@ using tal::desktops::Runnable;
 
 // The first bytes of a PE executable of the given subsystem: the MZ header pointing to the PE
 // signature at 0x80, a file header, and an optional header of the given magic.
-tal::Bytes pe(std::uint16_t subsystem, std::uint16_t magic = 0x10B) {
+[[nodiscard]] tal::Bytes pe(std::uint16_t subsystem, std::uint16_t magic = 0x10B) {
     tal::Bytes made(0x200, std::byte{0});
 
     made[0] = std::byte{'M'};
@@ -75,7 +75,7 @@ std::optional<std::vector<std::string>> line_of(std::string exec, std::string ic
 }
 
 // The ids of the applications, in order.
-std::vector<std::string> ids_of(const std::vector<Application>& made) {
+[[nodiscard]] std::vector<std::string> ids_of(const std::vector<Application>& made) {
     std::vector<std::string> ids;
 
     for (const Application& one : made) ids.push_back(one.id);
@@ -415,7 +415,7 @@ struct Tree {
 
     // The kind of trouble the task fails with, or none.
     template <typename T>
-    std::optional<tal::Kind> refused(tal::Task<T> work) {
+    [[nodiscard]] std::optional<tal::Kind> refused(tal::Task<T> work) {
         try {
             (void)tal::wait(loop, std::move(work));
         } catch (const tal::Trouble& why) {

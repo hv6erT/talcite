@@ -54,7 +54,7 @@ constexpr std::size_t remembered = 1024;
 constexpr Offset endless = UINT64_MAX;
 
 // The bytes `got` as characters.
-std::string_view viewed(const Bytes& got, std::size_t from, std::size_t much) {
+[[nodiscard]] std::string_view viewed(const Bytes& got, std::size_t from, std::size_t much) {
     return std::string_view{reinterpret_cast<const char*>(got.data()) + from, much};
 }
 

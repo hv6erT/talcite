@@ -69,7 +69,7 @@ public:
     }
 
     // The number of zero bits before the next one bit, which is consumed too.
-    std::uint64_t unary() {
+    [[nodiscard]] std::uint64_t unary() {
         std::uint64_t made = 0;
 
         while (true) {
@@ -134,7 +134,7 @@ enum class Read : std::uint8_t { whole, broken, cut };
 
 // The header of the frame at the start of `bits`, checked against the stream's `format` and by its
 // CRC-8.
-Read headed(Bits& bits, std::span<const std::byte> bytes, const Format& format, Head& head) {
+[[nodiscard]] Read headed(Bits& bits, std::span<const std::byte> bytes, const Format& format, Head& head) {
     if (bits.read(15) != 0x7FFC) return bits.over() ? Read::cut : Read::broken;
 
     (void)bits.read(1);
@@ -195,7 +195,7 @@ Read headed(Bits& bits, std::span<const std::byte> bytes, const Format& format, 
 }
 
 // The residual of a subframe after `order` warm-up samples, into `samples` from `order` on.
-Read residual(Bits& bits, std::size_t order, std::vector<std::int64_t>& samples) {
+[[nodiscard]] Read residual(Bits& bits, std::size_t order, std::vector<std::int64_t>& samples) {
     const std::size_t block = samples.size();
     const auto method = static_cast<unsigned>(bits.read(2));
 
@@ -237,7 +237,7 @@ Read residual(Bits& bits, std::size_t order, std::vector<std::int64_t>& samples)
 }
 
 // One subframe of `depth` bits into `samples` (sized to the block).
-Read subframe(Bits& bits, unsigned depth, std::vector<std::int64_t>& samples) {
+[[nodiscard]] Read subframe(Bits& bits, unsigned depth, std::vector<std::int64_t>& samples) {
     if (bits.read(1) != 0) return bits.over() ? Read::cut : Read::broken;
 
     const auto type = static_cast<unsigned>(bits.read(6));

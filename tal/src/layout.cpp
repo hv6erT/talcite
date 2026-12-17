@@ -128,22 +128,22 @@ using dividing::yielded;
 namespace {
 
 // The size along an axis: the width across, the height down.
-int along(Size one, Axis axis) { return axis == Axis::horizontal ? one.wide : one.high; }
+[[nodiscard]] int along(Size one, Axis axis) { return axis == Axis::horizontal ? one.wide : one.high; }
 
 // The size across an axis.
-int across(Size one, Axis axis) { return axis == Axis::horizontal ? one.high : one.wide; }
+[[nodiscard]] int across(Size one, Axis axis) { return axis == Axis::horizontal ? one.high : one.wide; }
 
 // The size `much` along `axis` and `other` across it.
-Size sized(int much, int other, Axis axis) { return axis == Axis::horizontal ? Size{much, other} : Size{other, much}; }
+[[nodiscard]] Size sized(int much, int other, Axis axis) { return axis == Axis::horizontal ? Size{much, other} : Size{other, much}; }
 
 // The empty cells between `count` children `gap` apart; a negative gap counts as none.
-int gaps(std::size_t count, int gap) { return count < 2 ? 0 : static_cast<int>(count - 1) * std::max(gap, 0); }
+[[nodiscard]] int gaps(std::size_t count, int gap) { return count < 2 ? 0 : static_cast<int>(count - 1) * std::max(gap, 0); }
 
 // What a line of children along `axis` wants in `room`: each child its own size, one with a weight
 // at least its `least`, with the gaps between them; across, the largest child. A weighted child
 // wants its content too, so that a line whose size its content decides (a window in the middle of
 // the screen) shows it; where the line is given more, the weights share the rest.
-Size lined(const Node& owner, Limits room, Axis axis, int gap) {
+[[nodiscard]] Size lined(const Node& owner, Limits room, Axis axis, int gap) {
     std::size_t count = 0;
     int length = 0;
     int thickness = 0;

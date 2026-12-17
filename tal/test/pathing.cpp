@@ -11,7 +11,7 @@
 namespace {
 
 // The stored form of a path, as a string the trials compare.
-std::string kept(const tal::Path& one) { return std::string{one.stored()}; }
+[[nodiscard]] std::string kept(const tal::Path& one) { return std::string{one.stored()}; }
 
 }
 

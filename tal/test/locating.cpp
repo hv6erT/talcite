@@ -17,7 +17,7 @@ using Words = std::optional<std::vector<std::string>>;
 using Paths = std::optional<std::vector<Path>>;
 
 // The paths of the texts.
-Paths paths(std::vector<std::string> each) {
+[[nodiscard]] Paths paths(std::vector<std::string> each) {
     std::vector<Path> made;
 
     for (const std::string& one : each) made.emplace_back(one);

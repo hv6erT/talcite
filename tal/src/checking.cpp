@@ -71,7 +71,7 @@ struct Tables {
     }
 };
 
-const Tables& tables() {
+[[nodiscard]] const Tables& tables() {
     static const Tables made;
 
     return made;
@@ -108,12 +108,12 @@ void sum_samples(checksums::Checksums& sum, std::span<const std::vector<std::int
 }
 
 // The milliseconds of `samples` at `rate`.
-std::chrono::milliseconds lasting(std::uint64_t samples, std::uint32_t rate) {
+[[nodiscard]] std::chrono::milliseconds lasting(std::uint64_t samples, std::uint32_t rate) {
     return std::chrono::milliseconds{static_cast<std::int64_t>(rate == 0 ? 0 : samples * 1000 / rate)};
 }
 
 // A big-endian number of `much` bytes at `at`.
-std::uint64_t big(std::span<const std::byte> bytes, std::size_t at, std::size_t much) {
+[[nodiscard]] std::uint64_t big(std::span<const std::byte> bytes, std::size_t at, std::size_t much) {
     std::uint64_t made = 0;
 
     for (std::size_t one = 0; one < much; ++one) made = (made << 8) | std::to_integer<std::uint64_t>(bytes[at + one]);
@@ -122,7 +122,7 @@ std::uint64_t big(std::span<const std::byte> bytes, std::size_t at, std::size_t 
 }
 
 // A little-endian number of `much` bytes at `at`.
-std::uint64_t little(std::span<const std::byte> bytes, std::size_t at, std::size_t much) {
+[[nodiscard]] std::uint64_t little(std::span<const std::byte> bytes, std::size_t at, std::size_t much) {
     std::uint64_t made = 0;
 
     for (std::size_t one = much; one > 0; --one) made = (made << 8) | std::to_integer<std::uint64_t>(bytes[at + one - 1]);
@@ -139,7 +139,7 @@ struct Info {
 };
 
 // STREAMINFO from its 34 bytes.
-std::optional<Info> info_of(std::span<const std::byte> block) {
+[[nodiscard]] std::optional<Info> info_of(std::span<const std::byte> block) {
     if (block.size() < 34) return std::nullopt;
 
     Info made;
@@ -167,7 +167,7 @@ public:
     explicit Decoding(const Info& info) : info_(info), frames_(info.format), meter_(info.format.rate, info.format.channels), sum_(md5_only) {}
 
     // The frame at the start of `bytes`, taken in when whole.
-    Frame decoded(std::span<const std::byte> bytes) {
+    [[nodiscard]] Frame decoded(std::span<const std::byte> bytes) {
         const Frame made = frames_.decoded(bytes);
 
         if (made.state != Frame::State::whole) return made;
@@ -306,7 +306,7 @@ namespace {
 
 // The metadata blocks of a FLAC file from "fLaC" up to the last one, the source left at the first
 // frame: what STREAMINFO says, or none without it (or without "fLaC").
-Task<std::optional<Info>> flac_opened(Source& source) {
+[[nodiscard]] Task<std::optional<Info>> flac_opened(Source& source) {
     std::span<const std::byte> bytes = co_await source.ahead(4);
 
     if (bytes.size() < 4 || std::memcmp(bytes.data(), "fLaC", 4) != 0) co_return std::nullopt;
@@ -344,7 +344,7 @@ Task<std::optional<Info>> flac_opened(Source& source) {
 
 // Where in `bytes` the next frame header of `frames` begins: two bytes of sync and a header whose
 // CRC-8 agrees; none when there is none.
-std::optional<std::size_t> header_in(std::span<const std::byte> bytes, const FlacFrames& frames) {
+[[nodiscard]] std::optional<std::size_t> header_in(std::span<const std::byte> bytes, const FlacFrames& frames) {
     for (std::size_t at = 0; at + 1 < bytes.size(); ++at)
         if (std::to_integer<unsigned>(bytes[at]) == 0xFFu && (std::to_integer<unsigned>(bytes[at + 1]) & 0xFEu) == 0xF8u && frames.heads(bytes.subspan(at))) return at;
 

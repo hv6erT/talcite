@@ -72,7 +72,7 @@ public:
 
     void wait_on(const std::shared_ptr<detail::Chain>& chain, std::coroutine_handle<> handle);
 
-    bool left(bool taken);
+    [[nodiscard]] [[nodiscard]] bool left(bool taken);
 
     [[nodiscard]] bool gone();
 

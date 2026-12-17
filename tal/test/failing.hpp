@@ -17,7 +17,7 @@ public:
 
     tal::Task<void> write(std::uint64_t at, tal::Bytes what) override;
 
-    tal::Task<std::uint64_t> size() override;
+    [[nodiscard]] tal::Task<std::uint64_t> size() override;
 
     tal::Task<void> flush() override;
 

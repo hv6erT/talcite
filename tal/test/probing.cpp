@@ -42,7 +42,7 @@ public:
 // A terminal that does not answer: not a single byte, not even to the sentinel. It answers for the
 // console itself instead of asking the real one; otherwise the result would depend on what the
 // program was started from.
-std::shared_ptr<ScriptedConsole> mute(bool vt = false) {
+[[nodiscard]] std::shared_ptr<ScriptedConsole> mute(bool vt = false) {
     auto made = std::make_shared<ScriptedConsole>();
 
     made->sequences = vt;
@@ -51,7 +51,7 @@ std::shared_ptr<ScriptedConsole> mute(bool vt = false) {
 }
 
 // A terminal there is no way to talk to: output redirected to a pipe.
-std::shared_ptr<ScriptedConsole> apart() {
+[[nodiscard]] std::shared_ptr<ScriptedConsole> apart() {
     auto made = std::make_shared<ScriptedConsole>();
 
     made->alive = false;
@@ -507,7 +507,7 @@ namespace {
 
 // A recorded answer with five width measurements in order (wide character, combining mark,
 // joiner, sextant, octant), each digit in `wides` being a width, then `more` and the DA `da`.
-std::string taped(const char* wides, const char* da, const char* more = "") {
+[[nodiscard]] std::string taped(const char* wides, const char* da, const char* more = "") {
     std::string made;
 
     made += "\x1b[>0;280;0c";

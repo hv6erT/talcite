@@ -72,10 +72,10 @@ struct Desk {
 };
 
 // A dictionary of `english`.
-Texts made() { return Texts{keys, english}; }
+[[nodiscard]] Texts made() { return Texts{keys, english}; }
 
 // The problems the generator finds in `text`, given as the English file "en-US.json".
-std::vector<std::string> generator(std::string_view text, std::string_view space = "spoken") {
+[[nodiscard]] std::vector<std::string> generator(std::string_view text, std::string_view space = "spoken") {
     std::vector<std::string> problems;
 
     (void)tal::generating::generated({"en-US.json", std::string{text}}, space, "spoken.hpp", problems);
@@ -84,12 +84,12 @@ std::vector<std::string> generator(std::string_view text, std::string_view space
 }
 
 // The problems of the language `name` with `text` beside `english`.
-std::vector<std::string> checked(std::string name, std::string_view text) {
+[[nodiscard]] std::vector<std::string> checked(std::string name, std::string_view text) {
     return tal::generating::checked({"en-US.json", std::string{english}}, {{std::move(name), std::string{text}}});
 }
 
 // One problem alone, or a word that there are not exactly one.
-std::string alone(const std::vector<std::string>& problems) {
+[[nodiscard]] std::string alone(const std::vector<std::string>& problems) {
     if (problems.size() == 1) return problems.front();
 
     std::string made = std::to_string(problems.size()) + " problems:";
@@ -100,7 +100,7 @@ std::string alone(const std::vector<std::string>& problems) {
 }
 
 // The number of {} in a text the dictionary gives.
-int values(const std::string& said) { return tal::wording::slots(said); }
+[[nodiscard]] int values(const std::string& said) { return tal::wording::slots(said); }
 
 }
 

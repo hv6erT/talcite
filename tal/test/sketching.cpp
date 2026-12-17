@@ -50,7 +50,7 @@ using tal::drawing::Rect;
 using tal::testing::Scene;
 
 // A terminal of `graphics`, cells of 10 by 20 pixels, of `screen` cells.
-Display shown(Graphics graphics, Size screen = {20, 6}) { return Display{.screen = screen, .graphics = graphics, .cell = {10, 20}}; }
+[[nodiscard]] Display shown(Graphics graphics, Size screen = {20, 6}) { return Display{.screen = screen, .graphics = graphics, .cell = {10, 20}}; }
 
 // A drawing of `painter` alone on a scene as `display`, with the events it heard.
 struct Sketched {
@@ -69,7 +69,7 @@ struct Sketched {
     }
 
     // The drawing of `painter` added to `document`, after a line of text when `below`.
-    static Drawing& placed(Document& document, Drawing::Painter painter, bool below) {
+    [[nodiscard]] static Drawing& placed(Document& document, Drawing::Painter painter, bool below) {
         if (!below) return document.children().add<Drawing>(std::move(painter), tal::drawing::Blending::srgb);
 
         tal::Column& column = document.children().add<tal::Column>();
@@ -99,7 +99,7 @@ struct Sketched {
 };
 
 // A painter filling the whole raster with `color`.
-Drawing::Painter filling(Color color) {
+[[nodiscard]] Drawing::Painter filling(Color color) {
     return [color](Pen& pen, tal::media::Size size, std::chrono::nanoseconds) {
         Path all;
 
@@ -109,7 +109,7 @@ Drawing::Painter filling(Color color) {
 }
 
 // The bytes the base64 of zlib `coded` holds.
-tal::Bytes unpacked(const std::string& coded) {
+[[nodiscard]] tal::Bytes unpacked(const std::string& coded) {
     const std::optional<tal::Bytes> packed = tal::crypto::unbase64(coded);
 
     if (!packed) return {};
@@ -264,7 +264,7 @@ TRIAL("Drawing: sixel pictures in bands down to whole sixels, the last row alone
 }
 
 // A painter of stripes and a ramp, the same at every frame, so that each band differs.
-Drawing::Painter striped() {
+[[nodiscard]] Drawing::Painter striped() {
     return [](Pen& pen, tal::media::Size size, std::chrono::nanoseconds) {
         for (std::uint32_t y = 0; y < size.height; y += 7) {
             Path stripe;

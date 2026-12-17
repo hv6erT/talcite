@@ -17,10 +17,10 @@ namespace {
 constexpr std::uint64_t prime = 4294967291;
 
 // `one` times `two` modulo the prime.
-std::uint64_t times(std::uint64_t one, std::uint64_t two) { return one % prime * (two % prime) % prime; }
+[[nodiscard]] std::uint64_t times(std::uint64_t one, std::uint64_t two) { return one % prime * (two % prime) % prime; }
 
 // `base` to the power `exponent` modulo the prime.
-std::uint64_t power(std::uint64_t base, std::uint64_t exponent) {
+[[nodiscard]] std::uint64_t power(std::uint64_t base, std::uint64_t exponent) {
     std::uint64_t made = 1;
 
     for (base %= prime; exponent != 0; exponent >>= 1) {
@@ -33,7 +33,7 @@ std::uint64_t power(std::uint64_t base, std::uint64_t exponent) {
 }
 
 // The number of the first eight bytes of `given`, least significant first.
-std::uint64_t number(const Bytes& given) {
+[[nodiscard]] std::uint64_t number(const Bytes& given) {
     std::uint64_t made = 0;
 
     for (std::size_t at = 0; at < 8 && at < given.size(); ++at) made |= std::to_integer<std::uint64_t>(given[at]) << (8 * at);
@@ -42,7 +42,7 @@ std::uint64_t number(const Bytes& given) {
 }
 
 // The number `value` as 32 bytes, least significant first.
-Bytes written(std::uint64_t value) {
+[[nodiscard]] Bytes written(std::uint64_t value) {
     Bytes made(32);
 
     for (std::size_t at = 0; at < 8; ++at) made[at] = static_cast<std::byte>((value >> (8 * at)) & 0xff);
@@ -71,7 +71,7 @@ private:
 };
 
 // The keystream of `key` and `nonce` as long as `much`.
-Bytes streamed(const Bytes& key, const Bytes& nonce, std::size_t much) {
+[[nodiscard]] Bytes streamed(const Bytes& key, const Bytes& nonce, std::size_t much) {
     Bytes made;
 
     for (std::uint32_t block = 0; made.size() < much; ++block) {
@@ -92,7 +92,7 @@ Bytes streamed(const Bytes& key, const Bytes& nonce, std::size_t much) {
 }
 
 // The tag of `body` under `key`, `nonce` and `extra`: 16 bytes of an HMAC.
-Bytes tagged(const Bytes& key, const Bytes& nonce, const Bytes& extra, const Bytes& body) {
+[[nodiscard]] Bytes tagged(const Bytes& key, const Bytes& nonce, const Bytes& extra, const Bytes& body) {
     Bytes input = nonce;
 
     for (const Bytes* one : {&extra, &body}) {

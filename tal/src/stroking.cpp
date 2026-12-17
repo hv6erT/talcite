@@ -39,19 +39,19 @@ namespace {
 using flattening::Line;
 
 // `one` scaled by `by`.
-Point times(Point one, double by) { return Point{one.x * by, one.y * by}; }
+[[nodiscard]] Point times(Point one, double by) { return Point{one.x * by, one.y * by}; }
 
 // The sum of `one` and `other`.
-Point plus(Point one, Point other) { return Point{one.x + other.x, one.y + other.y}; }
+[[nodiscard]] Point plus(Point one, Point other) { return Point{one.x + other.x, one.y + other.y}; }
 
 // `one` less `other`.
-Point minus(Point one, Point other) { return Point{one.x - other.x, one.y - other.y}; }
+[[nodiscard]] Point minus(Point one, Point other) { return Point{one.x - other.x, one.y - other.y}; }
 
 // The normal of the direction `d`, turned a quarter to its left in the coordinates of the path.
-Point normal(Point d) { return Point{-d.y, d.x}; }
+[[nodiscard]] Point normal(Point d) { return Point{-d.y, d.x}; }
 
 // `d` made one long; `d` must not be of no length.
-Point unit(Point d) { return times(d, 1 / std::hypot(d.x, d.y)); }
+[[nodiscard]] Point unit(Point d) { return times(d, 1 / std::hypot(d.x, d.y)); }
 
 // A run of a stroke: the points of a subpath or of one dash, whether it closes, the corners among
 // its points, the lengths of its lines where they stand for curves (to be dashed by), and its
@@ -67,7 +67,7 @@ struct Run {
 };
 
 // Whether `one` and `other` are one point, up to the last bits of their size.
-bool same(Point one, Point other) {
+[[nodiscard]] bool same(Point one, Point other) {
     const double scale = 1 + std::max({std::abs(one.x), std::abs(one.y), std::abs(other.x), std::abs(other.y)});
 
     return std::hypot(one.x - other.x, one.y - other.y) <= 1e-12 * scale;
@@ -164,7 +164,7 @@ public:
     }
 
     // The polygons made.
-    std::vector<Line> made() && { return std::move(made_); }
+    [[nodiscard]] std::vector<Line> made() && { return std::move(made_); }
 
 private:
     // The join at `vertex` from the direction `before` to `after`, on the outer side of the turn:
@@ -354,7 +354,7 @@ private:
 
 // The share of the segment from `from` to `to` within `view` (none: all of it): the parameters,
 // 0 to 1, where it enters and leaves; an empty range (the first past the second) when it misses.
-std::pair<double, double> within(Point from, Point to, const std::optional<flattening::Bounds>& view) {
+[[nodiscard]] std::pair<double, double> within(Point from, Point to, const std::optional<flattening::Bounds>& view) {
     if (!view) return {0, 1};
 
     double enter = 0;

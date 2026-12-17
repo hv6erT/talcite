@@ -68,7 +68,7 @@ protected:
     void paint(Canvas& onto) const override { (void)onto.put({0, 0}, *text, *look); }
 
     // At the end of the text.
-    std::optional<Caret> caret() const override { return Caret{{tal::text::width(*text), 0}, Caret::Form::bar, false}; }
+    [[nodiscard]] std::optional<Caret> caret() const override { return Caret{{tal::text::width(*text), 0}, Caret::Form::bar, false}; }
 };
 
 // A node of the class "knob" that writes "x" in its style's look, and knows the glyph that marks a
@@ -155,7 +155,7 @@ struct Heard {
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {

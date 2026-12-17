@@ -42,7 +42,7 @@ public:
     explicit Opened(fs::File file) : file_(std::move(file)) {}
 
     // The size, as the file says it now.
-    Task<std::uint64_t> size() override { co_return co_await file_.size(); }
+    [[nodiscard]] Task<std::uint64_t> size() override { co_return co_await file_.size(); }
 
     // Up to `much` bytes from `at`.
     Task<Bytes> read(std::uint64_t at, std::size_t much) override { co_return co_await file_.read(at, much); }
@@ -58,7 +58,7 @@ public:
     explicit Borrowed(const fs::File& file) : file_(file) {}
 
     // The size, as the file says it now.
-    Task<std::uint64_t> size() override { co_return co_await file_.size(); }
+    [[nodiscard]] Task<std::uint64_t> size() override { co_return co_await file_.size(); }
 
     // Up to `much` bytes from `at`.
     Task<Bytes> read(std::uint64_t at, std::size_t much) override { co_return co_await file_.read(at, much); }
@@ -71,7 +71,7 @@ private:
 constexpr std::size_t copied_piece = std::size_t{1} << 20;
 
 // Whether `head` holds the magic bytes at offset `at`.
-bool starts(const Bytes& head, std::string_view magic, std::size_t at = 0) {
+[[nodiscard]] bool starts(const Bytes& head, std::string_view magic, std::size_t at = 0) {
     return head.size() >= at + magic.size() && std::memcmp(head.data() + at, magic.data(), magic.size()) == 0;
 }
 
@@ -79,7 +79,7 @@ bool starts(const Bytes& head, std::string_view magic, std::size_t at = 0) {
 // from the back, because only the end of ID3v1 tells where APE ends. Returns the end of the stream
 // before the tags. ID3v1 is collected aside, within the budgets of the whole file (`Spent`), and
 // the damage of what did not fit in them comes along.
-Task<std::uint64_t> trailing(Reader& from, std::uint64_t size, tagging::Gathered& out) {
+[[nodiscard]] Task<std::uint64_t> trailing(Reader& from, std::uint64_t size, tagging::Gathered& out) {
     Description last;
     tagging::Gathered aside{last, out};
     const std::uint64_t before = co_await tagging::id3v1(from, size, size, aside);
@@ -94,7 +94,7 @@ Task<std::uint64_t> trailing(Reader& from, std::uint64_t size, tagging::Gathered
 
 // Whether `head`, the start of the content after the tags, is a format other than MPEG audio, which
 // has no signature of its own: then no frames are sought in it.
-bool foreign(const Bytes& head) {
+[[nodiscard]] bool foreign(const Bytes& head) {
     return starts(head, "\xFF\xD8\xFF") || starts(head, "\x89PNG") || starts(head, "RIFF") || starts(head, "ftyp", 4) || starts(head, "\x1A\x45\xDF\xA3") ||
            starts(head, "%PDF") || starts(head, "wvpk") || starts(head, "MAC ") || starts(head, "MPCK") || starts(head, "MP+") ||
            starts(head, std::string_view{"II*\0", 4}) || starts(head, std::string_view{"MM\0*", 4});
@@ -103,7 +103,7 @@ bool foreign(const Bytes& head) {
 // The check of the sound of `from`, by its format: FLAC after the tags before it, Ogg from the
 // start, MPEG audio between the tags before and after it; anything else is not supported. The tags
 // are read aside only to find where the sound starts and ends.
-Task<Check> checking_of(Reader& from, Progress& progress) {
+[[nodiscard]] Task<Check> checking_of(Reader& from, Progress& progress) {
     tagging::Walk walk = co_await tagging::Walk::over(from);
     const std::uint64_t size = walk.size();
     Description aside;
@@ -137,7 +137,7 @@ Task<Check> checking_of(Reader& from, Progress& progress) {
 // What the sound of `from` is like in the windows `how` asks for (`checking::flac_spectra`), after
 // the tags in front and before those at its end. Throws `Trouble`: unsupported for what is not
 // FLAC, malformed for FLAC without STREAMINFO.
-Task<Spectra> spectra_of(Reader& from, Listening how) {
+[[nodiscard]] Task<Spectra> spectra_of(Reader& from, Listening how) {
     tagging::Walk walk = co_await tagging::Walk::over(from);
     const std::uint64_t size = walk.size();
     Description aside;
@@ -162,7 +162,7 @@ Task<Spectra> spectra_of(Reader& from, Listening how) {
 // is made from the codec the format names, the properties and what the format told of its sound
 // beyond them (`lone`: the bitrate's mode, the encoder). Containers list their tracks themselves
 // and name no codec here.
-Description completed(Description made, const std::string& codec, Stream lone) {
+[[nodiscard]] Description completed(Description made, const std::string& codec, Stream lone) {
     if (codec.empty()) return made;
 
     Stream sound = std::move(lone);

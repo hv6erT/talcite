@@ -30,7 +30,7 @@ using controlling::spelled;
 namespace {
 
 // Where `one` stands on the screen: its area moved by the corners of the nodes above it.
-Area screened(const Node& one) {
+[[nodiscard]] Area screened(const Node& one) {
     Spot at = one.area().at;
 
     for (const Node* above = one.parent(); above != nullptr; above = above->parent()) at = Spot{at.x + above->area().at.x, at.y + above->area().at.y};
@@ -39,7 +39,7 @@ Area screened(const Node& one) {
 }
 
 // The nearest layers above `one`, or none.
-Layers* layered(Node& one) {
+[[nodiscard]] Layers* layered(Node& one) {
     for (Node* at = one.parent(); at != nullptr; at = at->parent())
         if (auto* found = dynamic_cast<Layers*>(at)) return found;
 
@@ -47,10 +47,10 @@ Layers* layered(Node& one) {
 }
 
 // Whether `key` is held with neither Ctrl nor Alt.
-bool bare(Key key) { return !key.mods().ctrl && !key.mods().alt; }
+[[nodiscard]] bool bare(Key key) { return !key.mods().ctrl && !key.mods().alt; }
 
 // Whether a cluster of `said` is the letter `letter`.
-bool holding(std::string_view said, std::optional<char32_t> letter, text::Rendering how) {
+[[nodiscard]] bool holding(std::string_view said, std::optional<char32_t> letter, text::Rendering how) {
     const std::vector<std::string_view> clusters = text::clusters(said, how);
 
     return std::any_of(clusters.begin(), clusters.end(), [letter](std::string_view one) { return controlling::lettered(one, letter); });

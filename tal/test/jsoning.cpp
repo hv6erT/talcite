@@ -25,7 +25,7 @@ using tal::json::written;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -36,7 +36,7 @@ bool throws(F what) {
 }
 
 // Why `text` is refused within `limits`, or "read" when it is not.
-std::string refusal(std::string_view text, Limits limits = {}) {
+[[nodiscard]] std::string refusal(std::string_view text, Limits limits = {}) {
     try {
         (void)parsed(text, limits);
     } catch (const tal::Trouble& why) {
@@ -47,11 +47,11 @@ std::string refusal(std::string_view text, Limits limits = {}) {
 }
 
 // `text` read and written back compactly.
-std::string again(std::string_view text) { return written(parsed(text)); }
+[[nodiscard]] std::string again(std::string_view text) { return written(parsed(text)); }
 
 // A random value at most `depth` levels deep: every kind, strings with escapes and characters of
 // every length, numbers of every size.
-Value invented(std::mt19937& random, int depth) {
+[[nodiscard]] Value invented(std::mt19937& random, int depth) {
     const auto pick = [&random](unsigned much) { return static_cast<unsigned>(random() % much); };
     const unsigned kind = depth > 0 ? pick(7) : pick(5);
 

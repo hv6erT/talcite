@@ -51,7 +51,7 @@ using tal::media::Size;
 
 // The kind and the message of the trouble `call` throws, or "none".
 template <typename Call>
-std::string refusal(Call call) {
+[[nodiscard]] std::string refusal(Call call) {
     try {
         call();
     } catch (const tal::Trouble& why) {
@@ -62,7 +62,7 @@ std::string refusal(Call call) {
 }
 
 // The bytes of the text `text`.
-Bytes bytes_of(std::string_view text) { return Bytes(reinterpret_cast<const std::byte*>(text.data()), reinterpret_cast<const std::byte*>(text.data()) + text.size()); }
+[[nodiscard]] Bytes bytes_of(std::string_view text) { return Bytes(reinterpret_cast<const std::byte*>(text.data()), reinterpret_cast<const std::byte*>(text.data()) + text.size()); }
 
 }
 

@@ -62,7 +62,7 @@ struct Shown {
 };
 
 // Bytes from a string of lower-case hexadecimal digits, two digits a byte.
-Bytes lump(std::string_view hex) {
+[[nodiscard]] Bytes lump(std::string_view hex) {
     Bytes made;
 
     made.reserve(hex.size() / 2);
@@ -75,7 +75,7 @@ Bytes lump(std::string_view hex) {
 }
 
 // The FNV-1a of 64 bits of the bytes.
-std::uint64_t fnv(std::span<const std::byte> given) {
+[[nodiscard]] std::uint64_t fnv(std::span<const std::byte> given) {
     std::uint64_t made = 0xcbf29ce484222325ULL;
 
     for (const std::byte one : given) made = (made ^ std::to_integer<std::uint64_t>(one)) * 0x100000001b3ULL;
@@ -116,7 +116,7 @@ public:
     tal::Task<void> write(std::uint64_t at, Bytes what) override { co_await inner_.write(at, std::move(what)); }
 
     // The size of the file.
-    tal::Task<std::uint64_t> size() override { co_return co_await inner_.size(); }
+    [[nodiscard]] tal::Task<std::uint64_t> size() override { co_return co_await inner_.size(); }
 
     // Flushes as the file does.
     tal::Task<void> flush() override { co_await inner_.flush(); }
@@ -179,7 +179,7 @@ struct Frame {
 };
 
 // What our decoder of PNG gives for `given`, wanted at least `most`.
-Frame png_of(const Bytes& given, Size most = {}) {
+[[nodiscard]] Frame png_of(const Bytes& given, Size most = {}) {
     Frame made;
 
     tal::media::pnging::decode_png(given, [&made](std::span<const std::byte> rgba, Size size, std::chrono::milliseconds) {
@@ -192,7 +192,7 @@ Frame png_of(const Bytes& given, Size most = {}) {
 }
 
 // What our decoder of JPEG gives for `given`, wanted at least `most`.
-Frame jpeg_of(const Bytes& given, Size most = {}) {
+[[nodiscard]] Frame jpeg_of(const Bytes& given, Size most = {}) {
     Frame made;
 
     tal::media::jpeging::decode_jpeg(given, [&made](std::span<const std::byte> rgba, Size size, std::chrono::milliseconds) {
@@ -206,7 +206,7 @@ Frame jpeg_of(const Bytes& given, Size most = {}) {
 
 // The trouble a call throws as its kind and message, or "none".
 template <typename Call>
-std::string refusal(Call call) {
+[[nodiscard]] std::string refusal(Call call) {
     try {
         call();
     } catch (const tal::Trouble& why) {
@@ -217,7 +217,7 @@ std::string refusal(Call call) {
 }
 
 // A chunk of PNG with its true check.
-Bytes chunk(std::string_view type, const Bytes& data) {
+[[nodiscard]] Bytes chunk(std::string_view type, const Bytes& data) {
     Bytes made;
 
     for (int shift = 24; shift >= 0; shift -= 8) made.push_back(static_cast<std::byte>((data.size() >> shift) & 0xFF));
@@ -234,7 +234,7 @@ Bytes chunk(std::string_view type, const Bytes& data) {
 }
 
 // A PNG of the chunks given after the signature.
-Bytes pnged(const std::vector<Bytes>& chunks) {
+[[nodiscard]] Bytes pnged(const std::vector<Bytes>& chunks) {
     Bytes made = lump("89504e470d0a1a0a");
 
     for (const Bytes& one : chunks) made.insert(made.end(), one.begin(), one.end());
@@ -243,7 +243,7 @@ Bytes pnged(const std::vector<Bytes>& chunks) {
 }
 
 // The data of IHDR: the size, the depth, the colour type, the rest zero but for interlacing.
-Bytes header(std::uint32_t width, std::uint32_t height, std::uint8_t depth, std::uint8_t color) {
+[[nodiscard]] Bytes header(std::uint32_t width, std::uint32_t height, std::uint8_t depth, std::uint8_t color) {
     Bytes made;
 
     for (const std::uint32_t one : {width, height})
@@ -256,7 +256,7 @@ Bytes header(std::uint32_t width, std::uint32_t height, std::uint8_t depth, std:
 
 // Pixels of RGBA of `size`, each the function of its place `paint` gives.
 template <typename Paint>
-Bytes painted(Size size, Paint paint) {
+[[nodiscard]] Bytes painted(Size size, Paint paint) {
     Bytes made;
 
     for (std::uint32_t y = 0; y < size.height; ++y)
@@ -267,7 +267,7 @@ Bytes painted(Size size, Paint paint) {
 }
 
 // The pixel at (x, y) of a frame as four numbers.
-std::array<int, 4> pixel(const Bytes& rgba, Size size, std::uint32_t x, std::uint32_t y) {
+[[nodiscard]] std::array<int, 4> pixel(const Bytes& rgba, Size size, std::uint32_t x, std::uint32_t y) {
     const std::size_t at = (std::size_t{y} * size.width + x) * 4;
 
     return {std::to_integer<int>(rgba[at]), std::to_integer<int>(rgba[at + 1]), std::to_integer<int>(rgba[at + 2]), std::to_integer<int>(rgba[at + 3])};

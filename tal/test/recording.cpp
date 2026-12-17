@@ -59,7 +59,7 @@ using tal::media::Size;
 using tal::media::Still;
 
 // The kind of the trouble `work` throws, none when it throws nothing.
-std::optional<Kind> trouble_of(const std::function<void()>& work) {
+[[nodiscard]] std::optional<Kind> trouble_of(const std::function<void()>& work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -70,7 +70,7 @@ std::optional<Kind> trouble_of(const std::function<void()>& work) {
 }
 
 // An image of `size` whose pixels are numbered by their place, opaque.
-Pixels numbered(Size size) {
+[[nodiscard]] Pixels numbered(Size size) {
     tal::Bytes rgba;
 
     for (std::uint32_t y = 0; y < size.height; ++y)
@@ -192,7 +192,7 @@ void draw_scene(Pen& pen) {
 }
 
 // What `draw` gives on a raster of `size`, through a pen placed first by `first`.
-Pixels drawn(Size size, const Matrix& first, const std::function<void(Pen&)>& draw) {
+[[nodiscard]] Pixels drawn(Size size, const Matrix& first, const std::function<void(Pen&)>& draw) {
     Raster raster{size};
     Pen pen{raster};
 
@@ -203,7 +203,7 @@ Pixels drawn(Size size, const Matrix& first, const std::function<void(Pen&)>& dr
 }
 
 // The value of the attribute `name` of `one`, empty without it.
-std::string valued(const tal::xml::Node& one, std::string_view name) {
+[[nodiscard]] std::string valued(const tal::xml::Node& one, std::string_view name) {
     const std::string* found = tal::xml::attribute(one, name);
 
     return found != nullptr ? *found : std::string{};
@@ -217,7 +217,7 @@ void gather(const tal::xml::Node& one, std::string_view name, std::vector<const 
 }
 
 // The elements of `document` named `name`.
-std::vector<const tal::xml::Node*> all_of(const tal::xml::Document& document, std::string_view name) {
+[[nodiscard]] std::vector<const tal::xml::Node*> all_of(const tal::xml::Document& document, std::string_view name) {
     std::vector<const tal::xml::Node*> made;
 
     for (const tal::xml::Node& one : document.nodes) gather(one, name, made);

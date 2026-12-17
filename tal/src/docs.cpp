@@ -50,7 +50,7 @@ constexpr std::size_t read_at_once = std::size_t{64} << 10;
 
 // The bytes of the frame of `sort` asking `id` with `payload`; apart from the coroutines, which
 // take no braced lists. The payload is wiped once framed when it is `secret`.
-Bytes framed_as(Sort sort, std::uint32_t id, Bytes payload, bool secret = false) {
+[[nodiscard]] Bytes framed_as(Sort sort, std::uint32_t id, Bytes payload, bool secret = false) {
     Frame made;
 
     made.sort = sort;
@@ -80,7 +80,7 @@ public:
     // The change of `self` after the number `after`: at once when the view has told one since,
     // else when it does; `self` held meanwhile, so that the view may be closed under the waiting.
     // Throws `Trouble` broken once the view has ended.
-    static Task<Change> after(std::shared_ptr<Watched> self, std::uint64_t after) {
+    [[nodiscard]] static Task<Change> after(std::shared_ptr<Watched> self, std::uint64_t after) {
         Pending<void> waiting;
 
         {
@@ -299,7 +299,7 @@ Task<void> serve_read(std::shared_ptr<Run> run, std::uint32_t id, std::shared_pt
 }
 
 // Whether `head` is the head of a PDF: its header within it.
-bool pdf_head(std::span<const std::byte> head) {
+[[nodiscard]] bool pdf_head(std::span<const std::byte> head) {
     const std::string_view text{reinterpret_cast<const char*>(head.data()), std::min<std::size_t>(head.size(), 1024)};
 
     return text.find("%PDF-") != std::string_view::npos;
@@ -339,7 +339,7 @@ public:
     // of greeting (on the caller's clock). Throws `Trouble` unsupported when the engine is not
     // there: the process could not start, or ended, kept silent or spoke another version before its
     // hello, now or before.
-    Task<rendering::Hello> greeted() {
+    [[nodiscard]] Task<rendering::Hello> greeted() {
         const std::pair<std::shared_ptr<Run>, std::shared_ptr<Shared<rendering::Hello>>> greeting = greeting_now();
         bool late = false;
         rendering::Hello made;
@@ -368,7 +368,7 @@ public:
     // and what was open in it with it; the trouble the process answered with; overdue for no
     // answer within the limit (the process is killed; the message names the question); broken when
     // the process ends meanwhile; malformed when it breaks the protocol.
-    Task<Frame> asked(Sort sort, Bytes payload, std::chrono::milliseconds limit, std::uint64_t generation = 0, bool secret = false) {
+    [[nodiscard]] Task<Frame> asked(Sort sort, Bytes payload, std::chrono::milliseconds limit, std::uint64_t generation = 0, bool secret = false) {
         const Wiping<Bytes> wiping{payload, secret};
 
         if (generation == 0) (void)co_await greeted();
@@ -405,7 +405,7 @@ public:
     // What `parse` makes of words of the process `generation`; a process whose words break the
     // protocol is killed. Throws what `parse` throws.
     template <typename Parse>
-    auto believed(std::uint64_t generation, Parse parse) -> decltype(parse()) {
+    [[nodiscard]] auto believed(std::uint64_t generation, Parse parse) -> decltype(parse()) {
         try {
             return parse();
         } catch (const Trouble& why) {
@@ -455,7 +455,7 @@ public:
     }
 
     // A number for the document read through `from`, whose reads the process may ask for.
-    std::uint32_t kept(std::shared_ptr<meta::Reader> from) {
+    [[nodiscard]] std::uint32_t kept(std::shared_ptr<meta::Reader> from) {
         const std::lock_guard<std::mutex> kept{guard_};
 
         readers_[++numbers_] = std::move(from);
@@ -466,7 +466,7 @@ public:
     // A number for a view of the process `generation`, numbered apart from documents, with what
     // the process will tell of it watched from now on, before it is even asked to open it. Throws
     // `Trouble` broken when that process has ended.
-    std::pair<std::uint32_t, std::shared_ptr<Watched>> watching(std::uint64_t generation) {
+    [[nodiscard]] std::pair<std::uint32_t, std::shared_ptr<Watched>> watching(std::uint64_t generation) {
         const std::lock_guard<std::mutex> kept{guard_};
 
         if (!run_ || run_->ended || run_->generation != generation) throw Trouble{Kind::broken, "The renderer " + name_ + " ended: before it was asked."};
@@ -496,7 +496,7 @@ public:
 
 private:
     // The running process and its greeting, or a process started now, on the pool of io.
-    std::pair<std::shared_ptr<Run>, std::shared_ptr<Shared<rendering::Hello>>> greeting_now() {
+    [[nodiscard]] std::pair<std::shared_ptr<Run>, std::shared_ptr<Shared<rendering::Hello>>> greeting_now() {
         const std::lock_guard<std::mutex> kept{guard_};
 
         if (lost_) throw Trouble{Kind::unsupported, "The renderer " + name_ + " is not there."};
@@ -515,7 +515,7 @@ private:
 
     // A number for a question to the running process, of `generation` unless that is zero,
     // whose answer goes to `answer`. Throws `Trouble` broken when that process has ended.
-    std::pair<std::shared_ptr<Run>, std::uint32_t> waiting_for(const Pending<Frame>& answer, std::uint64_t generation) {
+    [[nodiscard]] std::pair<std::shared_ptr<Run>, std::uint32_t> waiting_for(const Pending<Frame>& answer, std::uint64_t generation) {
         const std::lock_guard<std::mutex> kept{guard_};
 
         if (!run_ || run_->ended || (generation != 0 && run_->generation != generation))
@@ -537,7 +537,7 @@ private:
     // its hello (`greeted` holds the limit); the engine is held only between the waits, so that
     // one let go meanwhile kills what it started. Throws `Trouble` unsupported, the engine then
     // lost for good, when it cannot start, ends first, or greets in another version.
-    static Task<rendering::Hello> begun(std::weak_ptr<Engine> weak, std::shared_ptr<Run> run) {
+    [[nodiscard]] static Task<rendering::Hello> begun(std::weak_ptr<Engine> weak, std::shared_ptr<Run> run) {
         std::shared_ptr<Engine> engine = weak.lock();
 
         if (!engine) throw Trouble{Kind::unsupported, "The renderer is gone."};
@@ -873,7 +873,7 @@ public:
     // is not there, a size of no pixels or over the ceiling, or a region not within the page;
     // what `Engine::asked` throws, broken among it when the process that opened the document has
     // ended.
-    Task<media::Pixels> rendered(std::size_t page, media::Size size, Region region) override {
+    [[nodiscard]] Task<media::Pixels> rendered(std::size_t page, media::Size size, Region region) override {
         if (page >= pages_.size()) throw Trouble{Kind::other, "No such page."};
 
         check_size(size);
@@ -901,7 +901,7 @@ public:
     // The letters of the page `page`. Throws `Trouble`: unsupported when the process gives no
     // letters, other for a page that is not there; what `Engine::asked` throws, broken among it
     // when the process that opened the document has ended.
-    Task<std::vector<Letter>> letters(std::size_t page) override {
+    [[nodiscard]] Task<std::vector<Letter>> letters(std::size_t page) override {
         if (!lettered_) throw Trouble{Kind::unsupported, "The renderer " + std::string{engine_->name()} + " gives no letters."};
 
         if (page >= pages_.size()) throw Trouble{Kind::other, "No such page."};
@@ -946,7 +946,7 @@ public:
     // which is wiped once sent. Throws `Trouble`: unsupported when the engine is not there or
     // renders no documents; what reading the size and `Engine::asked` throw, denied among it for
     // a document that needs a password or another one.
-    Task<std::shared_ptr<Document>> opened(std::shared_ptr<meta::Reader> from, std::string password) override {
+    [[nodiscard]] Task<std::shared_ptr<Document>> opened(std::shared_ptr<meta::Reader> from, std::string password) override {
         const Wiping<std::string> wiping{password, true};
         const std::uint64_t size = co_await from->size();
         const rendering::Hello hello = co_await engine_->greeted();
@@ -980,7 +980,7 @@ private:
 };
 
 // The number of a named key in the protocol, for `code`, or none for a key it does not name.
-std::optional<rendering::Named> named(Code code) {
+[[nodiscard]] std::optional<rendering::Named> named(Code code) {
     switch (code) {
         case Code::enter: return rendering::Named::enter;
         case Code::tab: return rendering::Named::tab;
@@ -1096,11 +1096,11 @@ public:
 
     // The change of the view after the number `after`, at once or when it comes. Throws `Trouble`
     // broken when the view was closed or its process ended.
-    Task<Change> changed(std::uint64_t after) override { return Watched::after(watched_, after); }
+    [[nodiscard]] Task<Change> changed(std::uint64_t after) override { return Watched::after(watched_, after); }
 
     // The picture of the view, its title and address. Throws what `Engine::asked` throws, broken
     // among it when the process of the view has ended.
-    Task<Shot> shot() override {
+    [[nodiscard]] Task<Shot> shot() override {
         const media::Size size = current();
         const Frame got = co_await engine_->asked(Sort::shot, rendering::Writing().u32(number_).done(), engine_->limits().answer, generation_);
 
@@ -1131,7 +1131,7 @@ public:
 
 private:
     // The size the view has now.
-    media::Size current() const {
+    [[nodiscard]] media::Size current() const {
         const std::lock_guard<std::mutex> kept{guard_};
 
         return size_;
@@ -1216,7 +1216,7 @@ public:
 
     // The page `page` at `size`, opaque in the tone of its number. Throws `Trouble` other for a
     // page that is not there or a size of no pixels or over the ceiling.
-    Task<media::Pixels> rendered(std::size_t page, media::Size size, Region) override {
+    [[nodiscard]] Task<media::Pixels> rendered(std::size_t page, media::Size size, Region) override {
         if (page >= pages_.size()) throw Trouble{Kind::other, "No such page."};
 
         check_size(size);
@@ -1226,7 +1226,7 @@ public:
     // The letters of the page `page`, as the renderer was given them (none for a page it was given
     // none of). Throws `Trouble`: unsupported when it was given no letters, other for a page that
     // is not there.
-    Task<std::vector<Letter>> letters(std::size_t page) override {
+    [[nodiscard]] Task<std::vector<Letter>> letters(std::size_t page) override {
         if (letters_.empty()) throw Trouble{Kind::unsupported, "The scripted renderer gives no letters."};
 
         if (page >= pages_.size()) throw Trouble{Kind::other, "No such page."};
@@ -1235,7 +1235,7 @@ public:
     }
 
     // A picture of `size` in the tone `tone`, opaque.
-    static media::Pixels toned(media::Size size, std::uint8_t tone) {
+    [[nodiscard]] static media::Pixels toned(media::Size size, std::uint8_t tone) {
         std::vector<media::Still> stills(1);
 
         for (std::uint64_t at = 0; at < std::uint64_t{size.width} * size.height; ++at)
@@ -1261,7 +1261,7 @@ public:
     [[nodiscard]] bool takes(std::span<const std::byte> head) const override { return pdf_head(head); }
 
     // Throws `Trouble` unsupported when awaited, always; the password is wiped.
-    Task<std::shared_ptr<Document>> opened(std::shared_ptr<meta::Reader> from, std::string password) override {
+    [[nodiscard]] Task<std::shared_ptr<Document>> opened(std::shared_ptr<meta::Reader> from, std::string password) override {
         (void)from;
         crypto::wipe(password);
 
@@ -1303,7 +1303,7 @@ public:
 
     // The view in white, titled with its address, counted in the browser's `shots`. Throws what the
     // browser is to throw.
-    Task<Shot> shot() override {
+    [[nodiscard]] Task<Shot> shot() override {
         throw_refusal();
         ++browser_.shots;
 
@@ -1382,7 +1382,7 @@ public:
     }
 
     // The change after `after`, as the browser tells them.
-    Task<Change> changed(std::uint64_t after) override { return Watched::after(watched, after); }
+    [[nodiscard]] Task<Change> changed(std::uint64_t after) override { return Watched::after(watched, after); }
 
     std::shared_ptr<Watched> watched = std::make_shared<Watched>();
 
@@ -1399,7 +1399,7 @@ private:
     }
 
     // `value` as the shortest decimal that reads back as it.
-    static std::string spelled(double value) {
+    [[nodiscard]] static std::string spelled(double value) {
         char made[32];
         const auto end = std::to_chars(made, made + sizeof made, value).ptr;
 

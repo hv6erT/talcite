@@ -47,7 +47,7 @@ struct Said {
 };
 
 // A byte of `text` at `at` as a number.
-std::uint8_t byte_at(std::span<const std::byte> text, std::size_t at) { return std::to_integer<std::uint8_t>(text[at]); }
+[[nodiscard]] std::uint8_t byte_at(std::span<const std::byte> text, std::size_t at) { return std::to_integer<std::uint8_t>(text[at]); }
 
 // Appends `text` to `out`.
 void append(Bytes& out, std::string_view text) {
@@ -68,7 +68,7 @@ void put_little(Bytes& out, std::uint64_t value, int count) {
 }
 
 // The number of `count` bytes of `text` from `at`, the highest first.
-std::uint64_t big_at(std::span<const std::byte> text, std::size_t at, int count) {
+[[nodiscard]] std::uint64_t big_at(std::span<const std::byte> text, std::size_t at, int count) {
     std::uint64_t made = 0;
 
     for (int one = 0; one < count; ++one) made = (made << 8) | byte_at(text, at + static_cast<std::size_t>(one));
@@ -77,7 +77,7 @@ std::uint64_t big_at(std::span<const std::byte> text, std::size_t at, int count)
 }
 
 // The number of `count` bytes of `text` from `at`, the lowest first.
-std::uint64_t little_at(std::span<const std::byte> text, std::size_t at, int count) {
+[[nodiscard]] std::uint64_t little_at(std::span<const std::byte> text, std::size_t at, int count) {
     std::uint64_t made = 0;
 
     for (int one = count - 1; one >= 0; --one) made = (made << 8) | byte_at(text, at + static_cast<std::size_t>(one));
@@ -86,7 +86,7 @@ std::uint64_t little_at(std::span<const std::byte> text, std::size_t at, int cou
 }
 
 // Whether `text` begins with `magic` at `at`.
-bool begins(std::span<const std::byte> text, std::size_t at, std::string_view magic) {
+[[nodiscard]] bool begins(std::span<const std::byte> text, std::size_t at, std::string_view magic) {
     if (text.size() < at + magic.size()) return false;
 
     for (std::size_t one = 0; one < magic.size(); ++one)
@@ -96,7 +96,7 @@ bool begins(std::span<const std::byte> text, std::size_t at, std::string_view ma
 }
 
 // The characters of the UTF-8 `utf8`, U+FFFD for what is not well-formed.
-std::vector<char32_t> points_of(std::string_view utf8) {
+[[nodiscard]] std::vector<char32_t> points_of(std::string_view utf8) {
     std::vector<char32_t> made;
     std::size_t at = 0;
 
@@ -106,16 +106,16 @@ std::vector<char32_t> points_of(std::string_view utf8) {
 }
 
 // `text` as a string of its bytes.
-std::string chars_of(std::span<const std::byte> text) { return std::string{reinterpret_cast<const char*>(text.data()), text.size()}; }
+[[nodiscard]] std::string chars_of(std::span<const std::byte> text) { return std::string{reinterpret_cast<const char*>(text.data()), text.size()}; }
 
 // The number `value` as a decimal text; empty for nothing.
-std::string number_said(const std::optional<std::uint32_t>& value) { return value && *value > 0 ? std::to_string(*value) : std::string{}; }
+[[nodiscard]] std::string number_said(const std::optional<std::uint32_t>& value) { return value && *value > 0 ? std::to_string(*value) : std::string{}; }
 
 // The fields of sound `edit` changes, in the vocabulary of twa: title, artist, album artist, album,
 // date, genre, the four numbers of MusicBrainz, composer, label, catalogue number, ISRC and the
 // four of ReplayGain. The numbers of the track and the disc and the cover go their own ways
 // (`counted`, the pictures).
-std::vector<Said> said_of(const Edit& edit) {
+[[nodiscard]] std::vector<Said> said_of(const Edit& edit) {
     std::vector<Said> made;
     const auto add = [&made](std::string_view name, const std::optional<std::string>& value) {
         if (value) made.push_back(Said{name, *value});
@@ -144,20 +144,20 @@ std::vector<Said> said_of(const Edit& edit) {
 }
 
 // Whether `scheme` is one of the tags of sound that fields are written into by their keys.
-bool sound_scheme(Scheme scheme) { return scheme == Scheme::vorbis || scheme == Scheme::id3v2 || scheme == Scheme::itunes; }
+[[nodiscard]] bool sound_scheme(Scheme scheme) { return scheme == Scheme::vorbis || scheme == Scheme::id3v2 || scheme == Scheme::itunes; }
 
 // Whether `edit` or `changes` change any field of sound.
-bool sounding(const Edit& edit, const std::vector<Change>& changes) {
+[[nodiscard]] bool sounding(const Edit& edit, const std::vector<Change>& changes) {
     return !said_of(edit).empty() || edit.track || edit.tracks || edit.disc || edit.discs || edit.cover ||
            std::any_of(changes.begin(), changes.end(), [](const Change& one) { return sound_scheme(one.scheme); });
 }
 
 // The value `one` as text: a number in decimal.
-std::string value_said(const Value& one) { return std::holds_alternative<std::string>(one) ? std::get<std::string>(one) : std::to_string(std::get<std::int64_t>(one)); }
+[[nodiscard]] std::string value_said(const Value& one) { return std::holds_alternative<std::string>(one) ? std::get<std::string>(one) : std::to_string(std::get<std::int64_t>(one)); }
 
 // The changes of `changes`, all in `scheme`; a change of another scheme is refused, since that tag
 // is not in this file.
-std::vector<Change> changes_in(const std::vector<Change>& changes, Scheme scheme) {
+[[nodiscard]] std::vector<Change> changes_in(const std::vector<Change>& changes, Scheme scheme) {
     std::vector<Change> made;
 
     for (const Change& one : changes) {
@@ -171,7 +171,7 @@ std::vector<Change> changes_in(const std::vector<Change>& changes, Scheme scheme
 
 // "n/t" for a number `number` of `total`, each kept from `before` ("3/12") where the edit leaves
 // it; empty when neither is left.
-std::string counted(const std::optional<std::uint32_t>& number, const std::optional<std::uint32_t>& total, std::string_view before) {
+[[nodiscard]] std::string counted(const std::optional<std::uint32_t>& number, const std::optional<std::uint32_t>& total, std::string_view before) {
     const std::size_t slash = before.find('/');
     std::string first = number ? number_said(number) : std::string{before.substr(0, slash)};
     std::string second = total ? number_said(total) : slash == std::string_view::npos ? std::string{} : std::string{before.substr(slash + 1)};
@@ -182,7 +182,7 @@ std::string counted(const std::optional<std::uint32_t>& number, const std::optio
 }
 
 // The width and height of a picture in PNG or JPEG; zeros for another or a damaged one.
-std::pair<std::uint32_t, std::uint32_t> picture_size(std::span<const std::byte> picture) {
+[[nodiscard]] std::pair<std::uint32_t, std::uint32_t> picture_size(std::span<const std::byte> picture) {
     if (begins(picture, 0, "\x89PNG") && picture.size() >= 24)
         return {static_cast<std::uint32_t>(big_at(picture, 16, 4)), static_cast<std::uint32_t>(big_at(picture, 20, 4))};
 
@@ -206,7 +206,7 @@ std::pair<std::uint32_t, std::uint32_t> picture_size(std::span<const std::byte> 
 }
 
 // The type of the picture `cover`: as it is given, else by its first bytes.
-std::string picture_type(const Cover& cover) {
+[[nodiscard]] std::string picture_type(const Cover& cover) {
     if (!cover.type.empty()) return cover.type;
 
     return begins(cover.bytes, 0, "\x89PNG") ? "image/png" : "image/jpeg";
@@ -214,7 +214,7 @@ std::string picture_type(const Cover& cover) {
 
 // The block PICTURE of FLAC (also the content of METADATA_BLOCK_PICTURE): the front cover with its
 // type, its size and its bytes.
-Bytes picture_block(const Cover& cover) {
+[[nodiscard]] Bytes picture_block(const Cover& cover) {
     Bytes made;
     const std::string type = picture_type(cover);
     const auto [wide, high] = picture_size(cover.bytes);
@@ -236,7 +236,7 @@ Bytes picture_block(const Cover& cover) {
 // --- Vorbis comments -----------------------------------------------------------------------------
 
 // The name of a Vorbis comment for a field of twa.
-std::vector<std::string_view> vorbis_names(std::string_view field) {
+[[nodiscard]] std::vector<std::string_view> vorbis_names(std::string_view field) {
     if (field == "title") return {"TITLE"};
     if (field == "artist") return {"ARTIST"};
     if (field == "album_artist") return {"ALBUMARTIST", "ALBUM ARTIST"};
@@ -267,7 +267,7 @@ struct Comments {
 
 // The comments in `text` (after any magic): the vendor, the entries and where they end; none when
 // they run past the end.
-std::optional<std::pair<Comments, std::size_t>> comments_read(std::span<const std::byte> text) {
+[[nodiscard]] std::optional<std::pair<Comments, std::size_t>> comments_read(std::span<const std::byte> text) {
     Comments made;
 
     if (text.size() < 8) return std::nullopt;
@@ -298,7 +298,7 @@ std::optional<std::pair<Comments, std::size_t>> comments_read(std::span<const st
 }
 
 // The name of the entry `entry` ("TITLE=Heat": "TITLE"), in capitals.
-std::string entry_name(std::string_view entry) {
+[[nodiscard]] std::string entry_name(std::string_view entry) {
     std::string made{entry.substr(0, entry.find('='))};
 
     std::transform(made.begin(), made.end(), made.begin(), [](char one) { return one >= 'a' && one <= 'z' ? static_cast<char>(one - 'a' + 'A') : one; });
@@ -307,7 +307,7 @@ std::string entry_name(std::string_view entry) {
 }
 
 // The value of the first entry named `name` in `comments`; empty without one.
-std::string entry_value(const Comments& comments, std::string_view name) {
+[[nodiscard]] std::string entry_value(const Comments& comments, std::string_view name) {
     for (const std::string& one : comments.entries)
         if (entry_name(one) == name) return one.substr(one.find('=') + 1);
 
@@ -363,7 +363,7 @@ void edit_comments(Comments& comments, const Edit& edit, const std::vector<Chang
 }
 
 // `comments` as bytes: the vendor, the count and each entry, each with its length.
-Bytes comments_written(const Comments& comments) {
+[[nodiscard]] Bytes comments_written(const Comments& comments) {
     Bytes made;
 
     put_little(made, comments.vendor.size(), 4);
@@ -386,7 +386,7 @@ void put_synchsafe(Bytes& out, std::uint64_t value) {
 }
 
 // A synchsafe number of four bytes of `text` at `at`.
-std::uint64_t synchsafe_at(std::span<const std::byte> text, std::size_t at) {
+[[nodiscard]] std::uint64_t synchsafe_at(std::span<const std::byte> text, std::size_t at) {
     std::uint64_t made = 0;
 
     for (std::size_t one = 0; one < 4; ++one) made = (made << 7) | (byte_at(text, at + one) & 0x7F);
@@ -395,7 +395,7 @@ std::uint64_t synchsafe_at(std::span<const std::byte> text, std::size_t at) {
 }
 
 // Every FF 00 of `text` back to FF (the unsynchronization of a whole tag of 2.3 undone).
-Bytes resynchronized(std::span<const std::byte> text) {
+[[nodiscard]] Bytes resynchronized(std::span<const std::byte> text) {
     Bytes made;
 
     made.reserve(text.size());
@@ -418,7 +418,7 @@ struct Frame {
 
 // A string in the encoding `encoding` of ID3 (0 Latin-1, 1 UTF-16 with its mark, 2 UTF-16BE, 3
 // UTF-8) at the start of `text`, as UTF-8, and how many bytes it took with its end.
-std::pair<std::string, std::size_t> id3_string(std::span<const std::byte> text, std::uint8_t encoding) {
+[[nodiscard]] std::pair<std::string, std::size_t> id3_string(std::span<const std::byte> text, std::uint8_t encoding) {
     std::string made;
 
     if (encoding == 0 || encoding == 3) {
@@ -483,7 +483,7 @@ std::string frame_key(const Frame& frame) {
 }
 
 // The picture type of an APIC frame read from its content; none for a frame cut short.
-std::optional<std::uint8_t> picture_role(const Frame& frame) {
+[[nodiscard]] std::optional<std::uint8_t> picture_role(const Frame& frame) {
     if (frame.content.size() < 2) return std::nullopt;
 
     const std::uint8_t encoding = byte_at(frame.content, 0);
@@ -505,7 +505,7 @@ std::string frame_text(const Frame& frame) {
 
 // The frames of a tag of the version `version` in `body`; frames of 2.4 whose size is no synchsafe
 // number (old iTunes) are read by their plain size where that lands on the next frame.
-std::vector<Frame> frames_of(std::span<const std::byte> body, std::uint8_t version) {
+[[nodiscard]] std::vector<Frame> frames_of(std::span<const std::byte> body, std::uint8_t version) {
     std::vector<Frame> made;
     std::size_t at = 0;
     const auto framed = [&body](std::size_t where) {
@@ -594,7 +594,7 @@ Bytes frame_made(std::string_view id, const Bytes& content, std::uint8_t version
 }
 
 // A text frame `id` holding `value`.
-Bytes text_frame(std::string_view id, std::string_view value, std::uint8_t version) {
+[[nodiscard]] Bytes text_frame(std::string_view id, std::string_view value, std::uint8_t version) {
     Bytes content{std::byte{static_cast<std::uint8_t>(version == 4 ? 3 : 1)}};
 
     put_id3_text(content, value, version, false);
@@ -603,7 +603,7 @@ Bytes text_frame(std::string_view id, std::string_view value, std::uint8_t versi
 }
 
 // A TXXX frame described `key` holding `value`.
-Bytes user_frame(std::string_view key, std::string_view value, std::uint8_t version) {
+[[nodiscard]] Bytes user_frame(std::string_view key, std::string_view value, std::uint8_t version) {
     Bytes content{std::byte{static_cast<std::uint8_t>(version == 4 ? 3 : 1)}};
 
     put_id3_text(content, key, version, true);
@@ -614,7 +614,7 @@ Bytes user_frame(std::string_view key, std::string_view value, std::uint8_t vers
 
 // The TXXX descriptions of the fields kept in user frames: the numbers of MusicBrainz as Picard
 // writes them, the catalogue number and ReplayGain as foobar2000 and rsgain do.
-std::string_view user_key(std::string_view field) {
+[[nodiscard]] std::string_view user_key(std::string_view field) {
     if (field == "release_id") return "MusicBrainz Album Id";
     if (field == "release_group_id") return "MusicBrainz Release Group Id";
     if (field == "album_artist_id") return "MusicBrainz Album Artist Id";
@@ -628,7 +628,7 @@ std::string_view user_key(std::string_view field) {
 }
 
 // The text frames of a field of twa: the one written first, the others it replaces.
-std::vector<std::string_view> id3_ids(std::string_view field, std::uint8_t version) {
+[[nodiscard]] std::vector<std::string_view> id3_ids(std::string_view field, std::uint8_t version) {
     if (field == "title") return {"TIT2"};
     if (field == "artist") return {"TPE1"};
     if (field == "album_artist") return {"TPE2"};
@@ -644,7 +644,7 @@ std::vector<std::string_view> id3_ids(std::string_view field, std::uint8_t versi
 
 // Whether `id` is the identifier of a text frame of ID3v2 other than TXXX: T and three capitals or
 // digits.
-bool text_frame_id(std::string_view id) {
+[[nodiscard]] bool text_frame_id(std::string_view id) {
     return id.size() == 4 && id[0] == 'T' && id != "TXXX" && std::all_of(id.begin() + 1, id.end(), [](char one) { return (one >= 'A' && one <= 'Z') || (one >= '0' && one <= '9'); });
 }
 
@@ -664,7 +664,7 @@ void put_latin(Bytes& out, std::string_view value, std::size_t width) {
 
 // The ID3v1 tag `old` (128 bytes) with the fields `edit` changes: title, artist, album, year and,
 // in 1.1, the track.
-Bytes id3v1_edited(std::span<const std::byte> old, const Edit& edit) {
+[[nodiscard]] Bytes id3v1_edited(std::span<const std::byte> old, const Edit& edit) {
     Bytes made{old.begin(), old.end()};
     const auto field = [&made](std::size_t at, std::size_t width, const std::optional<std::string>& value) {
         if (!value) return;
@@ -697,7 +697,7 @@ struct Id3Held {
 // The ID3v2 tag at the start of `from`, `size` long, its frames read past an extended header and
 // resynchronized in 2.3. Throws Trouble unsupported for a version other than 2.3 and 2.4, Trouble
 // malformed for a tag or its extended header running past their ends.
-Task<Id3Held> id3_held(Reader& from, std::uint64_t size) {
+[[nodiscard]] Task<Id3Held> id3_held(Reader& from, std::uint64_t size) {
     const Bytes head = co_await from.read(0, 10);
     Id3Held made;
 
@@ -732,7 +732,7 @@ Task<Id3Held> id3_held(Reader& from, std::uint64_t size) {
 // for a file without one), the frames `edit` changes in place of theirs, the rest as they were,
 // room left after them; the sound kept; an ID3v1 tag at the end changed too. A tag of 2.2 is not
 // written.
-Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
+[[nodiscard]] Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
     Task<Id3Held> reading = id3_held(from, size);
     Id3Held held = co_await std::move(reading);
     const std::uint8_t version = held.version;
@@ -867,7 +867,7 @@ Task<std::vector<Piece>> mp3_plan(Reader& from, std::uint64_t size, const Edit& 
 // The plan of a FLAC file (after an ID3v2 tag, which stays): its blocks with the comments changed
 // by `edit` (made when there were none), the front covers replaced when the edit gives a cover,
 // the padding there was made one block of `flac_padding`; the frames kept.
-Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64_t start, const Edit& edit, const std::vector<Change>& changes) {
+[[nodiscard]] Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64_t start, const Edit& edit, const std::vector<Change>& changes) {
     std::vector<std::pair<std::uint8_t, Bytes>> blocks;
     std::uint64_t at = start + 4;
     bool last = false;
@@ -964,7 +964,7 @@ Task<std::vector<Piece>> flac_plan(Reader& from, std::uint64_t size, std::uint64
 // --- Ogg -----------------------------------------------------------------------------------------
 
 // The CRC of Ogg (polynomial 04C11DB7, not reflected) of `bytes`, from `crc`.
-std::uint32_t ogg_crc(std::uint32_t crc, std::span<const std::byte> bytes) {
+[[nodiscard]] std::uint32_t ogg_crc(std::uint32_t crc, std::span<const std::byte> bytes) {
     static const std::array<std::uint32_t, 256> table = [] {
         std::array<std::uint32_t, 256> made{};
 
@@ -993,7 +993,7 @@ struct Page {
 };
 
 // The page at `at`, its header and the place of its data; none past the end or for what is no page.
-Task<std::optional<Page>> page_at(Reader& from, std::uint64_t size, std::uint64_t at) {
+[[nodiscard]] Task<std::optional<Page>> page_at(Reader& from, std::uint64_t size, std::uint64_t at) {
     if (at + 27 > size) co_return std::nullopt;
 
     Bytes header = co_await from.read(at, 27);
@@ -1021,7 +1021,7 @@ Task<std::optional<Page>> page_at(Reader& from, std::uint64_t size, std::uint64_
 // The pages of the packets `packets` of the stream `serial`, numbered from `sequence`, each packet
 // laced in segments of 255, a page holding at most 255 segments and continuing the packet of the
 // one before when it was cut; their granule position 0 (headers).
-std::vector<Bytes> paged(const std::vector<Bytes>& packets, std::uint32_t serial, std::uint32_t sequence) {
+[[nodiscard]] std::vector<Bytes> paged(const std::vector<Bytes>& packets, std::uint32_t serial, std::uint32_t sequence) {
     std::vector<Bytes> made;
     std::vector<std::uint8_t> lacing;
     Bytes data;
@@ -1085,7 +1085,7 @@ std::vector<Bytes> paged(const std::vector<Bytes>& packets, std::uint32_t serial
 // pages of the stream after them numbered on (their CRC counted again) when the count of pages
 // changed; the rest kept. A stream of another codec, or the headers mixed with another stream, is
 // not written.
-Task<std::vector<Piece>> ogg_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
+[[nodiscard]] Task<std::vector<Piece>> ogg_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
     std::vector<Bytes> packets;
     Bytes packet;
     std::uint64_t at = 0;
@@ -1237,7 +1237,7 @@ struct Atom {
 };
 
 // The atoms in `text` from `from` to `to`, each with its type and bounds; none past a damaged one.
-std::vector<Atom> atoms_in(std::span<const std::byte> text, std::size_t from, std::size_t to) {
+[[nodiscard]] std::vector<Atom> atoms_in(std::span<const std::byte> text, std::size_t from, std::size_t to) {
     std::vector<Atom> made;
     std::size_t at = from;
 
@@ -1264,7 +1264,7 @@ std::vector<Atom> atoms_in(std::span<const std::byte> text, std::size_t from, st
 }
 
 // An atom of `type` holding `content`.
-Bytes atom(std::string_view type, std::span<const std::byte> content) {
+[[nodiscard]] Bytes atom(std::string_view type, std::span<const std::byte> content) {
     Bytes made;
 
     put_big(made, content.size() + 8, 4);
@@ -1275,7 +1275,7 @@ Bytes atom(std::string_view type, std::span<const std::byte> content) {
 }
 
 // A data atom of the class `kind` (1 text, 0 numbers, 13 JPEG, 14 PNG) holding `value`.
-Bytes data_atom(std::uint32_t kind, std::span<const std::byte> value) {
+[[nodiscard]] Bytes data_atom(std::uint32_t kind, std::span<const std::byte> value) {
     Bytes content;
 
     put_big(content, kind, 4);
@@ -1286,7 +1286,7 @@ Bytes data_atom(std::uint32_t kind, std::span<const std::byte> value) {
 }
 
 // The item of iTunes for a field of twa ("©nam"); empty for those held as freeform items.
-std::string_view itunes_type(std::string_view field) {
+[[nodiscard]] std::string_view itunes_type(std::string_view field) {
     if (field == "title") return "\xA9nam";
     if (field == "artist") return "\xA9" "ART";
     if (field == "album_artist") return "aART";
@@ -1300,7 +1300,7 @@ std::string_view itunes_type(std::string_view field) {
 
 // The name of the freeform item (----, com.apple.iTunes) of a field: the numbers of MusicBrainz as
 // Picard writes them, ReplayGain in small letters as foobar2000 does.
-std::string_view itunes_name(std::string_view field) {
+[[nodiscard]] std::string_view itunes_name(std::string_view field) {
     if (field == "recording_id") return "MusicBrainz Track Id";
 
     if (field == "label") return "LABEL";
@@ -1314,7 +1314,7 @@ std::string_view itunes_name(std::string_view field) {
 }
 
 // The name of the freeform item `item` (its child "name"); empty for another item.
-std::string freeform_name(std::span<const std::byte> moov, const Atom& item) {
+[[nodiscard]] std::string freeform_name(std::span<const std::byte> moov, const Atom& item) {
     if (item.type != "----") return {};
 
     for (const Atom& one : atoms_in(moov, item.content, item.end))
@@ -1324,7 +1324,7 @@ std::string freeform_name(std::span<const std::byte> moov, const Atom& item) {
 }
 
 // The namespace of the freeform item `item` (its child "mean"); empty for another item.
-std::string freeform_mean(std::span<const std::byte> moov, const Atom& item) {
+[[nodiscard]] std::string freeform_mean(std::span<const std::byte> moov, const Atom& item) {
     if (item.type != "----") return {};
 
     for (const Atom& one : atoms_in(moov, item.content, item.end))
@@ -1336,7 +1336,7 @@ std::string freeform_mean(std::span<const std::byte> moov, const Atom& item) {
 // The item of a key of a change as the reader gives it: the four characters of a plain item
 // ("©wrt", its © back in Latin-1), or the namespace and name of a freeform one
 // ("----:com.apple.iTunes:LABEL"). Throws `Trouble` (unsupported) for another key.
-std::tuple<std::string, std::string, std::string> item_of(std::string_view key) {
+[[nodiscard]] std::tuple<std::string, std::string, std::string> item_of(std::string_view key) {
     if (key.starts_with("----:")) {
         const std::size_t colon = key.find(':', 5);
 
@@ -1358,7 +1358,7 @@ std::tuple<std::string, std::string, std::string> item_of(std::string_view key) 
 
 // The number pair (track or disc) of the item `item` of `moov`: what it holds, none when it holds
 // nothing.
-std::pair<std::uint32_t, std::uint32_t> pair_of(std::span<const std::byte> moov, const Atom& item) {
+[[nodiscard]] std::pair<std::uint32_t, std::uint32_t> pair_of(std::span<const std::byte> moov, const Atom& item) {
     for (const Atom& one : atoms_in(moov, item.content, item.end))
         if (one.type == "data" && one.end >= one.content + 14) return {static_cast<std::uint32_t>(big_at(moov, one.content + 10, 2)), static_cast<std::uint32_t>(big_at(moov, one.content + 12, 2))};
 
@@ -1367,7 +1367,7 @@ std::pair<std::uint32_t, std::uint32_t> pair_of(std::span<const std::byte> moov,
 
 // The new ilst: the items of `moov` in `old` (if any) that `edit` and `changes` leave, then the
 // items they give.
-Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old, const Edit& edit, const std::vector<Change>& changes) {
+[[nodiscard]] Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old, const Edit& edit, const std::vector<Change>& changes) {
     Bytes items;
     std::pair<std::uint32_t, std::uint32_t> track{0, 0};
     std::pair<std::uint32_t, std::uint32_t> disc{0, 0};
@@ -1484,7 +1484,7 @@ Bytes ilst_made(std::span<const std::byte> moov, const std::optional<Atom>& old,
 
 // The atom `path[depth]` of `moov` with the last atom of `path` made anew as `made`, every atom on
 // the way to it taking the new size.
-Bytes replaced_in(std::span<const std::byte> moov, const std::vector<Atom>& path, std::size_t depth, const Bytes& made) {
+[[nodiscard]] Bytes replaced_in(std::span<const std::byte> moov, const std::vector<Atom>& path, std::size_t depth, const Bytes& made) {
     if (depth + 1 == path.size()) return made;
 
     const Atom& here = path[depth];
@@ -1534,7 +1534,7 @@ void move_offsets(Bytes& moov, std::size_t from_atom, std::size_t to_atom, std::
 // The plan of an MP4 (M4A) file: its moov made anew with the ilst `edit` changes (udta, meta and
 // ilst made where there were none), the offsets of the chunks behind the moov moved by the change
 // of its size; the rest kept. A fragmented file whose moov changes size is not written.
-Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
+[[nodiscard]] Task<std::vector<Piece>> mp4_plan(Reader& from, std::uint64_t size, const Edit& edit, const std::vector<Change>& changes) {
     std::uint64_t at = 0;
     std::optional<std::pair<std::uint64_t, std::uint64_t>> moov_place;
     bool fragmented = false;

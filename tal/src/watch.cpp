@@ -52,7 +52,7 @@ namespace {
 // How long one trial may run before the watch calls it hung: `TAL_TRIAL_LIMIT` in seconds, five
 // minutes without it. The slowest honest trial takes a few seconds, a few tens under a sanitizer,
 // so five minutes leaves a wide margin; the trial of the watch itself sets one second.
-std::chrono::seconds longest() {
+[[nodiscard]] std::chrono::seconds longest() {
     const char* given = std::getenv("TAL_TRIAL_LIMIT");
     const int seconds = given != nullptr ? std::atoi(given) : 0;
 
@@ -386,7 +386,7 @@ DWORD WINAPI write_stacks(LPVOID watching) {
 
 // The signal that asks a thread for its stack: one of the real-time ones, which nothing else in
 // the trials uses.
-int asking() { return SIGRTMIN + 4; }
+[[nodiscard]] int asking() { return SIGRTMIN + 4; }
 
 // The thread asked for its stack now: its number while the request is open, minus its number
 // while it writes the stack, zero when it is done or nobody asks.
@@ -397,7 +397,7 @@ void* caught[48];
 std::atomic<int> caught_much{0};
 
 // The number of the calling thread in the kernel.
-long thread_number() { return static_cast<long>(::syscall(SYS_gettid)); }
+[[nodiscard]] long thread_number() { return static_cast<long>(::syscall(SYS_gettid)); }
 
 // Answers a request for the stack, in the thread asked: it claims the request, so that a late
 // answer to a request already given up writes nothing, and takes only the return addresses
@@ -425,7 +425,7 @@ struct Loaded {
 
 // The code mapped into the program, read from `/proc/self/maps` with plain reads: nothing that
 // takes a lock of the loader, which a hang may hold.
-std::vector<Loaded> loaded() {
+[[nodiscard]] std::vector<Loaded> loaded() {
     std::string read;
     const int file = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
 
@@ -475,7 +475,7 @@ std::vector<Loaded> loaded() {
 }
 
 // An address as file and offset, or bare when no mapped file holds it.
-std::string placed(const std::vector<Loaded>& modules, std::uintptr_t at) {
+[[nodiscard]] std::string placed(const std::vector<Loaded>& modules, std::uintptr_t at) {
     char made[64] = {};
 
     for (const Loaded& one : modules)
@@ -494,7 +494,7 @@ std::string placed(const std::vector<Loaded>& modules, std::uintptr_t at) {
 
 // Whether the thread blocks the signal that asks for its stack (a sanitizer's own thread does), so
 // that it is not waited for: read from its `SigBlk` in `/proc/self/task/<id>/status`.
-bool blocks_asking(long id) {
+[[nodiscard]] bool blocks_asking(long id) {
     const std::string named = "/proc/self/task/" + std::to_string(id) + "/status";
     const int file = ::open(named.c_str(), O_RDONLY | O_CLOEXEC);
 
@@ -526,7 +526,7 @@ struct Told {
 // Asks every other thread of the program for its stack, one at a time, and writes each as file and
 // offset at once. A thread that does not answer within two seconds (it blocks the signal, or it
 // hangs inside the kernel) is named without a stack.
-std::vector<Told> threads_told() {
+[[nodiscard]] std::vector<Told> threads_told() {
     const long mine = thread_number();
     const std::vector<Loaded> modules = loaded();
     std::vector<long> numbers;

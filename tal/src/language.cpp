@@ -51,7 +51,7 @@ constexpr std::array<Writing, 15> writings{{
 }};
 
 // How a language writes numbers; English for one the table does not know.
-Writing writing_of(const Language& which) {
+[[nodiscard]] Writing writing_of(const Language& which) {
     const std::string_view base = which.base();
 
     for (const Writing& one : writings)
@@ -69,14 +69,14 @@ struct Chosen {
 };
 
 // The one choice of the process, never destroyed.
-Chosen& chosen() {
+[[nodiscard]] Chosen& chosen() {
     static auto* const made = new Chosen;
 
     return *made;
 }
 
 // The calendar fields of a moment in local time.
-std::tm local(std::chrono::system_clock::time_point when) {
+[[nodiscard]] std::tm local(std::chrono::system_clock::time_point when) {
     const std::time_t seconds = std::chrono::system_clock::to_time_t(when);
     std::tm fields{};
 
@@ -90,7 +90,7 @@ std::tm local(std::chrono::system_clock::time_point when) {
 }
 
 // A number with at least `digits` digits, zeros in front.
-std::string padded(int value, int digits) {
+[[nodiscard]] std::string padded(int value, int digits) {
     std::string made = std::to_string(value);
 
     if (static_cast<int>(made.size()) < digits) made.insert(0, static_cast<std::size_t>(digits - static_cast<int>(made.size())), '0');

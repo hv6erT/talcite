@@ -42,7 +42,7 @@ using namespace std::chrono_literals;
 
 // The kind of trouble a task fails with, or none when it does not fail.
 template <typename T>
-std::optional<tal::Kind> refused(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::optional<tal::Kind> refused(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -54,7 +54,7 @@ std::optional<tal::Kind> refused(tal::Loop& loop, tal::Task<T> work) {
 
 // What the trouble a task fails with says, or nothing when it does not fail.
 template <typename T>
-std::string said(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string said(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -70,7 +70,7 @@ void pause(tal::Loop& loop, std::chrono::milliseconds much) {
 }
 
 // A request of the kind `kind` on `socket`, with room for `much` bytes, made by hand.
-std::shared_ptr<tal::net::netting::Doing> asked(const std::shared_ptr<tal::net::netting::Socket>& socket, tal::net::netting::Step kind,
+[[nodiscard]] std::shared_ptr<tal::net::netting::Doing> asked(const std::shared_ptr<tal::net::netting::Socket>& socket, tal::net::netting::Step kind,
                                                 std::size_t much = 16) {
     auto one = std::make_shared<tal::net::netting::Doing>(socket, kind);
 
@@ -80,7 +80,7 @@ std::shared_ptr<tal::net::netting::Doing> asked(const std::shared_ptr<tal::net::
 }
 
 // A UDP socket of IPv4 on the loopback, made by hand.
-std::shared_ptr<tal::net::netting::Socket> datagrams() {
+[[nodiscard]] std::shared_ptr<tal::net::netting::Socket> datagrams() {
     namespace netting = tal::net::netting;
 
     const netting::Handle raw = netting::opened(Family::four, false);
@@ -92,7 +92,7 @@ std::shared_ptr<tal::net::netting::Socket> datagrams() {
 
 // The kind of trouble making an address throws, or none.
 template <typename Making>
-std::optional<tal::Kind> unmade(Making making) {
+[[nodiscard]] std::optional<tal::Kind> unmade(Making making) {
     try {
         (void)making();
     } catch (const tal::Trouble& why) {
@@ -103,20 +103,20 @@ std::optional<tal::Kind> unmade(Making making) {
 }
 
 // A listener on the loopback of `family` at a port the system picks.
-Listener listening(tal::Loop& loop, Family family = Family::four) { return tal::wait(loop, Listener::opened(Address::loopback(family, 0))); }
+[[nodiscard]] Listener listening(tal::Loop& loop, Family family = Family::four) { return tal::wait(loop, Listener::opened(Address::loopback(family, 0))); }
 
 // Both ends of one connection to `listener`: the one that connected, then the one accepted.
-std::pair<Connection, Connection> paired(tal::Loop& loop, const Listener& listener) {
+[[nodiscard]] std::pair<Connection, Connection> paired(tal::Loop& loop, const Listener& listener) {
     auto [near, far] = tal::wait(loop, tal::all(tal::net::connect(listener.mine()), listener.accepted()));
 
     return {std::move(near), std::move(far)};
 }
 
 // Whether the system has IPv6 on its loopback.
-bool sixed(tal::Loop& loop) { return refused(loop, Listener::opened(Address::loopback(Family::six, 0))) == std::nullopt; }
+[[nodiscard]] bool sixed(tal::Loop& loop) { return refused(loop, Listener::opened(Address::loopback(Family::six, 0))) == std::nullopt; }
 
 // `much` bytes of a pattern that does not repeat within a read, starting at `seed`.
-tal::Bytes patterned(std::size_t much, int seed) {
+[[nodiscard]] tal::Bytes patterned(std::size_t much, int seed) {
     tal::Bytes made(much);
 
     for (std::size_t at = 0; at < much; ++at) made[at] = static_cast<std::byte>((at * 7 + static_cast<std::size_t>(seed)) % 251);
@@ -125,7 +125,7 @@ tal::Bytes patterned(std::size_t much, int seed) {
 }
 
 // Reads from `from` until `much` bytes came or the stream ended.
-tal::Task<tal::Bytes> gathered(tal::Stream from, std::size_t much) {
+[[nodiscard]] tal::Task<tal::Bytes> gathered(tal::Stream from, std::size_t much) {
     tal::Bytes all;
 
     while (all.size() < much) {
@@ -140,7 +140,7 @@ tal::Task<tal::Bytes> gathered(tal::Stream from, std::size_t much) {
 }
 
 // Writes `what` to `into` and gives how many bytes it wrote.
-tal::Task<std::size_t> written(tal::Stream into, tal::Bytes what) {
+[[nodiscard]] tal::Task<std::size_t> written(tal::Stream into, tal::Bytes what) {
     const std::size_t much = what.size();
 
     co_await into.write(std::move(what));
@@ -149,7 +149,7 @@ tal::Task<std::size_t> written(tal::Stream into, tal::Bytes what) {
 }
 
 // A path for a local socket in a fresh folder of the system's temporary folder.
-Path socketed(const std::string& name) {
+[[nodiscard]] Path socketed(const std::string& name) {
     static std::atomic<int> numbered{0};
     const std::filesystem::path folder =
         std::filesystem::temp_directory_path() / ("tal-net-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count() % 1000000) +
@@ -163,14 +163,14 @@ Path socketed(const std::string& name) {
 }
 
 // Whether a file stands at `where`.
-bool standing(const Path& where) {
+[[nodiscard]] bool standing(const Path& where) {
     const std::string said{where.stored()};
 
     return std::filesystem::exists(std::filesystem::path{std::u8string{said.begin(), said.end()}});
 }
 
 // How many threads the program has; 0 where the trials cannot tell.
-std::size_t threads() {
+[[nodiscard]] std::size_t threads() {
 #ifdef __linux__
     std::size_t many = 0;
 
@@ -713,7 +713,7 @@ TRIAL("Listener: a cancelled accept is taken back, and the next accept is not re
 }
 
 // The side of a connection a raw listener `gate` accepted, waiting until it comes.
-tal::net::netting::Handle met(tal::net::netting::Handle gate) {
+[[nodiscard]] tal::net::netting::Handle met(tal::net::netting::Handle gate) {
     tal::net::netting::Handle made = tal::net::netting::nothing;
 
     SOON([&] {

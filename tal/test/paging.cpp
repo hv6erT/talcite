@@ -54,7 +54,7 @@ using tal::testing::Scene;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -65,7 +65,7 @@ bool throws(F what) {
 }
 
 // A document of `much` numbered lines, each `said` and its number.
-std::string many(int much, const std::string& said = "l") {
+[[nodiscard]] std::string many(int much, const std::string& said = "l") {
     std::string made;
 
     for (int one = 0; one < much; ++one) made += said + std::to_string(one) + "\n";
@@ -115,7 +115,7 @@ public:
     }
 
     // The size, or a failure when the file cannot tell it.
-    tal::Task<std::uint64_t> size() override {
+    [[nodiscard]] tal::Task<std::uint64_t> size() override {
         if (unsized) throw tal::Trouble{tal::Kind::denied, "No size."};
 
         co_return raw_.size();
@@ -180,7 +180,7 @@ struct Paged {
     }
 
     // The rows of the screen joined by |.
-    std::string rows() {
+    [[nodiscard]] std::string rows() const {
         std::string made;
 
         for (int y = 0; y < scene.screen().size().high; ++y) made += (y > 0 ? "|" : "") + scene.row(y);

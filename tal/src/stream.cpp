@@ -16,7 +16,7 @@ namespace {
 constexpr std::size_t drained_piece = 64 * 1024;
 
 // The channel a task works on, or a refusal when the stream holds none.
-const std::shared_ptr<Channel>& channel(const std::shared_ptr<Channel>& held) {
+[[nodiscard]] const std::shared_ptr<Channel>& channel(const std::shared_ptr<Channel>& held) {
     if (held == nullptr) throw Trouble{Kind::missing, "The stream holds nothing."};
 
     return held;
@@ -46,7 +46,7 @@ struct Pipe {
 
     // Wakes the reader that waits, if any; called with the lock held, the waking done by the caller
     // once the lock is let go.
-    std::optional<Pending<void>> woken() {
+    [[nodiscard]] std::optional<Pending<void>> woken() {
         reading = 0;
 
         return std::exchange(reader, std::nullopt);

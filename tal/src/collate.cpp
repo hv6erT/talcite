@@ -1088,7 +1088,7 @@ constexpr std::array<Letter, 1012> letters{{
 
 // Whether the table rises by code point, as the binary search in `entry` needs; checked when the
 // library is built.
-constexpr bool rising() {
+[[nodiscard]] constexpr bool rising() {
     for (std::size_t at = 1; at < letters.size(); ++at)
         if (letters[at - 1].code >= letters[at].code) return false;
 
@@ -1200,7 +1200,7 @@ struct Unit {
 };
 
 // The entry of the decomposition table, or null for a character outside it.
-const Letter* entry(char32_t one) {
+[[nodiscard]] const Letter* entry(char32_t one) {
     std::size_t low = 0;
     std::size_t high = letters.size();
 
@@ -1215,7 +1215,7 @@ const Letter* entry(char32_t one) {
 }
 
 // The lowercase form of a character, by the table, and ASCII by hand.
-char32_t small(char32_t one) {
+[[nodiscard]] char32_t small(char32_t one) {
     if (one >= U'A' && one <= U'Z') return one + 32;
 
     const Letter* found = entry(one);
@@ -1226,7 +1226,7 @@ char32_t small(char32_t one) {
 // The capital of a small letter without marks: ASCII by hand, else the table's letter whose
 // lowercase form it is (only capitals without marks have a base letter as that form); the letter
 // itself when the table has none.
-char32_t capital(char32_t one) {
+[[nodiscard]] char32_t capital(char32_t one) {
     if (one >= U'a' && one <= U'z') return one - 32;
 
     for (const Letter& letter : letters)
@@ -1237,7 +1237,7 @@ char32_t capital(char32_t one) {
 
 // Whether a character counts as space or punctuation, which come before digits and letters: ASCII
 // other than letters and digits, the Latin-1 signs, general punctuation and that of CJK.
-bool spaced(char32_t one) {
+[[nodiscard]] bool spaced(char32_t one) {
     if (one < 0x80) return !(one >= U'0' && one <= U'9') && !(one >= U'a' && one <= U'z') && !(one >= U'A' && one <= U'Z');
 
     return (one >= 0xA0 && one <= 0xBF) || one == 0xD7 || one == 0xF7 || (one >= 0x2000 && one <= 0x206F) ||
@@ -1245,7 +1245,7 @@ bool spaced(char32_t one) {
 }
 
 // The primary weight of a lowercase letter without marks, before any tailoring.
-std::uint32_t weighed(char32_t one) {
+[[nodiscard]] std::uint32_t weighed(char32_t one) {
     if (one >= U'0' && one <= U'9') return counting + (one - U'0');
     if (one >= U'a' && one <= U'z') return latin + (one - U'a') * room;
     if (one == U'þ') return latin + 26 * room;
@@ -1264,10 +1264,10 @@ std::uint32_t weighed(char32_t one) {
 }
 
 // The secondary byte of a combining mark.
-char marked(char32_t one) { return static_cast<char>(one - 0x0300 + lowest); }
+[[nodiscard]] char marked(char32_t one) { return static_cast<char>(one - 0x0300 + lowest); }
 
 // Whether a byte is an ASCII digit.
-bool digit(char one) { return one >= '0' && one <= '9'; }
+[[nodiscard]] bool digit(char one) { return one >= '0' && one <= '9'; }
 
 // Where the run of digits that starts at `from` ends.
 std::size_t run(std::string_view text, std::size_t from) {
@@ -1294,7 +1294,7 @@ void append_number_units(std::vector<Unit>& into, std::string_view digits, std::
 
 // The units of an exact collation: every code point weighs as itself, twice over so that the mark
 // of a number fits between "/" and ":", where the digits stand among the bytes.
-std::vector<Unit> exacted(std::string_view text, bool numeric) {
+[[nodiscard]] std::vector<Unit> exacted(std::string_view text, bool numeric) {
     std::vector<Unit> made;
 
     std::size_t at = 0;
@@ -1410,7 +1410,7 @@ using Plains = std::array<Plain, 0x80>;
 // The ASCII characters of every tailoring, the last for none, read once from `append_units_at`. A
 // letter that can start a pair of the tailoring is not plain, because its unit depends on the next
 // one.
-const std::array<Plains, tailorings.size() + 1>& plains() {
+[[nodiscard]] const std::array<Plains, tailorings.size() + 1>& plains() {
     static const std::array<Plains, tailorings.size() + 1> made = [] {
         std::array<Plains, tailorings.size() + 1> all{};
 
@@ -1444,7 +1444,7 @@ const std::array<Plains, tailorings.size() + 1>& plains() {
 
 // The units of a text under a tailoring (null for none, otherwise one of `tailorings`), numbers as
 // numbers when `numeric`. Plain ASCII goes by the table of `plains`, the rest by `append_units_at`.
-std::vector<Unit> units(std::string_view text, const Tailoring* tailoring, bool numeric) {
+[[nodiscard]] std::vector<Unit> units(std::string_view text, const Tailoring* tailoring, bool numeric) {
     const std::size_t which =
         tailoring == nullptr ? tailorings.size() : static_cast<std::size_t>(tailoring - tailorings.data());
     const Plains& plain = plains()[which];
@@ -1481,7 +1481,7 @@ std::vector<Unit> units(std::string_view text, const Tailoring* tailoring, bool 
 }
 
 // A primary weight as three bytes above the reserved ones, at `into`; gives the place after them.
-char* written(char* into, std::uint32_t weight) {
+[[nodiscard]] char* written(char* into, std::uint32_t weight) {
     into[0] = static_cast<char>(weight / (radix * radix) + lowest);
     into[1] = static_cast<char>(weight / radix % radix + lowest);
     into[2] = static_cast<char>(weight % radix + lowest);

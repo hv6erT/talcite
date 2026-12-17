@@ -135,7 +135,7 @@ struct Said {
 };
 
 // Runs secret-tool with `arguments`, `input` on its input (wiped here).
-Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
+[[nodiscard]] Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
     Command what;
     Bytes given = bytes(input);
     Said made;
@@ -344,7 +344,7 @@ Task<void> FileSecrets::remove(std::string name) {
 // The secrets of the file: none for a file there is not; a file that is not an object of strings
 // throws `Trouble` (malformed), so that writing does not lose the secrets in it. What was read is
 // wiped.
-Task<std::map<std::string, std::string>> FileSecrets::held() {
+Task<std::map<std::string, std::string>> FileSecrets::held() const {
     std::optional<Bytes> bytes = co_await files_->read(file_);
 
     std::map<std::string, std::string> made;

@@ -37,13 +37,13 @@ using tal::testing::Assembly;
 using tal::testing::zlibbed;
 
 // The bytes of `text`.
-Bytes bytes_of(std::string_view text) {
+[[nodiscard]] Bytes bytes_of(std::string_view text) {
     return Bytes{reinterpret_cast<const std::byte*>(text.data()), reinterpret_cast<const std::byte*>(text.data()) + text.size()};
 }
 
 // What `work` threw: the kind and message of its trouble, or "none".
 template <typename Work>
-std::string refusal(Work work) {
+[[nodiscard]] std::string refusal(Work work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -54,7 +54,7 @@ std::string refusal(Work work) {
 }
 
 // A font of the standard 14 in WinAnsiEncoding, every glyph from 32 to 255 half an em wide.
-std::string helvetica(std::string_view encoding = "/WinAnsiEncoding") {
+[[nodiscard]] std::string helvetica(std::string_view encoding = "/WinAnsiEncoding") {
     std::string widths;
 
     for (int one = 32; one < 256; ++one) widths += " 500";
@@ -72,7 +72,7 @@ struct Part {
 
 // A document of one page drawn by `content` (whose dictionary holds `filter`), with `resources`
 // and the objects `objects` and streams `streams` besides; its trailer holds `trailer`.
-Bytes page_of(std::string_view content, std::string_view resources, const std::vector<std::pair<std::uint32_t, std::string>>& objects = {},
+[[nodiscard]] Bytes page_of(std::string_view content, std::string_view resources, const std::vector<std::pair<std::uint32_t, std::string>>& objects = {},
               const std::vector<Part>& streams = {}, std::string_view filter = {}, std::string_view trailer = " /Root 1 0 R") {
     Assembly one{"1.7"};
 
@@ -91,7 +91,7 @@ Bytes page_of(std::string_view content, std::string_view resources, const std::v
 }
 
 // The text of the page `which` of the document `pdf`.
-Plain text_of(Bytes pdf, std::size_t which = 0) {
+[[nodiscard]] Plain text_of(Bytes pdf, std::size_t which = 0) {
     tal::Loop loop;
     const auto prose = tal::wait(loop, tal::docs::prose(std::make_shared<tal::meta::Held>(std::move(pdf))));
 
@@ -99,7 +99,7 @@ Plain text_of(Bytes pdf, std::size_t which = 0) {
 }
 
 // The blocks of a page's text after its number, joined by " / ".
-std::string body(const Plain& plain) {
+[[nodiscard]] std::string body(const Plain& plain) {
     std::string made;
 
     for (const Block& one : plain.blocks) {
@@ -114,10 +114,10 @@ std::string body(const Plain& plain) {
 }
 
 // The text of one page drawn by `content` in Helvetica as /F1.
-std::string drawn(std::string_view content) { return body(text_of(page_of(content, "<< /Font << /F1 5 0 R >> >>", {{5, helvetica()}}))); }
+[[nodiscard]] std::string drawn(std::string_view content) { return body(text_of(page_of(content, "<< /Font << /F1 5 0 R >> >>", {{5, helvetica()}}))); }
 
 // `data` as ASCIIHexDecode writes it.
-std::string hexed(std::string_view data) {
+[[nodiscard]] std::string hexed(std::string_view data) {
     constexpr std::string_view digits = "0123456789ABCDEF";
     std::string made;
 
@@ -131,7 +131,7 @@ std::string hexed(std::string_view data) {
 }
 
 // `data` as ASCII85Decode writes it, with 'z' for four zeros.
-std::string based(std::string_view data) {
+[[nodiscard]] std::string based(std::string_view data) {
     std::string made;
 
     for (std::size_t at = 0; at < data.size(); at += 4) {
@@ -191,7 +191,7 @@ std::string run_length(std::string_view data) {
 // to 12 bits, the table cleared when full, the end code last. Its output was checked against
 // qpdf's decoder when the trial was written, with either EarlyChange, for texts that reach every
 // width and clear the table.
-std::string woven(std::string_view data, bool early = true) {
+[[nodiscard]] std::string woven(std::string_view data, bool early = true) {
     std::map<std::string, std::uint32_t> table;
     std::uint32_t next = 258;
     std::uint32_t width = 9;
@@ -257,7 +257,7 @@ std::string woven(std::string_view data, bool early = true) {
 
 // Words of made-up syllables, `size` characters in all, the same for the same `seed`: text
 // varied enough that LZW fills its table to every width and clears it.
-std::string babble(std::size_t size, std::uint32_t seed) {
+[[nodiscard]] std::string babble(std::size_t size, std::uint32_t seed) {
     constexpr std::string_view syllables[] = {"ka", "lo", "mi", "ne", "ru", "sta", "pre", "wo", "zy", "bi", "dok", "tal", "cite", "ent"};
     std::string made;
 
@@ -281,7 +281,7 @@ std::string babble(std::size_t size, std::uint32_t seed) {
 }
 
 // A big-endian number of `size` bytes.
-std::string big(std::uint32_t value, int size) {
+[[nodiscard]] std::string big(std::uint32_t value, int size) {
     std::string made;
 
     for (int shift = 8 * (size - 1); shift >= 0; shift -= 8) made += static_cast<char>((value >> shift) & 0xFFU);
@@ -290,7 +290,7 @@ std::string big(std::uint32_t value, int size) {
 }
 
 // A cmap subtable of format 4 mapping the one code `code` to the glyph `glyph`.
-std::string format4(std::uint32_t code, std::uint32_t glyph) {
+[[nodiscard]] std::string format4(std::uint32_t code, std::uint32_t glyph) {
     const std::uint32_t delta = (glyph - code) & 0xFFFFU;
 
     return big(4, 2) + big(32, 2) + big(0, 2) + big(4, 2) + big(4, 2) + big(1, 2) + big(0, 2) + big(code, 2) + big(0xFFFF, 2) + big(0, 2) + big(code, 2) +
@@ -299,7 +299,7 @@ std::string format4(std::uint32_t code, std::uint32_t glyph) {
 
 // The program of a TrueType font that holds only a 'cmap': the symbol subtable (3,0) maps 0xF041
 // to glyph 5 and the Unicode one (3,1) maps U+0105 to it.
-std::string truetype() {
+[[nodiscard]] std::string truetype() {
     const std::string symbol = format4(0xF041, 5);
     const std::string unicode = format4(0x0105, 5);
     const std::string cmap = big(0, 2) + big(2, 2) + big(3, 2) + big(0, 2) + big(20, 4) + big(3, 2) + big(1, 2) + big(20 + static_cast<std::uint32_t>(symbol.size()), 4) +
@@ -315,7 +315,7 @@ public:
     explicit Slow(Bytes given) : held_(std::move(given)) {}
 
     // The size of the bytes.
-    tal::Task<std::uint64_t> size() override { return held_.size(); }
+    [[nodiscard]] tal::Task<std::uint64_t> size() override { return held_.size(); }
 
     // What the bytes have of `much` from `at`, a millisecond later.
     tal::Task<Bytes> read(std::uint64_t at, std::size_t much) override {

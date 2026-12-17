@@ -46,7 +46,7 @@ using drawing::Rect;
 using drawing::Stroke;
 
 // The step of the series 1, 2, 5 times a power of ten at or above `raw` (a positive number).
-double stepped(double raw) {
+[[nodiscard]] double stepped(double raw) {
     const double power = std::pow(10.0, std::floor(std::log10(raw)));
     const double share = raw / power;
 
@@ -60,11 +60,11 @@ double stepped(double raw) {
 }
 
 // The step after `step` in the series 1, 2, 5 times a power of ten.
-double after(double step) { return stepped(step * 1.5); }
+[[nodiscard]] double after(double step) { return stepped(step * 1.5); }
 
 // The multiples of `step` from `low` to `high`, each a whole number of steps, zero exact, no more
 // than ten thousand (the step no finer than `finest`, so that the count of steps stays exact).
-std::vector<double> multiples(double low, double high, double step) {
+[[nodiscard]] std::vector<double> multiples(double low, double high, double step) {
     std::vector<double> made;
     const double first = std::ceil(low / step - 1e-9);
     const double last = std::floor(high / step + 1e-9);
@@ -76,7 +76,7 @@ std::vector<double> multiples(double low, double high, double step) {
 
 // The least step of ticks from `low` to `high` whose multiples, and the fifths of them, are still
 // told apart and counted exactly: ten times the spacing of the numbers at the larger end.
-double finest(double low, double high) {
+[[nodiscard]] double finest(double low, double high) {
     const double end = std::max(std::abs(low), std::abs(high));
 
     return 10 * (end - std::nextafter(end, 0.0));
@@ -84,7 +84,7 @@ double finest(double low, double high) {
 
 // The minor ticks from `low` to `high` between the major ones `step` apart: a fifth of a step of 1
 // or 5, a quarter of a step of 2; the major ticks themselves are not among them.
-std::vector<double> between(double low, double high, double step) {
+[[nodiscard]] std::vector<double> between(double low, double high, double step) {
     const double share = step / std::pow(10.0, std::floor(std::log10(step) + 1e-9));
     const double small = std::abs(share - 2) < 1e-6 ? step / 4 : step / 5;
     std::vector<double> made;
@@ -102,7 +102,7 @@ std::vector<double> between(double low, double high, double step) {
 // most `most` of them, sought from the least that could (a range of a step more than `most`) and
 // no finer than `finest`; the range is divided before the ends are subtracted, so that the widest
 // ranges do not overflow.
-double major(double low, double high, std::size_t most) {
+[[nodiscard]] double major(double low, double high, std::size_t most) {
     const double many = static_cast<double>(std::max<std::size_t>(most, 2));
     double step = std::max(stepped(high / (many + 1) - low / (many + 1)), stepped(finest(low, high)));
 
@@ -112,7 +112,7 @@ double major(double low, double high, std::size_t most) {
 }
 
 // The digits of `value` (a whole number) as superscripts, a minus among them.
-std::string raised(long long value) {
+[[nodiscard]] std::string raised(long long value) {
     static constexpr std::array<std::string_view, 10> digits{"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"};
     const std::string plain = std::to_string(value);
     std::string made;
@@ -123,7 +123,7 @@ std::string raised(long long value) {
 }
 
 // `written` with its leading hyphen a true minus.
-std::string signed_(std::string written) {
+[[nodiscard]] std::string signed_(std::string written) {
     if (!written.empty() && written.front() == '-') written.replace(0, 1, "−");
 
     return written;
@@ -143,7 +143,7 @@ struct Written {
 // How the numbers of a straight axis with `ticks` are written: divided by a power of ten common
 // to them where the largest is 10⁵ or more or below 10⁻³ (a multiple of three, as engineers write
 // it), with the decimals of the step between ticks (none where it is not a number).
-Written written_as(std::span<const double> ticks) {
+[[nodiscard]] Written written_as(std::span<const double> ticks) {
     Written made;
     double largest = 0;
 
@@ -197,7 +197,7 @@ constexpr std::size_t most_bins = std::size_t{1} << 20;
 // The value at the share `share` (0 to 1) of the sorted `values`, between the two nearest as
 // they lie (the seventh definition of Hyndman and Fan), their halves subtracted so that the
 // widest values do not overflow.
-double quantile(const std::vector<double>& values, double share) {
+[[nodiscard]] double quantile(const std::vector<double>& values, double share) {
     const double place = share * static_cast<double>(values.size() - 1);
     const auto below = static_cast<std::size_t>(std::floor(place));
     const std::size_t above = std::min(below + 1, values.size() - 1);
@@ -334,7 +334,7 @@ void check_field(const Field& field) {
 // within the field: that of the nearest node (not a number where it has no finite value), or,
 // `smooth`, weighed between the four nodes around them (those with finite values, their weights
 // made whole again), within the least and the greatest of them.
-double sample(const Field& field, double across, double up, bool smooth) {
+[[nodiscard]] double sample(const Field& field, double across, double up, bool smooth) {
     const auto column = static_cast<std::size_t>(std::round(across));
     const auto row = static_cast<std::size_t>(std::round(up));
     const double nearest = field.values[row * field.columns + column];
@@ -376,7 +376,7 @@ struct Lab {
 };
 
 // `color` (sRGB, clamped to 0 to 1) in Oklab.
-Lab oklab(const Color& color) {
+[[nodiscard]] Lab oklab(const Color& color) {
     const auto linear = [](float one) {
         const double c = std::clamp(static_cast<double>(one), 0.0, 1.0);
 
@@ -394,7 +394,7 @@ Lab oklab(const Color& color) {
 }
 
 // The color `lab` in sRGB (clamped to 0 to 1) with `alpha`.
-Color srgb(const Lab& lab, float alpha) {
+[[nodiscard]] Color srgb(const Lab& lab, float alpha) {
     const double l = std::pow(lab.l + 0.3963377774 * lab.a + 0.2158037573 * lab.b, 3);
     const double m = std::pow(lab.l - 0.1055613458 * lab.a - 0.0638541728 * lab.b, 3);
     const double s = std::pow(lab.l - 0.0894841775 * lab.a - 1.2914855480 * lab.b, 3);
@@ -409,11 +409,11 @@ Color srgb(const Lab& lab, float alpha) {
 }
 
 // The color of the bytes `red`, `green` and `blue` (sRGB).
-Color hex(int red, int green, int blue) { return Color{static_cast<float>(red) / 255.0F, static_cast<float>(green) / 255.0F, static_cast<float>(blue) / 255.0F, 1}; }
+[[nodiscard]] Color hex(int red, int green, int blue) { return Color{static_cast<float>(red) / 255.0F, static_cast<float>(green) / 255.0F, static_cast<float>(blue) / 255.0F, 1}; }
 
 // The point between `low` and `high` at the share `part` of the way, the ends weighed by it, so
 // that no difference of them overflows.
-double between_ends(double low, double high, double part) { return low * (1 - part) + high * part; }
+[[nodiscard]] double between_ends(double low, double high, double part) { return low * (1 - part) + high * part; }
 
 }
 
@@ -603,7 +603,7 @@ namespace {
 
 // The finite values of `series` along x (`across`) or y, positive only for a logarithmic
 // `spacing`.
-std::vector<double> gathered(const std::vector<Series>& series, bool across, Spacing spacing) {
+[[nodiscard]] std::vector<double> gathered(const std::vector<Series>& series, bool across, Spacing spacing) {
     std::vector<double> made;
 
     for (const Series& one : series)
@@ -631,7 +631,7 @@ struct Block {
 // two); side by side, each a share of that width (`Grouping::side`), one on another at the same x
 // in the order of the series (`Grouping::stacked`, the first on the floor), or over one another
 // (`Grouping::over`). Points that are not numbers stand for no bar.
-std::vector<Block> blocked(const Plot& plot, double floor) {
+[[nodiscard]] std::vector<Block> blocked(const Plot& plot, double floor) {
     std::vector<double> across;
     std::size_t many = 0;
 
@@ -690,7 +690,7 @@ std::vector<Block> blocked(const Plot& plot, double floor) {
 }
 
 // The width of `text` in `font` at `size`.
-double wide(const Font& font, std::string_view text, double size) { return font.measured(text, size).wide; }
+[[nodiscard]] double wide(const Font& font, std::string_view text, double size) { return font.measured(text, size).wide; }
 
 // `text` filled in `ink` at `at` as aligned.
 void write_text(Pen& pen, const Font& font, std::string_view text, double size, Point at, Align align, Baseline baseline, const Color& ink) {
@@ -717,7 +717,7 @@ void rule(Pen& pen, Point from, Point to, double width, const Color& ink) {
 constexpr double thinning = 0.1;
 
 // The distance in pixels from `point` to the segment from `from` to `to`.
-double apart(Point point, Point from, Point to) {
+[[nodiscard]] double apart(Point point, Point from, Point to) {
     const double dx = to.x - from.x;
     const double dy = to.y - from.y;
     const double length = dx * dx + dy * dy;
@@ -731,7 +731,7 @@ double apart(Point point, Point from, Point to) {
 // one after it passes within the tolerance of it and of every point left out since. No more than
 // `reach` are left out in a row, so that the work stays linear in the points. A line of thousands
 // of points across a few hundred pixels is so drawn with the segments it shows.
-std::vector<Point> thinned(const std::vector<Point>& run, double tolerance) {
+[[nodiscard]] std::vector<Point> thinned(const std::vector<Point>& run, double tolerance) {
     constexpr std::size_t reach = 64;
 
     if (run.size() <= 2) return run;
@@ -786,14 +786,14 @@ void draw_mark(Pen& pen, Mark mark, double size, Point at, const Color& ink) {
 }
 
 // The field under `plot`: that of its heat, or else of its first contours; none without either.
-const Field* ground(const Plot& plot) {
+[[nodiscard]] const Field* ground(const Plot& plot) {
     if (plot.heat) return &plot.heat->field;
 
     return plot.contours.empty() ? nullptr : &plot.contours.front().field;
 }
 
 // The values of `field` that are finite numbers.
-std::vector<double> finite_of(const Field& field) {
+[[nodiscard]] std::vector<double> finite_of(const Field& field) {
     std::vector<double> made;
 
     for (const double one : field.values)
@@ -807,7 +807,7 @@ std::vector<double> finite_of(const Field& field) {
 // the whole palette; about the middle of the heat where one is asked, as far each way as the
 // farthest value (halved, so that the distances do not overflow). Values all one, or none, take a
 // scale fitted around them.
-Scale ranged(const Plot& plot) {
+[[nodiscard]] Scale ranged(const Plot& plot) {
     if (plot.heat && plot.heat->range) return *plot.heat->range;
 
     const std::vector<double> kept = finite_of(*ground(plot));
@@ -832,7 +832,7 @@ Scale ranged(const Plot& plot) {
 
 // The levels of `contours`: those asked for, or else the major ticks (ten at most) strictly within
 // a scale fitted to the finite values of its field.
-std::vector<double> leveled(const Contours& contours) {
+[[nodiscard]] std::vector<double> leveled(const Contours& contours) {
     if (!contours.levels.empty()) return contours.levels;
 
     const Scale fitted = Scale::fitted(finite_of(contours.field));
@@ -863,7 +863,7 @@ struct Laid {
 
 // The least distance in pixels between neighbouring `ticks` of `scale` across `room`, endless for
 // fewer than two.
-double closest(const Scale& scale, const std::vector<double>& ticks, double room) {
+[[nodiscard]] double closest(const Scale& scale, const std::vector<double>& ticks, double room) {
     double made = std::numeric_limits<double>::infinity();
 
     for (std::size_t at = 1; at < ticks.size(); ++at) made = std::min(made, std::abs(scale.placed(ticks[at], 0, room) - scale.placed(ticks[at - 1], 0, room)));
@@ -931,7 +931,7 @@ Spread spread(const Scale& scale, double room, double least) {
 // heat stands right of the data, as high, its ticks as far apart as those of y, the right margin
 // wide enough for it, its labels and the title of the heat. Throws as `check_field` for a field of
 // the heat or of contours.
-Laid laying(const Plot& plot, const Font& font, Rect area) {
+[[nodiscard]] Laid laying(const Plot& plot, const Font& font, Rect area) {
     const double letters = plot.letters;
     const double gap = letters * 0.4;
     const double tick = letters * 0.4;
@@ -1053,7 +1053,7 @@ double at(const Scale& scale, double value, const Rect& data, bool across) {
 
 // The corner of the data for the legend of `size`: the one asked for, or the one with the fewest
 // points of the series under it.
-Corner cornered(const Plot& plot, const Laid& laid, double wide_, double high_) {
+[[nodiscard]] Corner cornered(const Plot& plot, const Laid& laid, double wide_, double high_) {
     if (plot.legend != Corner::automatic) return plot.legend;
 
     const Rect& data = laid.layout.data;
@@ -1114,7 +1114,7 @@ void place_legend(const Plot& plot, const Font& font, Laid& laid) {
 }
 
 // The color of the series `index` of `plot`: its own, or the theme's palette in turn.
-Color colored(const Plot& plot, std::size_t index) {
+[[nodiscard]] Color colored(const Plot& plot, std::size_t index) {
     return plot.series[index].color.value_or(plot.theme.palette.empty() ? plot.theme.ink : plot.theme.palette[index % plot.theme.palette.size()]);
 }
 
@@ -1135,7 +1135,7 @@ std::string read_out(const Scale& scale, std::span<const double> ticks, double v
 }
 
 // Whether the finite points of `series` go along x without turning back, as samples in time do.
-bool ordered(const Series& series) {
+[[nodiscard]] bool ordered(const Series& series) {
     std::optional<double> last;
 
     for (const Point& one : series.points) {
@@ -1150,7 +1150,7 @@ bool ordered(const Series& series) {
 }
 
 // The finite point of `series` whose x is nearest `x`, the first of equals; none without one.
-std::optional<std::size_t> along(const Series& series, double x) {
+[[nodiscard]] std::optional<std::size_t> along(const Series& series, double x) {
     std::optional<std::size_t> made;
     double least = std::numeric_limits<double>::infinity();
 
@@ -1169,7 +1169,7 @@ std::optional<std::size_t> along(const Series& series, double x) {
 
 // The finite point of `series` nearest the pixel `pixel` as `layout` places it, and how far it is
 // in pixels; the first of equals; none without a finite point.
-std::optional<std::pair<std::size_t, double>> nearest_of(const Layout& layout, const Series& series, Point pixel) {
+[[nodiscard]] std::optional<std::pair<std::size_t, double>> nearest_of(const Layout& layout, const Series& series, Point pixel) {
     std::optional<std::pair<std::size_t, double>> made;
 
     for (std::size_t point = 0; point < series.points.size(); ++point) {
@@ -1265,7 +1265,7 @@ void draw_heat(Pen& pen, const Heat& heat, const Scale& range, const Layout& lay
 // The label of the contour at `level` among `levels`, in `language`: with the decimals of the
 // step between the first two levels and their common power, or, for a level alone, three digits
 // that count.
-std::string level_text(double level, std::vector<double> levels, const text::Language& language) {
+[[nodiscard]] std::string level_text(double level, std::vector<double> levels, const text::Language& language) {
     std::sort(levels.begin(), levels.end());
     levels.erase(std::unique(levels.begin(), levels.end()), levels.end());
 
@@ -1598,7 +1598,7 @@ void read(const Plot& plot, Pen& pen, const Font& font, const Laid& laid) {
 }
 
 // The middle of the pixel nearest `pixel`, where a line of one pixel comes out sharp.
-double sharp(double pixel) { return std::round(pixel - 0.5) + 0.5; }
+[[nodiscard]] double sharp(double pixel) { return std::round(pixel - 0.5) + 0.5; }
 
 // Draws the bars of each series of `plot` laid as `laid`, as one shape so that bars meeting leave
 // no seam between them, half seen through when `Grouping::over`.

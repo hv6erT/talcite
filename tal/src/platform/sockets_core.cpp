@@ -45,7 +45,7 @@ constexpr int brimful = 1 << 30;
 // Fills `into` with the system's form of `from`; gives its length, or 0 for an empty address. An
 // empty address is no IPv6: a default `Address` must not become [::]:0, on which a bind would
 // succeed instead of being refused.
-int filled(const Address& from, sockaddr_storage& into) {
+[[nodiscard]] int filled(const Address& from, sockaddr_storage& into) {
     std::memset(&into, 0, sizeof into);
 
     if (from.family() == Family::four) {
@@ -86,7 +86,7 @@ int filled(const Address& from, sockaddr_storage& into) {
 // The address of the system's structure `from`; empty for an unknown family, and for a local
 // socket without a name, as our end of a local connection is, or with one `Address` refuses. A
 // local path is read with the separators of `Path`.
-Address seen(const sockaddr_storage& from) {
+[[nodiscard]] Address seen(const sockaddr_storage& from) {
     std::array<std::byte, 16> raw{};
 
     if (from.ss_family == AF_INET) {
@@ -724,7 +724,7 @@ constexpr std::size_t longest = 103;
 
 // The interface after `%` in a link-local address, as a number (`%3`, as Windows writes it) or a
 // name (`%eth0`, as Unix systems do); 0 for a name nobody knows.
-std::uint32_t marked(const std::string& said) {
+[[nodiscard]] std::uint32_t marked(const std::string& said) {
     if (said.empty()) return 0;
 
     if (said.size() <= 9 && std::all_of(said.begin(), said.end(), [](char one) { return one >= '0' && one <= '9'; }))
@@ -738,7 +738,7 @@ std::uint32_t marked(const std::string& said) {
 }
 
 // The sentence for a code of getaddrinfo, which on Unix systems has its own table.
-std::string looked_amiss(int code) {
+[[nodiscard]] std::string looked_amiss(int code) {
 #ifdef _WIN32
     return spoken(code);
 #else
@@ -748,7 +748,7 @@ std::string looked_amiss(int code) {
 
 // The kind of trouble a code of getaddrinfo means: a name nobody knows is missing, and a server
 // of names that failed for now, to be asked again later, is busy.
-::tal::Kind looked_kind(int code) {
+[[nodiscard]] ::tal::Kind looked_kind(int code) {
 #ifdef _WIN32
     if (code == WSATRY_AGAIN) return ::tal::Kind::busy;
 

@@ -53,7 +53,7 @@ using tal::testing::turned;
 
 // Both plain ends of one TCP connection on the loopback: the one that connected, then the one
 // accepted.
-std::pair<tal::Stream, tal::Stream> plain(tal::Loop& loop) {
+[[nodiscard]] std::pair<tal::Stream, tal::Stream> plain(tal::Loop& loop) {
     const Listener listener = tal::wait(loop, Listener::opened(Address::loopback(Family::four, 0)));
     auto [near, far] = tal::wait(loop, tal::all(tal::net::connect(listener.mine()), listener.accepted()));
 
@@ -61,14 +61,14 @@ std::pair<tal::Stream, tal::Stream> plain(tal::Loop& loop) {
 }
 
 // Both secure ends over `ends`: the client's, for the server "talcite.test", and the server's.
-std::pair<tal::Stream, tal::Stream> secure(tal::Loop& loop, std::pair<tal::Stream, tal::Stream> ends, tal::Port<tal::net::Tls> client = turned()) {
+[[nodiscard]] std::pair<tal::Stream, tal::Stream> secure(tal::Loop& loop, std::pair<tal::Stream, tal::Stream> ends, tal::Port<tal::net::Tls> client = turned()) {
     auto [near, far] = tal::wait(loop, tal::all(tal::net::secured(ends.first, "talcite.test", client), tal::net::serving(ends.second, turned())));
 
     return {near, far};
 }
 
 // Reads from `from` until `much` bytes came or it ended.
-tal::Task<Bytes> gathered(tal::Stream from, std::size_t much) {
+[[nodiscard]] tal::Task<Bytes> gathered(tal::Stream from, std::size_t much) {
     Bytes all;
 
     while (all.size() < much) {
@@ -84,7 +84,7 @@ tal::Task<Bytes> gathered(tal::Stream from, std::size_t much) {
 
 // The trouble a task fails with, or none.
 template <typename T>
-std::optional<tal::Trouble> troubled(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::optional<tal::Trouble> troubled(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -96,7 +96,7 @@ std::optional<tal::Trouble> troubled(tal::Loop& loop, tal::Task<T> work) {
 
 // The kind of trouble a task fails with, as spoken, or "none".
 template <typename T>
-std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
     const std::optional<tal::Trouble> why = troubled(loop, std::move(work));
 
     return why ? std::string{tal::spoken(why->kind())} : std::string{"none"};
@@ -104,7 +104,7 @@ std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
 
 // What the trouble a task fails with says, or "none".
 template <typename T>
-std::string said_by(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string said_by(tal::Loop& loop, tal::Task<T> work) {
     const std::optional<tal::Trouble> why = troubled(loop, std::move(work));
 
     return why ? std::string{why->what()} : std::string{"none"};
@@ -137,7 +137,7 @@ private:
 };
 
 // Writes `what` to `into`; gives its length.
-tal::Task<std::size_t> written(tal::Stream into, Bytes what) {
+[[nodiscard]] tal::Task<std::size_t> written(tal::Stream into, Bytes what) {
     const std::size_t much = what.size();
 
     co_await into.write(std::move(what));

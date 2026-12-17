@@ -62,7 +62,7 @@ public:
     }
 
     // The sum of all that was fed.
-    Bytes done() override {
+    [[nodiscard]] Bytes done() override {
         const std::uint64_t bits = length_ * 8;
         std::array<std::byte, 72> tail{};
         const std::size_t padding = filled_ < 56 ? 56 - filled_ : 120 - filled_;
@@ -219,7 +219,7 @@ public:
     void feed(std::span<const std::byte> bytes) override { crc_ = inflating::crc32(crc_, bytes); }
 
     // The CRC.
-    Bytes done() override {
+    [[nodiscard]] Bytes done() override {
         Bytes made;
 
         for (int one = 3; one >= 0; --one) made.push_back(static_cast<std::byte>((crc_ >> (8 * one)) & 0xFFu));
@@ -241,14 +241,14 @@ public:
     void feed(std::span<const std::byte> bytes) override { summing_.feed(bytes); }
 
     // The digest.
-    Bytes done() override { return summing_.done(); }
+    [[nodiscard]] Bytes done() override { return summing_.done(); }
 
 private:
     crypto::Summing summing_;
 };
 
 // The machine of the sum `kind`.
-std::unique_ptr<Machine> machine_of(Kind kind) {
+[[nodiscard]] std::unique_ptr<Machine> machine_of(Kind kind) {
     switch (kind) {
         case Kind::crc32: return std::make_unique<Crc32>();
         case Kind::md5: return std::make_unique<Blocked<Md5>>();

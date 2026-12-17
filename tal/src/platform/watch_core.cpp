@@ -110,7 +110,7 @@ struct Post {
 // its thread, and the watcher thread runs none. A directory that fails halfway (a drive pulled out)
 // gives what was read of it: the walk runs on the watcher's thread, where a throw would end the
 // program.
-std::vector<path> under(const path& where) {
+[[nodiscard]] std::vector<path> under(const path& where) {
     std::vector<path> made;
     std::vector<path> waiting{where};
 
@@ -225,11 +225,11 @@ private:
     };
 
     // Whether the last inotify error means that the system ran out of watches or memory.
-    static bool spent() { return errno == ENOSPC || errno == ENOMEM; }
+    [[nodiscard]] static bool spent() { return errno == ENOSPC || errno == ENOMEM; }
 
     // Removes the entries of one watch from a descriptor; true when nobody uses it any more.
     // Called under the lock.
-    bool released(int spot, std::uint64_t which) {
+    [[nodiscard]] bool released(int spot, std::uint64_t which) {
         const auto found = spots_.find(spot);
         if (found == spots_.end()) return false;
 
@@ -294,7 +294,7 @@ private:
 
     // Whether a batch of `much` bytes of inotify events holds a move out of a folder without the
     // move in that shares its cookie.
-    static bool halved(const char* room, std::size_t much) {
+    [[nodiscard]] static bool halved(const char* room, std::size_t much) {
         std::vector<std::uint32_t> open;
 
         for (std::size_t at = 0; at + sizeof(inotify_event) <= much;) {
@@ -313,7 +313,7 @@ private:
     // is "removed" reported from its own event. A subdirectory of a deep watch is reported by its
     // parent (`IN_DELETE`, `IN_MOVED_FROM`), so it must not also be reported from its own event,
     // nor as "modified" from `IN_IGNORED`, which every descriptor gets after removal.
-    bool rooted(std::uint64_t which, const path& where) {
+    [[nodiscard]] bool rooted(std::uint64_t which, const path& where) {
         const std::lock_guard<std::mutex> kept{guard_};
 
         const auto at = posts_.find(which);
@@ -478,7 +478,7 @@ private:
     // would be reported under a path that no longer exists.
     //
     // False means the descriptors ran out and the watch has to switch to polling.
-    bool sprout(std::uint64_t which, const path& where) {
+    [[nodiscard]] bool sprout(std::uint64_t which, const path& where) {
         std::vector<path> among{where};
 
         {
@@ -566,7 +566,7 @@ private:
     }
 
     // The deep watches with their roots.
-    std::vector<std::pair<std::uint64_t, path>> trees() {
+    [[nodiscard]] std::vector<std::pair<std::uint64_t, path>> trees() {
         std::vector<std::pair<std::uint64_t, path>> made;
 
         const std::lock_guard<std::mutex> kept{guard_};
@@ -850,7 +850,7 @@ constexpr std::chrono::seconds fresh{60};
 
 // The exact modification time of a file changed within `fresh` of `now`, or an empty instant for
 // anything else or when it cannot be read.
-Instant finely(const path& where, Kind kind, std::chrono::sys_seconds modified,
+[[nodiscard]] Instant finely(const path& where, Kind kind, std::chrono::sys_seconds modified,
                std::chrono::system_clock::time_point now) {
     if (kind != Kind::file) return Instant{};
 
@@ -867,7 +867,7 @@ Instant finely(const path& where, Kind kind, std::chrono::sys_seconds modified,
 
 // What stands at the path, or nothing when that cannot be told: unlike `kind_at`, which takes
 // every failure for absence, a failure other than "no such entry" stays unknown.
-std::optional<Kind> known_kind(const path& where) {
+[[nodiscard]] std::optional<Kind> known_kind(const path& where) {
     std::error_code why;
 
     (void)stood::symlink_status(long_form(where), why);
@@ -953,7 +953,7 @@ Look looked(const path& where, bool deep) {
 namespace {
 
 // Whether the path lies under one of the folders, the folders themselves excluded.
-bool beneath(const path& where, const std::vector<path>& folders) {
+[[nodiscard]] bool beneath(const path& where, const std::vector<path>& folders) {
     for (const path& folder : folders) {
         auto one = where.begin();
         bool inside = true;
@@ -1130,7 +1130,7 @@ struct Heard : fs::Watching {
 
 class Watching;
 
-Watching& watching();
+[[nodiscard]] Watching& watching();
 
 // The one thread that hands changes of content to the reader once they have settled: it sleeps
 // until the earliest watch with something pending is due.
@@ -1164,14 +1164,14 @@ private:
 };
 
 // The ripener of the program, never destroyed: its thread must outlive every watch.
-Ripening& ripening() {
+[[nodiscard]] Ripening& ripening() {
     static auto* const made = new Ripening;
 
     return *made;
 }
 
 // A change of the core as the port tells it.
-fs::Change told_change(const Change& one) {
+[[nodiscard]] fs::Change told_change(const Change& one) {
     const auto kind = [&one] {
         switch (one.kind) {
             case Change::Kind::created: return fs::Change::Kind::created;
@@ -1209,7 +1209,7 @@ void note_change(Heard& heard, Change made) {
 
 // Whether the pending changes may go now: a change of what stands (created, removed, renamed, an
 // overflow) goes at once, changes of content alone once the oldest is `settling` old.
-bool ripe(const Heard& heard) {
+[[nodiscard]] bool ripe(const Heard& heard) {
     if (heard.pending.empty()) return false;
 
     const bool content = std::all_of(heard.pending.begin(), heard.pending.end(),
@@ -1399,7 +1399,7 @@ private:
 
     // Whether `where` must be polled: on a network share under Linux, whose changes made by another
     // machine inotify does not see. Windows hears a share from its server.
-    static bool asking(const path& where) {
+    [[nodiscard]] static bool asking(const path& where) {
 #if defined(TALCITE_WATCH_POLLING)
         (void)where;
 
@@ -1430,7 +1430,7 @@ private:
 
 // The dispatcher of the program, never destroyed: it is made later than the pools, so it would
 // go first while their workers still run.
-Watching& watching() {
+[[nodiscard]] Watching& watching() {
     static Watching* only = [] {
         auto* made = new Watching;
 

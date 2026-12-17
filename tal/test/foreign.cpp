@@ -18,7 +18,7 @@ namespace {
 constexpr std::string_view mark = "TALX";
 
 // The number of two bytes at `at` of `head`, little-endian.
-std::uint32_t two(std::span<const std::byte> head, std::size_t at) {
+[[nodiscard]] std::uint32_t two(std::span<const std::byte> head, std::size_t at) {
     return std::to_integer<std::uint32_t>(head[at]) | (std::to_integer<std::uint32_t>(head[at + 1]) << 8);
 }
 

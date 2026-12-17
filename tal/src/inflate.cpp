@@ -38,7 +38,7 @@ constexpr std::array<std::uint8_t, 19> order{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 1
 std::string damage_said(const std::string& why) { return "The compressed data is damaged: " + why + "."; }
 
 // The table of the CRC-32 of zip and gzip (the reflected polynomial 0xEDB88320), made once.
-const std::array<std::uint32_t, 256>& crc_table() {
+[[nodiscard]] const std::array<std::uint32_t, 256>& crc_table() {
     static const std::array<std::uint32_t, 256> made = [] {
         std::array<std::uint32_t, 256> table{};
 
@@ -73,7 +73,7 @@ namespace {
 // The canonical code of the `lengths` of its symbols: how many codes of each length (`counts`),
 // the symbols in the order of their codes, and the longest length. How many codes of the full
 // tree are left unused: zero for a complete code, below zero for one over-subscribed.
-int built(std::array<std::uint16_t, 16>& counts, std::vector<std::uint16_t>& symbols, std::size_t& longest, std::span<const std::uint16_t> lengths) {
+[[nodiscard]] int built(std::array<std::uint16_t, 16>& counts, std::vector<std::uint16_t>& symbols, std::size_t& longest, std::span<const std::uint16_t> lengths) {
     counts.fill(0);
     longest = 0;
 

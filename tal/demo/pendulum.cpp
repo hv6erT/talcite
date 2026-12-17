@@ -87,7 +87,7 @@ struct Pendulum {
 };
 
 // The angular accelerations of the state (θ1, θ2, ω1, ω2), from the equations of Lagrange.
-std::pair<double, double> accelerated(double a, double b, double wa, double wb) {
+[[nodiscard]] std::pair<double, double> accelerated(double a, double b, double wa, double wb) {
     const double d = a - b;
     const double under = 2 * mass + mass - mass * std::cos(2 * a - 2 * b);
     const double first = (-g * (2 * mass + mass) * std::sin(a) - mass * g * std::sin(a - 2 * b) - 2 * std::sin(d) * mass * (wb * wb * length + wa * wa * length * std::cos(d))) / (length * under);
@@ -97,7 +97,7 @@ std::pair<double, double> accelerated(double a, double b, double wa, double wb) 
 }
 
 // Where the second body is, in metres from the pivot, y down.
-Point tip(const Pendulum& state) { return Point{length * std::sin(state.first) + length * std::sin(state.second), length * std::cos(state.first) + length * std::cos(state.second)}; }
+[[nodiscard]] Point tip(const Pendulum& state) { return Point{length * std::sin(state.first) + length * std::sin(state.second), length * std::cos(state.first) + length * std::cos(state.second)}; }
 
 // One step of RK4 of `dt` seconds, and the path of the second body.
 void step_rk4(Pendulum& state, double dt) {
@@ -129,10 +129,10 @@ void step_rk4(Pendulum& state, double dt) {
 
 // The potential energy of the pendulum at the angles `first` and `second`, in joules, the pivot at
 // zero height.
-double potential(double first, double second) { return -(mass + mass) * g * length * std::cos(first) - mass * g * length * std::cos(second); }
+[[nodiscard]] double potential(double first, double second) { return -(mass + mass) * g * length * std::cos(first) - mass * g * length * std::cos(second); }
 
 // The total energy of the state, in joules, the pivot at zero height.
-double energy(const Pendulum& s) {
+[[nodiscard]] double energy(const Pendulum& s) {
     const double d = s.first - s.second;
     const double kinetic = mass * length * length * s.first_rate * s.first_rate / 2 + mass / 2 * (length * length * s.first_rate * s.first_rate + length * length * s.second_rate * s.second_rate + 2 * length * length * s.first_rate * s.second_rate * std::cos(d));
 
@@ -140,7 +140,7 @@ double energy(const Pendulum& s) {
 }
 
 // The potential energy over both angles from -π to π, at 65 nodes a side, made once.
-const tal::plotting::Field& landscape() {
+[[nodiscard]] const tal::plotting::Field& landscape() {
     static const tal::plotting::Field made = tal::plotting::sampled([](double first, double second) { return potential(first, second); }, tal::plotting::Scale{-pi, pi}, tal::plotting::Scale{-pi, pi}, 65, 65);
 
     return made;
@@ -156,7 +156,7 @@ struct Areas {
 // The areas of a drawing of `size`: the pendulum in a square of the height at the left, at most
 // half the width, the plots in the rest one above another; or, taller than wide, the pendulum in a
 // square of the width above, at most half the height, and the plots below.
-Areas divided(tal::media::Size size) {
+[[nodiscard]] Areas divided(tal::media::Size size) {
     const auto wide = static_cast<double>(size.width);
     const auto high = static_cast<double>(size.height);
     Areas made;
@@ -180,18 +180,18 @@ Areas divided(tal::media::Size size) {
 
 // The matrix from metres to the pixels of `area`: the pivot in its middle, the whole reach of the
 // pendulum within its smaller side.
-Matrix placed(const Rect& area) {
+[[nodiscard]] Matrix placed(const Rect& area) {
     const double scale = std::min(area.wide, area.high) / (2.4 * 2 * length);
 
     return Matrix::scaled(scale, scale).then(Matrix::moved(area.at.x + area.wide / 2, area.at.y + area.high / 2));
 }
 
 // The angle `value` brought to -π to π.
-double around(double value) { return std::remainder(value, 2 * pi); }
+[[nodiscard]] double around(double value) { return std::remainder(value, 2 * pi); }
 
 // The samples of `points` with their angles brought to -π to π, a gap (a point that is not a
 // number) where an angle goes round.
-std::vector<Point> wrapped(const std::vector<Point>& points) {
+[[nodiscard]] std::vector<Point> wrapped(const std::vector<Point>& points) {
     std::vector<Point> made;
 
     for (const Point& one : points) {
@@ -209,7 +209,7 @@ std::vector<Point> wrapped(const std::vector<Point>& points) {
 // `turning`), taken at the same times, of those within `time` (all, without it): the angle brought
 // to -π to π across, the other up (brought so too when `turning`), a gap where an angle goes round.
 // The traces are read one after the other, so one may hold a sample the other does not have yet.
-std::vector<Point> paired(std::vector<Point> angles, std::vector<Point> others, const std::optional<tal::plotting::Scale>& time, bool turning) {
+[[nodiscard]] std::vector<Point> paired(std::vector<Point> angles, std::vector<Point> others, const std::optional<tal::plotting::Scale>& time, bool turning) {
     while (!angles.empty() && !others.empty() && angles.back().x > others.back().x) angles.pop_back();
 
     while (!angles.empty() && !others.empty() && others.back().x > angles.back().x) others.pop_back();
@@ -249,9 +249,9 @@ struct Traces {
 enum class Freeze { plots, both, none };
 
 // The setting's word for `one`, and the mode a word names (the plots alone for any other).
-std::string worded(Freeze one) { return one == Freeze::both ? "both" : one == Freeze::none ? "none" : "plots"; }
+[[nodiscard]] std::string worded(Freeze one) { return one == Freeze::both ? "both" : one == Freeze::none ? "none" : "plots"; }
 
-Freeze freezing(const std::string& word) { return word == "both" ? Freeze::both : word == "none" ? Freeze::none : Freeze::plots; }
+[[nodiscard]] Freeze freezing(const std::string& word) { return word == "both" ? Freeze::both : word == "none" ? Freeze::none : Freeze::plots; }
 
 // What the third plot shows: the phase portrait, the histogram of the second angle, or the map of
 // the potential energy.
@@ -275,7 +275,7 @@ struct View {
 };
 
 // The last `shown` seconds up to the last of `points`, none before the first; within the numbers.
-std::optional<tal::plotting::Scale> latest(const std::vector<Point>& points, double shown) {
+[[nodiscard]] std::optional<tal::plotting::Scale> latest(const std::vector<Point>& points, double shown) {
     if (points.empty()) return std::nullopt;
 
     const double last = points.back().x;
@@ -466,7 +466,7 @@ void draw_plots(Pen& pen, const tal::drawing::Font& font, const Areas& areas, co
 }
 
 // The local time now as a part of a file's name: year, month, day, hours, minutes and seconds.
-std::string stamped() {
+[[nodiscard]] std::string stamped() {
     const std::time_t now = std::time(nullptr);
     std::tm fields{};
 
@@ -508,10 +508,10 @@ tal::Task<void> save_picture(std::string vector, tal::Bytes pixels, std::string 
 }
 
 // Whether `point` lies within `area`.
-bool inside(const Rect& area, Point point) { return point.x >= area.at.x && point.x < area.at.x + area.wide && point.y >= area.at.y && point.y < area.at.y + area.high; }
+[[nodiscard]] bool inside(const Rect& area, Point point) { return point.x >= area.at.x && point.x < area.at.x + area.wide && point.y >= area.at.y && point.y < area.at.y + area.high; }
 
 // The angle from `pivot` to `at`, from the vertical down, as the pendulum counts it.
-double angle(Point pivot, Point at) { return std::atan2(at.x - pivot.x, at.y - pivot.y); }
+[[nodiscard]] double angle(Point pivot, Point at) { return std::atan2(at.x - pivot.x, at.y - pivot.y); }
 
 }
 

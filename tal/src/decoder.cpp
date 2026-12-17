@@ -51,7 +51,7 @@ namespace {
 
 // A control character as a key. Tab, Enter and Backspace keep their codes; 0x08 is Backspace with
 // Ctrl; the rest are letters with Ctrl: 0x01 is Ctrl+A, 0x00 Ctrl+Space, 0x1C–0x1F Ctrl+\ ] ^ _.
-Key steering(unsigned char byte, bool alt) {
+[[nodiscard]] Key steering(unsigned char byte, bool alt) {
     Mods mods;
     mods.alt = alt;
 
@@ -75,7 +75,7 @@ Key steering(unsigned char byte, bool alt) {
 // The key of `CSI n ~` by its number; nothing for a number that means no key. Besides the numbers
 // xterm writes (`xterm::tilded`) come those of other terminals: 1 and 7 for Home, 4 and 8 for End,
 // 11–14 for F1–F4 (rxvt), and 25–34 for F13–F20 as the Linux console and VT220 number them.
-std::optional<Code> tilde(int given) {
+[[nodiscard]] std::optional<Code> tilde(int given) {
     switch (given) {
         case 1:
         case 7: return Code::home;
@@ -98,7 +98,7 @@ std::optional<Code> tilde(int given) {
 }
 
 // rxvt's arrows with a lowercase letter: Shift after CSI, Ctrl after SS3.
-std::optional<Code> slanted(char last) {
+[[nodiscard]] std::optional<Code> slanted(char last) {
     switch (last) {
         case 'a': return Code::up;
         case 'b': return Code::down;
@@ -112,7 +112,7 @@ std::optional<Code> slanted(char last) {
 // by their codes, the keypad and F13–F20 from the private-use numbers kitty gives them, and
 // anything else as a letter. A private-use number without a meaning here (the modifier keys
 // themselves, media keys) gives nothing.
-std::optional<Key> numbered(int code, Mods mods) {
+[[nodiscard]] std::optional<Key> numbered(int code, Mods mods) {
     switch (code) {
         case 9: return Key{Code::tab, mods};
         case 13: return Key{Code::enter, mods};
@@ -157,7 +157,7 @@ std::optional<Key> numbered(int code, Mods mods) {
 }
 
 // The keypad in application mode after SS3: Enter, the operators and the digits.
-std::optional<Key> keypad(char last) {
+[[nodiscard]] std::optional<Key> keypad(char last) {
     if (last == 'M') return Key{Code::enter};
     if (last == 'X') return Key{U'='};
 
@@ -182,13 +182,13 @@ struct Decoder::Held {
     // Whether a measurement of the cell takes its place at once, for the reports right behind it.
     bool following = false;
 
-    std::vector<Heard> heard(const std::vector<vt::Token>& tokens);
+    [[nodiscard]] std::vector<Heard> heard(const std::vector<vt::Token>& tokens);
 
-    std::optional<Heard> heard(const vt::Csi& one);
+    [[nodiscard]] std::optional<Heard> heard(const vt::Csi& one);
 
-    std::optional<Heard> heard(const vt::Ss3& one) const;
+    [[nodiscard]] std::optional<Heard> heard(const vt::Ss3& one) const;
 
-    std::optional<Heard> pointed(int mask, int x, int y, std::optional<bool> released);
+    [[nodiscard]] std::optional<Heard> pointed(int mask, int x, int y, std::optional<bool> released);
 };
 
 // The meanings of the tokens in order; a token without one adds nothing.

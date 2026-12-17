@@ -42,7 +42,7 @@ using namespace std::chrono_literals;
 
 // The kind of trouble `work` ended in, or "none".
 template <typename T>
-std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -54,7 +54,7 @@ std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
 
 // What reading `work` threw: its kind and message, or "none".
 template <typename T>
-std::string refusal_of(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string refusal_of(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -65,7 +65,7 @@ std::string refusal_of(tal::Loop& loop, tal::Task<T> work) {
 }
 
 // The kind `kind` as spoken.
-std::string named(Kind kind) { return std::string{tal::spoken(kind)}; }
+[[nodiscard]] std::string named(Kind kind) { return std::string{tal::spoken(kind)}; }
 
 // Appends the `much` low bytes of `value` to `into`, the lowest first.
 void put(Bytes& into, std::uint64_t value, int much) {
@@ -80,7 +80,7 @@ void put(Bytes& into, std::string_view text) {
 }
 
 // `text` in raw deflate's fixed code, each byte a literal.
-Bytes fixed(std::string_view text) {
+[[nodiscard]] Bytes fixed(std::string_view text) {
     Bytes made;
     int used = 0;
 
@@ -117,77 +117,77 @@ struct Entry {
     Entry(std::string name_given, std::string data_given) : name(std::move(name_given)), data(std::move(data_given)) {}
 
     // Deflated in the fixed code.
-    Entry& deflate() {
+    [[nodiscard]] Entry& deflate() {
         deflated = true;
 
         return *this;
     }
 
     // Made by `host` (the high byte) and version.
-    Entry& by(std::uint16_t host) {
+    [[nodiscard]] Entry& by(std::uint16_t host) {
         made_by = host;
 
         return *this;
     }
 
     // With the flags `given`.
-    Entry& flagged(std::uint16_t given) {
+    [[nodiscard]] Entry& flagged(std::uint16_t given) {
         flags = given;
 
         return *this;
     }
 
     // With the method `given`.
-    Entry& packed_by(std::uint16_t given) {
+    [[nodiscard]] Entry& packed_by(std::uint16_t given) {
         method = given;
 
         return *this;
     }
 
     // With the external attributes `given`.
-    Entry& attributes(std::uint32_t given) {
+    [[nodiscard]] Entry& attributes(std::uint32_t given) {
         outer = given;
 
         return *this;
     }
 
     // With the extra field `given`.
-    Entry& with(Bytes given) {
+    [[nodiscard]] Entry& with(Bytes given) {
         extra = std::move(given);
 
         return *this;
     }
 
     // Saying the CRC-32 `given`.
-    Entry& summed(std::uint32_t given) {
+    [[nodiscard]] Entry& summed(std::uint32_t given) {
         crc = given;
 
         return *this;
     }
 
     // Saying the size `given`.
-    Entry& sized(std::uint64_t given) {
+    [[nodiscard]] Entry& sized(std::uint64_t given) {
         size = given;
 
         return *this;
     }
 
     // With its sizes and offset in ZIP64's extra field.
-    Entry& wide() {
+    [[nodiscard]] Entry& wide() {
         zip64 = true;
 
         return *this;
     }
 
     // With `given` as its packed bytes, whatever they say.
-    Entry& packed_as(Bytes given) {
+    [[nodiscard]] Entry& packed_as(Bytes given) {
         raw = std::move(given);
 
         return *this;
     }
 
     // At the DOS time `time` of the DOS date `date`.
-    Entry& dated(std::uint16_t time_given, std::uint16_t date_given) {
+    [[nodiscard]] Entry& dated(std::uint16_t time_given, std::uint16_t date_given) {
         time = time_given;
         date = date_given;
 
@@ -213,7 +213,7 @@ struct Entry {
 // A zip of `entries` after `before`, its directory's count `count` when given, with ZIP64's end
 // records when `zip64_end` (of which the ordinary end leaves only the offset full when
 // `offset_alone`), and the archive's `comment`.
-Bytes zipped(const std::vector<Entry>& entries, const std::string& before = {}, std::optional<std::uint64_t> count = {}, bool zip64_end = false,
+[[nodiscard]] Bytes zipped(const std::vector<Entry>& entries, const std::string& before = {}, std::optional<std::uint64_t> count = {}, bool zip64_end = false,
              const std::string& comment = "comment", bool offset_alone = false) {
     Bytes made = tal::bytes(before);
     Bytes directory;
@@ -312,28 +312,28 @@ struct Record {
     Record(std::string name_given, char type_given, std::string data_given) : name(std::move(name_given)), type(type_given), data(std::move(data_given)) {}
 
     // With the mode `given`.
-    Record& moded(std::uint32_t given) {
+    [[nodiscard]] Record& moded(std::uint32_t given) {
         mode = given;
 
         return *this;
     }
 
     // At the time `given`.
-    Record& timed(std::uint64_t given) {
+    [[nodiscard]] Record& timed(std::uint64_t given) {
         mtime = given;
 
         return *this;
     }
 
     // With the ustar prefix `given`.
-    Record& prefixed(std::string given) {
+    [[nodiscard]] Record& prefixed(std::string given) {
         prefix = std::move(given);
 
         return *this;
     }
 
     // Saying the size `given`, in base-256 when `binary`.
-    Record& sized(std::uint64_t given, bool binary = false) {
+    [[nodiscard]] Record& sized(std::uint64_t given, bool binary = false) {
         size = given;
         base256 = binary;
 
@@ -341,28 +341,28 @@ struct Record {
     }
 
     // With the raw 12 bytes `given` as its size field.
-    Record& size_field(std::string given) {
+    [[nodiscard]] Record& size_field(std::string given) {
         raw_size = std::move(given);
 
         return *this;
     }
 
     // With the raw bytes `given` at `at` of its header, written last.
-    Record& overwritten(std::size_t at, std::string given) {
+    [[nodiscard]] Record& overwritten(std::size_t at, std::string given) {
         raw.emplace_back(at, std::move(given));
 
         return *this;
     }
 
     // Its checksum counted signed, over a byte past 127.
-    Record& signed_up() {
+    [[nodiscard]] Record& signed_up() {
         signed_sum = true;
 
         return *this;
     }
 
     // Its checksum one too high.
-    Record& miscounted() {
+    [[nodiscard]] Record& miscounted() {
         broken_sum = true;
 
         return *this;
@@ -383,7 +383,7 @@ struct Record {
 };
 
 // The octal digits of `value` in a field of `much` bytes, ending in a zero.
-std::string octal(std::uint64_t value, std::size_t much) {
+[[nodiscard]] std::string octal(std::uint64_t value, std::size_t much) {
     std::string made(much - 1, '0');
 
     for (std::size_t at = much - 1; at-- > 0 && value != 0; value /= 8) made[at] = static_cast<char>('0' + value % 8);
@@ -392,7 +392,7 @@ std::string octal(std::uint64_t value, std::size_t much) {
 }
 
 // A tar of `records`, ended by two blocks of zeros unless `ended` is false.
-Bytes tarred(const std::vector<Record>& records, bool ended = true) {
+[[nodiscard]] Bytes tarred(const std::vector<Record>& records, bool ended = true) {
     Bytes made;
 
     for (const Record& one : records) {
@@ -449,7 +449,7 @@ Bytes tarred(const std::vector<Record>& records, bool ended = true) {
 }
 
 // A pax extended header saying `records`, each "key=value".
-Record pax(const std::vector<std::string>& records) {
+[[nodiscard]] Record pax(const std::vector<std::string>& records) {
     Record made{"PaxHeader", 'x', ""};
 
     for (const std::string& one : records) {
@@ -464,7 +464,7 @@ Record pax(const std::vector<std::string>& records) {
 }
 
 // `plain` in a gzip member whose deflate is one stored block.
-Bytes gzipped(const Bytes& plain) {
+[[nodiscard]] Bytes gzipped(const Bytes& plain) {
     Bytes made{std::byte{0x1F}, std::byte{0x8B}, std::byte{8}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{3}};
 
     for (std::size_t at = 0; at < plain.size() || at == 0; at += 65535) {
@@ -557,7 +557,7 @@ private:
 };
 
 // The member names of `archive`, in its order, with a mark for each type and refusal.
-std::string shown(const Archive& archive) {
+[[nodiscard]] std::string shown(const Archive& archive) {
     std::string made;
 
     for (const Member& one : archive.members()) {
@@ -575,7 +575,7 @@ std::string shown(const Archive& archive) {
 }
 
 // The member `name` of `archive`.
-const Member& member(const Archive& archive, const std::string& name) { return archive.members()[archive.found(Path{name}).value()]; }
+[[nodiscard]] const Member& member(const Archive& archive, const std::string& name) { return archive.members()[archive.found(Path{name}).value()]; }
 
 }
 

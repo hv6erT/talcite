@@ -77,17 +77,17 @@ constexpr std::string_view paste_start = "\x1b[200~";
 constexpr std::string_view paste_end = "\x1b[201~";
 
 // Whether the byte after Esc opens a control string: OSC, DCS, APC, PM or SOS.
-bool stringed(unsigned char byte) { return byte == ']' || byte == 'P' || byte == '_' || byte == '^' || byte == 'X'; }
+[[nodiscard]] bool stringed(unsigned char byte) { return byte == ']' || byte == 'P' || byte == '_' || byte == '^' || byte == 'X'; }
 
 // Whether the byte ends a control sequence.
-bool final_byte(unsigned char byte) { return byte >= 0x40 && byte <= 0x7E; }
+[[nodiscard]] bool final_byte(unsigned char byte) { return byte >= 0x40 && byte <= 0x7E; }
 
 // Whether the byte may start a UTF-8 character, by the one rule (`text::span`): a lead that the
 // rest of the character has yet to follow.
-bool leading(unsigned char byte) { return text::span(std::string(1, static_cast<char>(byte))).kind == text::Span::Kind::partial; }
+[[nodiscard]] bool leading(unsigned char byte) { return text::span(std::string(1, static_cast<char>(byte))).kind == text::Span::Kind::partial; }
 
 // A control sequence from the bytes between `CSI` and the final byte.
-Csi parsed(std::string_view body, char last) {
+[[nodiscard]] Csi parsed(std::string_view body, char last) {
     Csi made;
     made.last = last;
 

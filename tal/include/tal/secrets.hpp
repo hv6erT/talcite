@@ -63,7 +63,7 @@ public:
     [[nodiscard]] Task<void> remove(std::string name) override;
 
 private:
-    [[nodiscard]] Task<std::map<std::string, std::string>> held();
+    [[nodiscard]] Task<std::map<std::string, std::string>> held() const;
 
     [[nodiscard]] Task<void> write_secrets(std::map<std::string, std::string> secrets);
 

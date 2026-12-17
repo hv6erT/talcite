@@ -147,7 +147,7 @@ protected:
 };
 
 // The letters of row `y` of a surface.
-std::string row(const Surface& one, int y) {
+[[nodiscard]] std::string row(const Surface& one, int y) {
     std::string made;
 
     for (int x = 0; x < one.size().wide; ++x) made += one.at({x, y}).cluster;
@@ -156,7 +156,7 @@ std::string row(const Surface& one, int y) {
 }
 
 // A document of `wide` by `high` cells on a terminal with all colors and Unicode, with `sheet`.
-std::unique_ptr<Document> documented(int wide, int high, std::string_view sheet = R"({"rules": []})") {
+[[nodiscard]] std::unique_ptr<Document> documented(int wide, int high, std::string_view sheet = R"({"rules": []})") {
     auto made = std::make_unique<Document>();
 
     made->set_sheet(StyleSheet::parsed(sheet));

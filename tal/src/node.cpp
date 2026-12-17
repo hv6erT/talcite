@@ -19,7 +19,7 @@ namespace tal {
 namespace {
 
 // `one` plus `more`, never past `endless`: a size that has no bound stays without one.
-int widened(int one, int more) {
+[[nodiscard]] int widened(int one, int more) {
     if (one == endless) return endless;
 
     const std::int64_t made = static_cast<std::int64_t>(one) + more;
@@ -28,14 +28,14 @@ int widened(int one, int more) {
 }
 
 // `one` less `less`, never below zero; `endless` stays `endless`.
-int narrowed(int one, int less) {
+[[nodiscard]] int narrowed(int one, int less) {
     if (one == endless) return endless;
 
     return std::max(0, one - less);
 }
 
 // `one` between `least` and `most`; when they cross, `least` wins.
-int bounded(int one, int least, int most) { return std::max(least, std::min(one, most)); }
+[[nodiscard]] int bounded(int one, int least, int most) { return std::max(least, std::min(one, most)); }
 
 }
 
@@ -703,7 +703,7 @@ void Node::detach() {
 namespace {
 
 // A color as #rrggbb, or "default" for none.
-std::string spelled(const std::optional<Color>& one) {
+[[nodiscard]] std::string spelled(const std::optional<Color>& one) {
     if (!one) return "default";
 
     constexpr std::string_view digits = "0123456789abcdef";

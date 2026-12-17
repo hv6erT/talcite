@@ -62,7 +62,7 @@ using tal::Spot;
 using tal::State;
 
 // Whether the run is a measurement.
-bool benching() { return std::getenv("TAL_BENCH") != nullptr; }
+[[nodiscard]] bool benching() { return std::getenv("TAL_BENCH") != nullptr; }
 
 // Runs `work` `times` times as one measured stretch named `name` and prints its time per
 // repetition; under callgrind only this stretch is instrumented.
@@ -252,10 +252,10 @@ public:
     std::shared_ptr<std::size_t> asked = std::make_shared<std::size_t>(0);
 
     // How many films there are.
-    std::size_t rows() const override { return many_; }
+    [[nodiscard]] std::size_t rows() const override { return many_; }
 
     // A film's name, size or date.
-    tal::Entry entry(std::size_t row, std::size_t column) const override {
+    [[nodiscard]] tal::Entry entry(std::size_t row, std::size_t column) const override {
         const std::size_t number = first_ + row;
         tal::Entry made;
 
@@ -345,7 +345,7 @@ struct Viewed {
     // Does `work`, turns once and gives what the turn's frame touched (nothing without a frame) and
     // how many entries it asked for.
     template <typename Work>
-    std::pair<tal::Tally, std::size_t> turned(Work&& work) {
+    [[nodiscard]] std::pair<tal::Tally, std::size_t> turned(Work&& work) {
         const std::uint64_t before = document.framed();
 
         *films->asked = 0;
@@ -525,7 +525,7 @@ public:
     }
 
     // The size.
-    tal::Task<std::uint64_t> size() override { co_return raw_.size(); }
+    [[nodiscard]] tal::Task<std::uint64_t> size() override { co_return raw_.size(); }
 
     // Nothing.
     tal::Task<void> flush() override { co_return; }

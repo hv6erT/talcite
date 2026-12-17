@@ -42,10 +42,10 @@ constexpr std::chrono::milliseconds scripts_every{1000};
 constexpr std::uint64_t most_page = std::uint64_t{16} << 20;
 
 // Whether the terminal shows pixels: sixel or kitty, with the size of a cell known.
-bool pictures(const Display& shown) { return shown.graphics != Graphics::none && shown.cell.wide > 0 && shown.cell.high > 0; }
+[[nodiscard]] bool pictures(const Display& shown) { return shown.graphics != Graphics::none && shown.cell.wide > 0 && shown.cell.high > 0; }
 
 // The local file a file address names (on Windows file:///C:/x is C:/x), or none.
-std::optional<Path> local_file(std::string_view address) {
+[[nodiscard]] std::optional<Path> local_file(std::string_view address) {
     std::optional<Path> made = locating::unlocated(address);
 
 #ifdef _WIN32
@@ -58,7 +58,7 @@ std::optional<Path> local_file(std::string_view address) {
 }
 
 // The name of the named key `code` that a page takes, or none.
-bool page_key(Code code) {
+[[nodiscard]] bool page_key(Code code) {
     switch (code) {
         case Code::enter:
         case Code::tab:

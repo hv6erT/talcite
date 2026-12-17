@@ -343,7 +343,7 @@ constexpr std::array<Span, 15> prependings{{
 
 // Whether the character lies in one of the sorted, disjoint spans.
 template <std::size_t many>
-bool among(const std::array<Span, many>& spans, char32_t one) {
+[[nodiscard]] bool among(const std::array<Span, many>& spans, char32_t one) {
     const auto found = std::upper_bound(spans.begin(), spans.end(), one,
                                         [](char32_t value, const Span& span) { return value < span.from; });
 

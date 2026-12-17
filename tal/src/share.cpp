@@ -51,10 +51,10 @@ namespace tal::fs {
 namespace {
 
 // The letter `one` in lowercase, ASCII only.
-char lowered(char one) { return one >= 'A' && one <= 'Z' ? static_cast<char>(one - 'A' + 'a') : one; }
+[[nodiscard]] char lowered(char one) { return one >= 'A' && one <= 'Z' ? static_cast<char>(one - 'A' + 'a') : one; }
 
 // `text` in lowercase, ASCII only.
-std::string lowered(std::string_view text) {
+[[nodiscard]] std::string lowered(std::string_view text) {
     std::string made{text};
 
     std::transform(made.begin(), made.end(), made.begin(), [](char one) { return lowered(one); });
@@ -63,7 +63,7 @@ std::string lowered(std::string_view text) {
 }
 
 // `text` without the white space around it.
-std::string_view trimmed(std::string_view text) {
+[[nodiscard]] std::string_view trimmed(std::string_view text) {
     const std::size_t from = text.find_first_not_of(" \t\r\n");
 
     if (from == std::string_view::npos) return {};
@@ -72,7 +72,7 @@ std::string_view trimmed(std::string_view text) {
 }
 
 // The value of the hexadecimal digit `one`, or -1.
-int nibble(char one) {
+[[nodiscard]] int nibble(char one) {
     if (one >= '0' && one <= '9') return one - '0';
     if (one >= 'a' && one <= 'f') return one - 'a' + 10;
     if (one >= 'A' && one <= 'F') return one - 'A' + 10;
@@ -81,7 +81,7 @@ int nibble(char one) {
 }
 
 // `text` with its %XX escapes decoded; a % without two digits stays.
-std::string unescaped(std::string_view text) {
+[[nodiscard]] std::string unescaped(std::string_view text) {
     std::string made;
 
     for (std::size_t at = 0; at < text.size(); ++at) {
@@ -97,7 +97,7 @@ std::string unescaped(std::string_view text) {
 }
 
 // The parts of `said` cut at both kinds of slash, none empty.
-std::vector<std::string> pieces(std::string_view said) {
+[[nodiscard]] std::vector<std::string> pieces(std::string_view said) {
     std::vector<std::string> made;
     std::string one;
 
@@ -117,7 +117,7 @@ std::vector<std::string> pieces(std::string_view said) {
 }
 
 // What a share that cannot be reached is said to be: `said`, or a plain sentence when it says nothing.
-std::string unreached_said(std::string said) { return said.empty() ? std::string{"The share cannot be reached."} : said; }
+[[nodiscard]] std::string unreached_said(std::string said) { return said.empty() ? std::string{"The share cannot be reached."} : said; }
 
 }
 
@@ -606,7 +606,7 @@ struct Said {
 
 // gio in English with `arguments` and the input `input`, which is wiped; `started` is false when
 // it cannot be run.
-Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
+[[nodiscard]] Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
     Command what;
     Bytes given = bytes(input);
     Said made;
@@ -632,10 +632,10 @@ Task<Said> told(std::vector<std::string> arguments, std::string input = {}) {
 }
 
 // The smb:// URL of `one`, or of its server alone without a share.
-std::string url(const Share& one) { return "smb://" + one.server + "/" + one.name + (one.name.empty() ? "" : "/"); }
+[[nodiscard]] std::string url(const Share& one) { return "smb://" + one.server + "/" + one.name + (one.name.empty() ? "" : "/"); }
 
 // The arguments of gio's `command` on `one`.
-std::vector<std::string> asked(const char* command, const Share& one) {
+[[nodiscard]] std::vector<std::string> asked(const char* command, const Share& one) {
     std::vector<std::string> made;
 
     made.emplace_back(command);
@@ -645,7 +645,7 @@ std::vector<std::string> asked(const char* command, const Share& one) {
 }
 
 // The folder of GVfs's mounts, $XDG_RUNTIME_DIR/gvfs; nothing without XDG_RUNTIME_DIR.
-std::optional<Path> gvfs() {
+[[nodiscard]] std::optional<Path> gvfs() {
     const char* runtime = std::getenv("XDG_RUNTIME_DIR");
 
     if (runtime == nullptr || *runtime == '\0') return std::nullopt;
@@ -654,7 +654,7 @@ std::optional<Path> gvfs() {
 }
 
 // The path of `one` when it is mounted already, with the rest of the address after it.
-Task<std::optional<Path>> looked(Share one) {
+[[nodiscard]] Task<std::optional<Path>> looked(Share one) {
     const std::optional<Path> under = gvfs();
 
     if (!under) co_return std::nullopt;
@@ -694,7 +694,7 @@ Task<Path> settled(Share one, Said said) {
 }
 
 // The path of `one`: its mount, or a `gio mount` without a login.
-Task<Path> reached_at(Share one) {
+[[nodiscard]] Task<Path> reached_at(Share one) {
     if (!gvfs()) throw Trouble{Kind::unsupported, "GVfs has no folder (XDG_RUNTIME_DIR).", written(one)};
 
     std::optional<Path> found = co_await looked(one);
@@ -707,7 +707,7 @@ Task<Path> reached_at(Share one) {
 }
 
 // `one` mounted as `user` with `password`, given to gio on its input; the password is wiped.
-Task<Path> connected_at(Share one, std::string user, std::string password) {
+[[nodiscard]] Task<Path> connected_at(Share one, std::string user, std::string password) {
     if (!gvfs()) {
         crypto::wipe(password);
 
@@ -725,14 +725,14 @@ Task<Path> connected_at(Share one, std::string user, std::string password) {
 
 // `one` mounted by `gio mount` with the login the system holds; there is no window of the system
 // here to ask for another, so `again` is refused as unsupported.
-Task<Path> asked_at(Share one, bool again) {
+[[nodiscard]] Task<Path> asked_at(Share one, bool again) {
     if (again) throw Trouble{Kind::unsupported, "The system has no window here to ask for a login; mount the share in the file manager or with gio mount.", written(one)};
 
     co_return co_await reached_at(std::move(one));
 }
 
 // The shares mounted in GVfs, all connected; GVfs remembers none that are not.
-Task<std::vector<Connection>> connections_at() {
+[[nodiscard]] Task<std::vector<Connection>> connections_at() {
     std::vector<Connection> made;
     const std::optional<Path> under = gvfs();
 
@@ -754,7 +754,7 @@ Task<std::vector<Connection>> connections_at() {
 
 // The names of the visible shares of the server of `one`, sorted, from `gio list`; browsing a
 // server takes a mount in GVfs too.
-Task<std::vector<std::string>> offered_at(Share one) {
+[[nodiscard]] Task<std::vector<std::string>> offered_at(Share one) {
     one.name.clear();
 
     const Said mounted = co_await told(asked("mount", one));

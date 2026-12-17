@@ -48,7 +48,7 @@ struct Watcher : Watching {
 };
 
 // The root of a path and its names below the root, in order.
-std::pair<Path, std::deque<std::string>> split(const Path& given) {
+[[nodiscard]] std::pair<Path, std::deque<std::string>> split(const Path& given) {
     std::deque<std::string> names;
     Path at = given;
 
@@ -62,7 +62,7 @@ std::pair<Path, std::deque<std::string>> split(const Path& given) {
 
 // Runs `work` when the task runs, so that the operation is as lazy as one on a disk.
 template <typename F>
-Task<std::invoke_result_t<F&>> later(F work) {
+[[nodiscard]] Task<std::invoke_result_t<F&>> later(F work) {
     if constexpr (std::is_void_v<std::invoke_result_t<F&>>) {
         work();
         co_return;
@@ -94,7 +94,7 @@ struct Memory::State {
     }
 
     // Whether there is a folder at the resolved path: a root or a folder node.
-    bool folder(const Path& where) {
+    [[nodiscard]] bool folder(const Path& where) {
         if (where.root()) return true;
 
         const Node* const node = at(where);
@@ -103,11 +103,11 @@ struct Memory::State {
     }
 
     // Whether there is anything at the resolved path.
-    bool there(const Path& where) { return where.root() || at(where) != nullptr; }
+    [[nodiscard]] bool there(const Path& where) { return where.root() || at(where) != nullptr; }
 
     // The path with its links resolved: every link on the way, and the last one too when `last`
     // is set. Every folder on the way must be there; the last name need not be.
-    Path resolved(const Path& given, bool last) {
+    [[nodiscard]] Path resolved(const Path& given, bool last) {
         std::optional<Path> made = reached(given, last);
 
         if (!made) throw Trouble{Kind::missing, "There is no " + given.text() + ".", given.text()};
@@ -116,7 +116,7 @@ struct Memory::State {
     }
 
     // `given` resolved as `resolved` does, or none where a folder on the way is not there.
-    std::optional<Path> reached(const Path& given, bool last) {
+    [[nodiscard]] std::optional<Path> reached(const Path& given, bool last) {
         if (!given.absolute()) throw Trouble{Kind::malformed, given.text() + " is not an absolute path.", given.text()};
 
         auto [current, names] = split(given);
@@ -158,7 +158,7 @@ struct Memory::State {
     }
 
     // The resolved path for a new entry `given`: its folder resolved and there, its own name kept.
-    Path placed(const Path& given) {
+    [[nodiscard]] Path placed(const Path& given) {
         if (given.root()) throw Trouble{Kind::exists, given.text() + " exists already.", given.text()};
 
         const Path folder_path = resolved(given.parent(), true);
@@ -169,7 +169,7 @@ struct Memory::State {
     }
 
     // The entry for the resolved path `actual`, shown as `shown`.
-    Entry entry(const Path& shown, const Path& actual) {
+    [[nodiscard]] Entry entry(const Path& shown, const Path& actual) {
         Entry made_entry;
 
         made_entry.where = shown;
@@ -211,7 +211,7 @@ struct Memory::State {
     }
 
     // The resolved paths of the entries directly inside the resolved folder, in order of name.
-    std::vector<Path> children(const Path& folder_path) {
+    [[nodiscard]] std::vector<Path> children(const Path& folder_path) const {
         std::string prefix{folder_path.stored()};
 
         if (prefix.back() != '/') prefix += '/';
@@ -225,7 +225,7 @@ struct Memory::State {
     }
 
     // The resolved path and every resolved path below it.
-    std::vector<std::string> subtree(const Path& top) {
+    [[nodiscard]] std::vector<std::string> subtree(const Path& top) const {
         std::vector<std::string> found{std::string{top.stored()}};
         const std::string prefix = std::string{top.stored()} + "/";
 
@@ -251,7 +251,7 @@ struct Memory::State {
     }
 
     // A folder that must be there for an operation: the resolved path of `given`.
-    Path listed(const Path& given) {
+    [[nodiscard]] Path listed(const Path& given) {
         const Path actual = resolved(given, true);
 
         if (!there(actual)) throw Trouble{Kind::missing, "There is no " + given.text() + ".", given.text()};
@@ -268,7 +268,7 @@ struct Memory::State {
 
     // Moves the entry at the resolved path `actual`, with all below it, into the trash of the
     // memory, under a place of its own there (never a path of the memory's tree), which it gives.
-    Path thrown(const Path& actual) {
+    [[nodiscard]] Path thrown(const Path& actual) {
         const Path kept = Path{"/.trash"} / std::to_string(++thrown_count) / actual.name();
         const std::string top{actual.stored()};
         Binned made{actual, kept, {}};
@@ -286,7 +286,7 @@ struct Memory::State {
     }
 
     // A free name for `taken` beside it: "name (2).ext", "name (3).ext" and so on.
-    Path renamed(const Path& taken) {
+    [[nodiscard]] Path renamed(const Path& taken) {
         const std::string stem{taken.stem()};
         const std::string extension = taken.extension().empty() ? "" : "." + std::string{taken.extension()};
 
@@ -342,7 +342,7 @@ struct Memory::State {
 
     // Whether a watch sees a change at `where`: the folder itself, an entry in it, or one below it
     // for a deep watch.
-    static bool sees(const Watcher& one, const Path& where) {
+    [[nodiscard]] static bool sees(const Watcher& one, const Path& where) {
         if (where.empty()) return false;
 
         if (where == one.folder || where.parent() == one.folder) return true;
@@ -361,7 +361,7 @@ namespace {
 
 // Runs an operation on the memory under its lock and then tells the watches what it changed.
 template <typename S, typename F>
-auto locked(const std::shared_ptr<S>& state, F work) {
+[[nodiscard]] auto locked(const std::shared_ptr<S>& state, F work) {
     return later([state, work = std::move(work)]() mutable {
         const std::lock_guard<std::mutex> kept{state->guard};
 
@@ -393,7 +393,7 @@ struct Memory::State::Handle : Opened {
     Handle(std::shared_ptr<State> given, Path where, Mode how) : state(std::move(given)), key(std::move(where)), mode(how) {}
 
     // The node of the file, which must still be there.
-    static Node& file(State& from, const Path& where) {
+    [[nodiscard]] static Node& file(State& from, const Path& where) {
         Node* const node = from.at(where);
 
         if (node == nullptr || node->type != Type::file) throw Trouble{Kind::missing, "There is no " + where.text() + ".", where.text()};
@@ -429,7 +429,7 @@ struct Memory::State::Handle : Opened {
     }
 
     // The size of the file now.
-    Task<std::uint64_t> size() override {
+    [[nodiscard]] Task<std::uint64_t> size() override {
         return locked(state, [where = key](State& from) { return std::uint64_t{file(from, where).data.size()}; });
     }
 

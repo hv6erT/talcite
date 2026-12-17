@@ -125,7 +125,7 @@ public:
     }
 
     // The lines made.
-    std::vector<Line> made() && { return std::move(lines_); }
+    [[nodiscard]] std::vector<Line> made() && { return std::move(lines_); }
 
 private:
     // The curve of the control points `given` (the first being the point so far), cut into lines;
@@ -322,7 +322,7 @@ private:
     // Gauss and Legendre at five points (as near as the lines' tolerance asks, the curve being
     // smooth between two points of its flattening).
     template <typename Slope>
-    static double measured(const Slope& slope, double t0, double t1) {
+    [[nodiscard]] static double measured(const Slope& slope, double t0, double t1) {
         static constexpr double places[5] = {0, -0.5384693101056831, 0.5384693101056831, -0.9061798459386640, 0.9061798459386640};
         static constexpr double weights[5] = {0.5688888888888889, 0.4786286704993665, 0.4786286704993665, 0.2369268850561891, 0.2369268850561891};
         const double middle = (t0 + t1) / 2;
@@ -373,7 +373,7 @@ private:
     // trillionth, or else the halves taken in turn; at most `finest` halvings deep and 4096 parts
     // in all, so that a part far from the view costs little whatever its shape.
     template <typename Slope>
-    static double lengthy(const Slope& slope) {
+    [[nodiscard]] static double lengthy(const Slope& slope) {
         struct Part {
             double t0 = 0;
             double t1 = 1;
@@ -459,14 +459,14 @@ private:
     }
 
     // The direction of the quadratic curve of `p` at `t` (its derivative, halved).
-    static Point quadratic_slope(const Point* p, double t) {
+    [[nodiscard]] static Point quadratic_slope(const Point* p, double t) {
         const double u = 1 - t;
 
         return Point{u * (p[1].x - p[0].x) + t * (p[2].x - p[1].x), u * (p[1].y - p[0].y) + t * (p[2].y - p[1].y)};
     }
 
     // The direction of the cubic curve of `p` at `t` (its derivative, a third of it).
-    static Point cubical_slope(const Point* p, double t) {
+    [[nodiscard]] static Point cubical_slope(const Point* p, double t) {
         const double u = 1 - t;
 
         return Point{u * u * (p[1].x - p[0].x) + 2 * u * t * (p[2].x - p[1].x) + t * t * (p[3].x - p[2].x), u * u * (p[1].y - p[0].y) + 2 * u * t * (p[2].y - p[1].y) + t * t * (p[3].y - p[2].y)};
@@ -474,7 +474,7 @@ private:
 
     // The direction of the curve of the control points `p` at its start, or at its end when `end`:
     // toward the first control point apart from that end (none when all are one point).
-    static Point heading(const Point* p, std::size_t count, bool end = false) {
+    [[nodiscard]] static Point heading(const Point* p, std::size_t count, bool end = false) {
         for (std::size_t at = 1; at < count; ++at) {
             const Point d = end ? minus(p[count - 1], p[count - 1 - at]) : minus(p[at], p[0]);
 
@@ -498,14 +498,14 @@ private:
     }
 
     // The angle between the directions `one` and `other`; none when either is of no length.
-    static double apart(Point one, Point other) {
+    [[nodiscard]] static double apart(Point one, Point other) {
         if ((one.x == 0 && one.y == 0) || (other.x == 0 && other.y == 0)) return 0;
 
         return std::atan2(std::abs(one.x * other.y - one.y * other.x), one.x * other.x + one.y * other.y);
     }
 
     // `one` less `other`.
-    static Point minus(Point one, Point other) { return Point{one.x - other.x, one.y - other.y}; }
+    [[nodiscard]] static Point minus(Point one, Point other) { return Point{one.x - other.x, one.y - other.y}; }
 
     // The point at `angle` on the ellipse of `piece`, mapped.
     [[nodiscard]] Point spot(const Path::Piece& piece, double angle) const { return matrix_.applied(ellipse_point(piece.points[0], piece.rx, piece.ry, piece.turn, angle)); }
@@ -587,17 +587,17 @@ private:
     }
 
     // `one` scaled by `by`.
-    static Point times(Point one, double by) { return Point{one.x * by, one.y * by}; }
+    [[nodiscard]] static Point times(Point one, double by) { return Point{one.x * by, one.y * by}; }
 
     // The quadratic curve of `p` at `t`.
-    static Point quadratic(const Point* p, double t) {
+    [[nodiscard]] static Point quadratic(const Point* p, double t) {
         const double u = 1 - t;
 
         return Point{u * u * p[0].x + 2 * u * t * p[1].x + t * t * p[2].x, u * u * p[0].y + 2 * u * t * p[1].y + t * t * p[2].y};
     }
 
     // The cubic curve of `p` at `t`.
-    static Point cubical(const Point* p, double t) {
+    [[nodiscard]] static Point cubical(const Point* p, double t) {
         const double u = 1 - t;
 
         return Point{u * u * u * p[0].x + 3 * u * u * t * p[1].x + 3 * u * t * t * p[2].x + t * t * t * p[3].x, u * u * u * p[0].y + 3 * u * u * t * p[1].y + 3 * u * t * t * p[2].y + t * t * t * p[3].y};

@@ -172,9 +172,9 @@ struct Base {
         void await_resume() const noexcept {}
     };
 
-    std::suspend_always initial_suspend() noexcept { return {}; }
+    [[nodiscard]] std::suspend_always initial_suspend() const noexcept { return {}; }
 
-    Final final_suspend() noexcept { return {}; }
+    [[nodiscard]] Final final_suspend() const noexcept { return {}; }
 
     void unhandled_exception() noexcept { failed = std::current_exception(); }
 };
@@ -213,9 +213,9 @@ struct Rooted {
 
         Rooted get_return_object() { return Rooted{std::coroutine_handle<promise_type>::from_promise(*this)}; }
 
-        std::suspend_always initial_suspend() noexcept { return {}; }
+        [[nodiscard]] std::suspend_always initial_suspend() const noexcept { return {}; }
 
-        std::suspend_never final_suspend() noexcept { return {}; }
+        [[nodiscard]] std::suspend_never final_suspend() const noexcept { return {}; }
 
         void return_void() noexcept {}
 
@@ -226,7 +226,7 @@ struct Rooted {
 };
 
 template <typename T, typename Done>
-Rooted rooted(std::shared_ptr<Chain> chain, Task<T> work, Done done) {
+[[nodiscard]] Rooted rooted(std::shared_ptr<Chain> chain, Task<T> work, Done done) {
     Outcome<T> outcome;
 
     try {
@@ -496,7 +496,7 @@ public:
         return state_->outcome.held();
     }
 
-    Task<T> task() const { return waited(state_); }
+    [[nodiscard]] Task<T> task() const { return waited(state_); }
 
 private:
     struct State {
@@ -544,7 +544,7 @@ private:
         }
     };
 
-    static Task<T> waited(std::shared_ptr<State> state) { co_return co_await Awaiter{std::move(state)}; }
+    [[nodiscard]] static Task<T> waited(std::shared_ptr<State> state) { co_return co_await Awaiter{std::move(state)}; }
 
     template <typename Put>
     void finish(Put put) {
@@ -596,7 +596,7 @@ private:
         std::map<std::uint64_t, std::weak_ptr<detail::Chain>> chains;
         std::uint64_t numbered = 0;
 
-        std::uint64_t reserved();
+        [[nodiscard]] std::uint64_t reserved();
 
         void keep(std::uint64_t id, const std::shared_ptr<detail::Chain>& chain);
 
@@ -663,7 +663,7 @@ private:
         }
     };
 
-    static Task<T> got(std::shared_ptr<State> state) {
+    [[nodiscard]] static Task<T> got(std::shared_ptr<State> state) {
         Pending<T> pending;
         bool start = false;
 
@@ -699,7 +699,7 @@ private:
 [[nodiscard]] inline detail::Sleeping after(std::chrono::milliseconds wait) { return detail::Sleeping{wait}; }
 
 template <typename... T>
-Task<std::tuple<T...>> all(Task<T>... work) {
+[[nodiscard]] Task<std::tuple<T...>> all(Task<T>... work) {
     static_assert((!std::is_void_v<T> && ...), "tal::all: tasks of void have nothing to gather");
 
     struct Gathered {
@@ -747,7 +747,7 @@ Task<std::tuple<T...>> all(Task<T>... work) {
 }
 
 template <typename T>
-Task<T> first(std::vector<Task<T>> work) {
+[[nodiscard]] Task<T> first(std::vector<Task<T>> work) {
     if (work.empty()) throw Trouble{Kind::missing, "tal::first: no tasks to wait for"};
 
     struct Racing {
@@ -795,7 +795,7 @@ Task<T> first(std::vector<Task<T>> work) {
 }
 
 template <typename T>
-Task<T> within(std::chrono::milliseconds most, Task<T> work) {
+[[nodiscard]] Task<T> within(std::chrono::milliseconds most, Task<T> work) {
     const auto done = std::make_shared<Pending<T>>();
 
     detail::Branches branches;
@@ -825,7 +825,7 @@ Task<T> within(std::chrono::milliseconds most, Task<T> work) {
 namespace detail {
 
 template <typename T>
-Task<T> homed(Executor& home, Task<T> work) {
+[[nodiscard]] Task<T> homed(Executor& home, Task<T> work) {
     Outcome<T> outcome;
 
     try {

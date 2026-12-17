@@ -23,7 +23,7 @@ constexpr std::size_t wheeled = 3;
 constexpr int spacing = 1;
 
 // `at` moved by `by` rows, not past the first; the view keeps itself before the last.
-std::size_t stepped(std::size_t at, long long by) {
+[[nodiscard]] std::size_t stepped(std::size_t at, long long by) {
     const long long made = static_cast<long long>(at) + by;
 
     return made < 0 ? 0 : static_cast<std::size_t>(made);

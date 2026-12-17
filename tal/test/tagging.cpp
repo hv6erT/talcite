@@ -177,7 +177,7 @@ public:
     Counted(Bytes given, std::uint64_t claimed) : held_(std::move(given)), claimed_(claimed) {}
 
     // The claimed size.
-    tal::Task<std::uint64_t> size() override { co_return claimed_; }
+    [[nodiscard]] tal::Task<std::uint64_t> size() override { co_return claimed_; }
 
     // What the held bytes have of `much` from `at`, counted.
     tal::Task<Bytes> read(std::uint64_t at, std::size_t much) override {

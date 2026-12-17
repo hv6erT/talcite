@@ -56,14 +56,14 @@ struct Hanging {
 };
 
 // The words of `line` after `from` up to the first redirection.
-std::string execd(std::string_view line, std::size_t from) {
+[[nodiscard]] std::string execd(std::string_view line, std::size_t from) {
     const std::size_t end = std::min(line.find(" >", from), line.find(" 2>", from));
 
     return std::string{line.substr(from, end == std::string_view::npos ? std::string_view::npos : end - from)};
 }
 
 // Whether every program `line` asks `command -v` for is present.
-bool found(const Session& session, std::string_view line) {
+[[nodiscard]] bool found(const Session& session, std::string_view line) {
     for (std::size_t at = line.find("command -v "); at != std::string_view::npos; at = line.find("command -v ", at + 1)) {
         const std::size_t from = at + 11;
         const std::string named{line.substr(from, line.find(' ', from) - from)};
@@ -76,7 +76,7 @@ bool found(const Session& session, std::string_view line) {
 
 // The scripted /bin/sh: runs the first line whose programs are present, as the program it execs
 // would, or ends with the status of its `exit`.
-tal::Task<int> shell(tal::Running& with, Session& session) {
+[[nodiscard]] tal::Task<int> shell(tal::Running& with, Session& session) {
     const std::string whole = with.command.arguments.at(1);
     std::size_t from = 0;
 
@@ -152,13 +152,13 @@ struct Desk {
     }
 
     // Copies `what` and gives whether it reached a clipboard.
-    bool copied(std::string what) { return tal::wait(loop, clipboard->copy(std::move(what))); }
+    [[nodiscard]] bool copied(std::string what) { return tal::wait(loop, clipboard->copy(std::move(what))); }
 
     // What a paste gives.
-    std::optional<std::string> pasted() { return tal::wait(loop, clipboard->paste()); }
+    [[nodiscard]] std::optional<std::string> pasted() { return tal::wait(loop, clipboard->paste()); }
 
     // Gives the files and tells whether they reached the system's clipboard.
-    bool given(Handed what) { return tal::wait(loop, clipboard->give(std::move(what))); }
+    [[nodiscard]] bool given(Handed what) { return tal::wait(loop, clipboard->give(std::move(what))); }
 
     // The files a paste of files gives.
     std::optional<Handed> taken() { return tal::wait(loop, clipboard->taken()); }

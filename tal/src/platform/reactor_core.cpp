@@ -137,7 +137,7 @@ struct Reactor {
 std::atomic<Reactor*> standing{nullptr};
 
 // Whether a request of the kind `kind` waits for its socket to be writable; connecting does too.
-bool outward(Step kind) { return kind == Step::joining || kind == Step::putting || kind == Step::sending; }
+[[nodiscard]] bool outward(Step kind) { return kind == Step::joining || kind == Step::putting || kind == Step::sending; }
 
 #if defined(TAL_NET_EPOLL)
 
@@ -145,7 +145,7 @@ bool outward(Step kind) { return kind == Step::joining || kind == Step::putting 
 // report the system leaves the socket silent until it is armed again, so a socket nobody reads
 // does not wake the reactor over and over, and a request that ends costs no call. False when the
 // system refused to watch it, so that its requests are refused instead of waiting for ever.
-bool tuned(Reactor& held, Handle one) {
+[[nodiscard]] bool tuned(Reactor& held, Handle one) {
     const Reactor::Watching& pair = held.watching.at(one);
     epoll_event what{};
 
@@ -179,7 +179,7 @@ void open_set(Reactor& held) {
 // Waits for the sockets that are ready; the wake-up is drained here and not reported. A hangup or
 // an error wakes both directions, since neither will get what it waits for, and marks the report
 // amiss: a step that still cannot go on then fails instead of waiting for ever.
-std::vector<Stirred> awaited(Reactor& held) {
+[[nodiscard]] std::vector<Stirred> awaited(Reactor& held) {
     epoll_event seen[256];
     const int many = ::epoll_wait(held.rings, seen, 256, -1);
     std::vector<Stirred> made;
@@ -374,7 +374,7 @@ void drop_socket(Reactor& held, std::unordered_map<Handle, Reactor::Watching>::i
 // over, with `finish` told, false when the system could not do it yet and it waits again. A write
 // goes on until all of it is out, remembering between turns how much was sent. A connection that
 // gave up before it was accepted is no failure of the listener, so it too waits again.
-bool stepped(Doing& one) {
+[[nodiscard]] bool stepped(Doing& one) {
     switch (one.kind) {
         case Step::joining: one.finish(0, settling(one.held)); return true;
 
@@ -477,7 +477,7 @@ bool stepped(Doing& one) {
 // whose sockets are ready are taken out under the lock and stepped outside it; a connect the
 // system said failed fails with what it said. Only the sockets touched in the turn are armed
 // again. False once the reactor closes.
-bool turned(Reactor& held) {
+[[nodiscard]] bool turned(Reactor& held) {
     {
         const std::lock_guard<std::mutex> kept{held.guard};
 
@@ -595,7 +595,7 @@ Reactor::~Reactor() {
 }
 
 // The reactor, started with the first request.
-Reactor* running() {
+[[nodiscard]] Reactor* running() {
     static Reactor one;
 
     return standing.load();
@@ -603,7 +603,7 @@ Reactor* running() {
 
 // Starts the request `one`: only a connect is started here, the rest waits for readiness. False
 // when it is over already, as a connect on the loopback can be.
-bool began(Doing& one) {
+[[nodiscard]] bool began(Doing& one) {
     if (one.kind != Step::joining) return true;
 
     if (joined(one.held, one.where)) {

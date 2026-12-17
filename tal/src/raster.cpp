@@ -102,10 +102,10 @@ void check_finite(const std::vector<flattening::Line>& lines) {
 }
 
 // The sRGB value `one` (0 to 1) in linear light.
-float decoded(float one) { return one <= 0.04045F ? one / 12.92F : static_cast<float>(std::pow((static_cast<double>(one) + 0.055) / 1.055, 2.4)); }
+[[nodiscard]] float decoded(float one) { return one <= 0.04045F ? one / 12.92F : static_cast<float>(std::pow((static_cast<double>(one) + 0.055) / 1.055, 2.4)); }
 
 // `color` (sRGB, clamped to 0 to 1) premultiplied in the space of `blending`.
-Sample sampled(const Color& color, Blending blending) {
+[[nodiscard]] Sample sampled(const Color& color, Blending blending) {
     const float a = std::clamp(color.a, 0.0F, 1.0F);
     float r = std::clamp(color.r, 0.0F, 1.0F);
     float g = std::clamp(color.g, 0.0F, 1.0F);
@@ -122,7 +122,7 @@ Sample sampled(const Color& color, Blending blending) {
 
 // The texels of the still `still` of `image` within [x0, x1) × [y0, y1), premultiplied in the
 // space of `blending`, row by row.
-std::vector<Sample> textured(const media::Pixels& image, std::size_t still, Blending blending, int x0, int y0, int x1, int y1) {
+[[nodiscard]] std::vector<Sample> textured(const media::Pixels& image, std::size_t still, Blending blending, int x0, int y0, int x1, int y1) {
     const std::array<double, 256>& light = media::lighting::straight();
     const Bytes& rgba = image.stills()[still].rgba;
     const std::size_t wide = image.size().width;
@@ -320,7 +320,7 @@ struct Textured {
 };
 
 // Whether `at` lies on the segment from `from` to `to`, up to the last bits of their size.
-bool touches(Point at, Point from, Point to) {
+[[nodiscard]] bool touches(Point at, Point from, Point to) {
     const double scale = 1 + std::max({std::abs(at.x), std::abs(at.y), std::abs(from.x), std::abs(from.y), std::abs(to.x), std::abs(to.y)});
     const double dx = to.x - from.x;
     const double dy = to.y - from.y;
@@ -333,7 +333,7 @@ bool touches(Point at, Point from, Point to) {
 }
 
 // Whether `at` is inside the polygons of `lines` by `rule`; a point on an edge is inside.
-bool within(const std::vector<flattening::Line>& lines, Point at, Rule rule) {
+[[nodiscard]] bool within(const std::vector<flattening::Line>& lines, Point at, Rule rule) {
     long long winding = 0;
 
     for (const flattening::Line& line : lines) {
@@ -503,14 +503,14 @@ void Pen::set_smoothing(bool on) { state_->smooth = on; }
 namespace {
 
 // The pixels of `onto` the state's clip leaves open.
-Box opened(const Raster& onto, const Mask* clip) {
+[[nodiscard]] Box opened(const Raster& onto, const Mask* clip) {
     const Box whole{0, 0, static_cast<int>(onto.size().width), static_cast<int>(onto.size().height)};
 
     return clip == nullptr ? whole : clip->box.common(whole);
 }
 
 // The view of the flattening for `box`.
-flattening::Bounds viewed(const Box& box) { return flattening::Bounds{static_cast<double>(box.x0), static_cast<double>(box.y0), static_cast<double>(box.x1), static_cast<double>(box.y1)}; }
+[[nodiscard]] flattening::Bounds viewed(const Box& box) { return flattening::Bounds{static_cast<double>(box.x0), static_cast<double>(box.y0), static_cast<double>(box.x1), static_cast<double>(box.y1)}; }
 
 // The farthest a stroke in `style` reaches from its line: half its width, times the miter limit
 // for miter joins and the root of two for square caps.
@@ -521,7 +521,7 @@ double reach(const Stroke& style) { return style.width / 2 * std::max({1.0, styl
 // the stroke. A dashed stroke has it too: the curves beyond it count their true length, and the
 // dashes are laid within it only. None for a matrix with no inverse or a view the inverse carries
 // beyond the range of numbers.
-std::optional<flattening::Bounds> reached(const Matrix& matrix, const flattening::Bounds& view, const Stroke& style) {
+[[nodiscard]] std::optional<flattening::Bounds> reached(const Matrix& matrix, const flattening::Bounds& view, const Stroke& style) {
     const std::optional<Matrix> back = matrix.inverted();
 
     if (!back) return std::nullopt;
@@ -549,7 +549,7 @@ std::optional<flattening::Bounds> reached(const Matrix& matrix, const flattening
 // the angle (a miter near the limit, ten times as long as it is wide, changes its length by a
 // tenth for every hundredth of a radian), and the lines' angle should decide it as the curve's
 // would.
-double turning(const Stroke& style, double near) {
+[[nodiscard]] double turning(const Stroke& style, double near) {
     const double made = std::clamp(near / reach(style), 1e-3, 0.1);
 
     return style.join == Join::miter ? std::min(made, 1e-4) : made;
@@ -561,7 +561,7 @@ double turning(const Stroke& style, double near) {
 // the farthest point of a cap by no more than `near`, between five thousandths and a tenth of a
 // radian (so that a stroke far wider than the raster still costs a few points a turn). No pattern
 // for a stroke without dashes.
-flattening::Dashes dashes(const Stroke& style, double near) {
+[[nodiscard]] flattening::Dashes dashes(const Stroke& style, double near) {
     std::vector<double> lengths = stroking::pattern(style);
 
     if (lengths.empty()) return {};
@@ -572,7 +572,7 @@ flattening::Dashes dashes(const Stroke& style, double near) {
 }
 
 // The view of a question about the point `one`: the square of a pixel around it each way.
-flattening::Bounds around(Point one) { return flattening::Bounds{one.x - 1, one.y - 1, one.x + 1, one.y + 1}; }
+[[nodiscard]] flattening::Bounds around(Point one) { return flattening::Bounds{one.x - 1, one.y - 1, one.x + 1, one.y + 1}; }
 
 // `paint` laid over `samples` (a raster of `wide` pixels a row) by the coverage, the clip and the
 // opacity; where an opaque color covers a pixel whole, the pixel is the color (what blending over

@@ -364,7 +364,7 @@ FILETIME filetime_of(Instant when) {
 // A time of POSIX as a nanosecond instant since the epoch. Nanoseconds reach only from 1678 to
 // 2262, so a time beyond, which some file systems keep, is held at 9 200 000 000 seconds from the
 // epoch, in 2261, or as far before it.
-Instant instant_of(const timespec& when) {
+[[nodiscard]] Instant instant_of(const timespec& when) {
     constexpr std::int64_t furthest = 9'200'000'000LL;
     const std::int64_t seconds = std::clamp(static_cast<std::int64_t>(when.tv_sec), -furthest, furthest);
 
@@ -375,7 +375,7 @@ Instant instant_of(const timespec& when) {
 // `statx`, which also gives `born`, the time of birth, when the file system keeps it, and by
 // `lstat` on a kernel without `statx` (or elsewhere), which gives none. False when it cannot be
 // asked about.
-bool asked(const path& where, struct stat& told, std::optional<Instant>& born) {
+[[nodiscard]] bool asked(const path& where, struct stat& told, std::optional<Instant>& born) {
 #ifdef __linux__
     struct statx about {};
 
@@ -440,7 +440,7 @@ namespace {
 // GetDiskFreeSpaceExW: the space of MinGW's library refuses the \\?\ form with ERROR_INVALID_NAME
 // (under Wine and on Windows, 17.11), and every path here goes in that form. The function wants a
 // folder with a backslash at its end, so a file is asked about through its folder.
-stood::space_info spaced(const path& where, std::error_code& trouble) {
+[[nodiscard]] stood::space_info spaced(const path& where, std::error_code& trouble) {
 #ifdef _WIN32
     std::error_code ignored;
     const path folder = !stood::is_directory(where, ignored) && where.has_parent_path() ? where.parent_path() : where;
@@ -593,13 +593,13 @@ path real_at(const path& where, std::error_code& trouble) {
 
 #ifndef _WIN32
 
-Mount minded(const std::string& kind);
+[[nodiscard]] Mount minded(const std::string& kind);
 
-std::string format_at(const path& where);
+[[nodiscard]] std::string format_at(const path& where);
 
 #endif
 
-path present_at(const path& where);
+[[nodiscard]] path present_at(const path& where);
 
 // What kind of medium the path lies on: a fixed disk, a network share, removable, optical or other.
 Mount mount_at(const path& where) {
@@ -663,7 +663,7 @@ Mount mount_at(const path& where) {
 
 // The nearest existing path: the target of a copy usually does not exist yet, and we ask about its
 // medium.
-path present_at(const path& where) {
+[[nodiscard]] path present_at(const path& where) {
     path made = absolute_of(where);
 
     while (!made.empty() && !exists_at(made)) {
@@ -870,7 +870,7 @@ std::error_code last_error() {
 
 // The kind of entry straight from the mode, as in stat(2): a symlink is recognized before anything
 // else, because `lstat` describes the entry, not what it points to.
-Kind kinded(::mode_t mode) {
+[[nodiscard]] Kind kinded(::mode_t mode) {
     if (S_ISLNK(mode)) return Kind::link;
     if (S_ISREG(mode)) return Kind::file;
     if (S_ISDIR(mode)) return Kind::folder;
@@ -894,7 +894,7 @@ Kind kinded(::mode_t mode) {
 // system keeps it; a kernel without `statx` is asked by `lstat`, and the entry has no birth.
 //
 // An entry that cannot be asked about comes back with `Kind::none`.
-Entry noted(const stood::directory_entry& one) {
+[[nodiscard]] Entry noted(const stood::directory_entry& one) {
     Entry made;
     made.where = one.path();
 
@@ -965,7 +965,7 @@ Entry entry_at(const path& where) {
 // directory that cannot be opened (no right to it, among others) is an error, or with `quiet` an
 // empty list, for walking a tree; a listing broken off in the middle is always an error, because a
 // truncated listing must not pass for a complete one. A cancelled reading gives what it got.
-std::vector<Entry> found_in(const path& where, bool quiet) {
+[[nodiscard]] std::vector<Entry> found_in(const path& where, bool quiet) {
     std::vector<Entry> made;
 
     std::error_code trouble;
@@ -1243,7 +1243,7 @@ Entry entry_at(const path& where) {
 namespace {
 
 // Whether the path is a directory or a symlink to one.
-bool folder_at(const path& where) {
+[[nodiscard]] bool folder_at(const path& where) {
     const Kind kind = kind_at(where);
 
     if (kind == Kind::folder) return true;
@@ -1568,7 +1568,7 @@ enum class Push : std::uint8_t { done, taken, away, refused };
 // collision policy; a different medium (EXDEV, ERROR_NOT_SAME_DEVICE) is the only reason for which
 // `move` may copy and clean up the source. Any other refusal (a file open in a player, missing
 // rights, a name too long) is an error.
-Push pushed(const path& from, const path& to) {
+[[nodiscard]] Push pushed(const path& from, const path& to) {
 #ifdef _WIN32
     // MoveFileExW without overwriting silently accepts a rename onto a second hard link of the same
     // file, although it is a separate entry. So we first ask whether the target exists (one
@@ -1692,7 +1692,7 @@ std::optional<Push> posix_replaced(const path& from, const path& to) {
 #endif
 
 // Moves `from` onto `to`, replacing the target durably (see above).
-Push replaced(const path& from, const path& to) {
+[[nodiscard]] Push replaced(const path& from, const path& to) {
 #ifdef _WIN32
     if (const std::optional<Push> made = posix_replaced(from, to)) return *made;
 
@@ -1714,7 +1714,7 @@ Push replaced(const path& from, const path& to) {
 // error, not an invitation to copy. This is about a sentence that says what happened. The kind of
 // the entry is not asked: a file has no inside either, and asking would cost a look at every file
 // moved.
-bool within(const path& from, const path& to) {
+[[nodiscard]] bool within(const path& from, const path& to) {
     const path whole = whole_of(from);
     const path aim = whole_of(to);
 
@@ -1730,7 +1730,7 @@ bool within(const path& from, const path& to) {
 // `equivalent` too, but it is a separate entry that must not be overwritten. The directory tells
 // them apart: a separate entry lies in it under exactly that name, a different spelling of the same
 // one does not.
-bool same_entry(const path& from, const path& to) {
+[[nodiscard]] bool same_entry(const path& from, const path& to) {
     std::error_code trouble;
 
     if (!stood::equivalent(from, to, trouble) || trouble) return false;
@@ -1792,7 +1792,7 @@ namespace {
 
 // The directory listing has an entry under exactly this name, not under a different spelling of the
 // same one.
-bool spelled_exactly(const path& to) {
+[[nodiscard]] bool spelled_exactly(const path& to) {
     std::error_code trouble;
 
     const path folder = to.has_parent_path() ? to.parent_path() : path{"."};
@@ -1805,7 +1805,7 @@ bool spelled_exactly(const path& to) {
 
 // After a successful case-only rename: whether it really happened, and if not, a second attempt in
 // two steps.
-Shift confirmed(const path& from, const path& to, Shift made) {
+[[nodiscard]] Shift confirmed(const path& from, const path& to, Shift made) {
     if (!made.done || !recased(from, to)) return made;
 
     const auto move = [](const path& one, const path& two) { return pushed(one, two) == Push::done; };
@@ -1973,7 +1973,7 @@ Volume volume_at(const path& where) {
 #else
 
 // Names in /proc/mounts have spaces written in octal, because spaces separate the fields.
-std::string plainly(const std::string& said) {
+[[nodiscard]] std::string plainly(const std::string& said) {
     std::string made;
 
     for (std::size_t at = 0; at < said.size(); ++at) {
@@ -1998,7 +1998,7 @@ std::string plainly(const std::string& said) {
 
 // Mount points under /proc, /sys, /dev and /run are the system's innards, not places to look at.
 // The file system kind alone is not enough, because /sys/fs/cgroup is an ordinary tmpfs.
-bool tucked(const std::string& where) {
+[[nodiscard]] bool tucked(const std::string& where) {
     static const std::vector<std::string> among{"/proc", "/sys", "/dev", "/run"};
 
     for (const std::string& one : among)
@@ -2009,7 +2009,7 @@ bool tucked(const std::string& where) {
 
 // Whether the file system kind is a virtual one that holds no user files (proc, sysfs, cgroup and
 // the like).
-bool phony(const std::string& kind) {
+[[nodiscard]] bool phony(const std::string& kind) {
     static const std::vector<std::string> among{
         "proc",     "sysfs",     "cgroup",   "cgroup2",     "devpts",  "securityfs",
         "debugfs",  "tracefs",   "pstore",   "bpf",         "configfs", "fusectl",
@@ -2022,7 +2022,7 @@ bool phony(const std::string& kind) {
 // FUSE may be a disk: fuseblk (ntfs-3g, exfat-fuse on a USB drive), mergerfs and bindfs combining
 // local directories, encrypting overlays on a local directory. These get the disk chunk and
 // notifications. An unknown fuse.* stays network: polling sees everything, only more slowly.
-bool fused_locally(const std::string& kind) {
+[[nodiscard]] bool fused_locally(const std::string& kind) {
     static const std::vector<std::string> among{
         "fuseblk",       "fuse.mergerfs", "fuse.bindfs", "fuse.ntfs-3g",          "fuse.exfat",
         "fuse.encfs",    "fuse.gocryptfs", "fuse.cryfs", "fuse.fuse-overlayfs",   "fuse.unionfs",
@@ -2032,7 +2032,7 @@ bool fused_locally(const std::string& kind) {
 }
 
 // The kind of medium from the file system name.
-Mount minded(const std::string& kind) {
+[[nodiscard]] Mount minded(const std::string& kind) {
     if (fused_locally(kind)) return Mount::disk;
 
     // Names from Linux and from the `statfs` of macOS and BSD: afpfs, webdav and macfuse on the
@@ -2051,7 +2051,7 @@ Mount minded(const std::string& kind) {
 
 // Volume labels live in /dev/disk/by-label as links to devices. There is nothing better without
 // extra libraries, and it is enough for the panel to show a name instead of /dev/sdb1.
-std::map<path, std::string> labelled() {
+[[nodiscard]] std::map<path, std::string> labelled() {
     std::map<path, std::string> made;
 
     std::error_code trouble;
@@ -2072,7 +2072,7 @@ std::map<path, std::string> labelled() {
 }
 
 // The file system name under the path: the longest mount point from the table that is its ancestor.
-std::string format_at(const path& where) {
+[[nodiscard]] std::string format_at(const path& where) {
     std::error_code ignored;
 
     const path here = stood::weakly_canonical(where, ignored);
@@ -2120,7 +2120,7 @@ struct Mounted {
 
 // The mount table without the system's innards. The same mount point may appear several times; the
 // last one counts, because it covers the previous ones.
-std::vector<Mounted> mounted_at() {
+[[nodiscard]] std::vector<Mounted> mounted_at() {
     std::vector<Mounted> made;
 
     std::ifstream reading{"/proc/mounts"};
@@ -2450,7 +2450,7 @@ path canonical_at(const path& where) {
 namespace core {
 
 // The home directory from USERPROFILE on Windows and HOME elsewhere; empty when it is not set.
-path home() {
+[[nodiscard]] path home() {
 #ifdef _WIN32
 
     if (const wchar_t* told = _wgetenv(L"USERPROFILE")) return path{told};
@@ -2465,7 +2465,7 @@ path home() {
 }
 
 // The system's directory for temporary files; empty when it cannot be found.
-path temp() {
+[[nodiscard]] path temp() {
     std::error_code ignored;
 
     return stood::temp_directory_path(ignored);
@@ -2518,7 +2518,7 @@ std::optional<path> asked_folder(fs::Known which) {
 // the entry is missing. macOS names videos its own way; the temporary folder and the cache have
 // neither, since the caller takes the one from `temp()` and the other from `XDG_CACHE_HOME`, nor
 // have the settings, from `XDG_CONFIG_HOME`.
-std::pair<std::string_view, std::string_view> xdg_of(fs::Known which) {
+[[nodiscard]] std::pair<std::string_view, std::string_view> xdg_of(fs::Known which) {
     switch (which) {
         case fs::Known::home: return {"", ""};
         case fs::Known::desktop: return {"XDG_DESKTOP_DIR", "Desktop"};
@@ -2540,7 +2540,7 @@ std::pair<std::string_view, std::string_view> xdg_of(fs::Known which) {
 }
 
 // The path without trailing slashes: /home/ala/ and /home/ala are the same directory.
-std::string bared(const path& where) {
+[[nodiscard]] std::string bared(const path& where) {
     std::string made = where.lexically_normal().string();
 
     while (made.size() > 1 && made.back() == '/') made.pop_back();
@@ -2553,7 +2553,7 @@ std::string bared(const path& where) {
 // means "disabled": then the folder does not exist and no substitute is looked for. A missing entry
 // and a malformed one (a relative path) are something else: nobody said anything about the folder,
 // and the customary name stays. Hence two levels: the outer one says whether there was an entry.
-std::optional<std::optional<path>> configured(std::string_view key, const path& house) {
+[[nodiscard]] std::optional<std::optional<path>> configured(std::string_view key, const path& house) {
     const char* given = std::getenv("XDG_CONFIG_HOME");
 
     const path where = (given != nullptr && *given == '/' ? path{given} : house / ".config") / "user-dirs.dirs";
@@ -2588,7 +2588,7 @@ std::optional<std::optional<path>> configured(std::string_view key, const path& 
 // `XDG_CACHE_HOME` when it is absolute, otherwise ".cache" in the home directory (on macOS
 // "Library/Caches"); the settings `XDG_CONFIG_HOME` when it is absolute, otherwise ".config" (on
 // macOS "Library/Application Support").
-std::optional<path> asked_folder(fs::Known which) {
+[[nodiscard]] std::optional<path> asked_folder(fs::Known which) {
     const path house = home();
 
     if (house.empty()) return std::nullopt;

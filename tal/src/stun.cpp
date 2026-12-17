@@ -25,12 +25,12 @@ namespace {
 constexpr std::uint32_t cookie = 0x2112A442U;
 
 // The big-endian 16-bit number at `at` of `what`.
-std::uint16_t whole(const Bytes& what, std::size_t at) {
+[[nodiscard]] std::uint16_t whole(const Bytes& what, std::size_t at) {
     return static_cast<std::uint16_t>((std::to_integer<unsigned>(what[at]) << 8) | std::to_integer<unsigned>(what[at + 1]));
 }
 
 // The big-endian 32-bit number at `at` of `what`.
-std::uint32_t wider(const Bytes& what, std::size_t at) { return (static_cast<std::uint32_t>(whole(what, at)) << 16) | whole(what, at + 2); }
+[[nodiscard]] std::uint32_t wider(const Bytes& what, std::size_t at) { return (static_cast<std::uint32_t>(whole(what, at)) << 16) | whole(what, at + 2); }
 
 // Appends the big-endian 16-bit `what` to `into`.
 void put16(Bytes& into, std::uint16_t what) {
@@ -39,7 +39,7 @@ void put16(Bytes& into, std::uint16_t what) {
 }
 
 // The header of a message of the type `type` with `much` bytes after it and the number `number`.
-Bytes begun(std::uint16_t type, std::uint16_t much, const Number& number) {
+[[nodiscard]] Bytes begun(std::uint16_t type, std::uint16_t much, const Number& number) {
     Bytes made;
 
     put16(made, type);
@@ -52,7 +52,7 @@ Bytes begun(std::uint16_t type, std::uint16_t much, const Number& number) {
 }
 
 // The mask of an XOR-ed address of the message `number`: the cookie, then the number.
-std::array<std::byte, 16> masked(const Number& number) {
+[[nodiscard]] std::array<std::byte, 16> masked(const Number& number) {
     std::array<std::byte, 16> made{};
 
     for (std::size_t one = 0; one < 4; ++one) made[one] = static_cast<std::byte>((cookie >> (24 - 8 * one)) & 0xFF);
@@ -63,7 +63,7 @@ std::array<std::byte, 16> masked(const Number& number) {
 }
 
 // The address of the attribute of `much` bytes at `at`, XOR-ed or plain; empty when it is not one.
-Address placed(const Bytes& what, std::size_t at, std::uint16_t much, const Number& number, bool xored) {
+[[nodiscard]] Address placed(const Bytes& what, std::size_t at, std::uint16_t much, const Number& number, bool xored) {
     if (much < 4) return {};
 
     const unsigned family = std::to_integer<unsigned>(what[at + 1]);
@@ -88,7 +88,7 @@ Address placed(const Bytes& what, std::size_t at, std::uint16_t much, const Numb
 
 // The text of `much` bytes at `at`, at most `most` of them, each control character a question
 // mark: a stranger wrote it, and it goes on to a person's screen.
-std::string spoken(const Bytes& what, std::size_t at, std::size_t much, std::size_t most) {
+[[nodiscard]] std::string spoken(const Bytes& what, std::size_t at, std::size_t much, std::size_t most) {
     std::string made;
 
     for (std::size_t one = 0; one < much && made.size() < most; ++one) {
@@ -205,7 +205,7 @@ using stunning::Number;
 
 // The address the server `where` sees for `post`, asked by the schedule of the RFC within `each`;
 // nothing when it stays silent. Throws `Trouble` (refused) when it refuses.
-Task<std::optional<Address>> trying(Udp post, Address where, std::chrono::milliseconds each) {
+[[nodiscard]] Task<std::optional<Address>> trying(Udp post, Address where, std::chrono::milliseconds each) {
     const Number number = stunning::numbered();
     const auto until = std::chrono::steady_clock::now() + each;
     std::chrono::milliseconds wait{500};
@@ -245,7 +245,7 @@ Task<std::optional<Address>> trying(Udp post, Address where, std::chrono::millis
 }
 
 // A fresh socket for asking servers of the family `family`.
-Task<Udp> posted(Family family) { co_return co_await Udp::bound(Address::any(family, 0)); }
+[[nodiscard]] Task<Udp> posted(Family family) { co_return co_await Udp::bound(Address::any(family, 0)); }
 
 }
 

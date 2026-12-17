@@ -70,7 +70,7 @@ public:
 
     [[nodiscard]] std::string chars(std::size_t much);
 
-    [[nodiscard]] bool ahead(std::string_view magic);
+    [[nodiscard]] bool ahead(std::string_view magic) const;
 
     void skip(std::uint64_t much);
 

@@ -140,7 +140,7 @@ private:
 
     // Makes sure the piece holds enough from the reader on; false while a window is on its way.
     // What the spool has at hand comes first, so that the head of a file shows before the rest.
-    bool filled() {
+    [[nodiscard]] bool filled() {
         if (enough()) return true;
 
         if (const std::optional<std::string_view> got = spool_.read(at_, reading, 1)) {
@@ -219,7 +219,7 @@ struct Skipper {
 };
 
 // The column a tab at the column `much` goes to: the next multiple of `tab`.
-std::size_t tabbed(std::size_t much, int tab) {
+[[nodiscard]] std::size_t tabbed(std::size_t much, int tab) {
     const auto step = static_cast<std::size_t>(tab);
 
     return (much / step + 1) * step;
@@ -230,7 +230,7 @@ std::size_t tabbed(std::size_t much, int tab) {
 // a row is never empty unless its line is, so a character wider than the row stands in it alone. A
 // line exactly as long as a multiple of the width ends with a full row, not an empty one after it.
 template <typename Taker>
-Walked wrapped_row(Spool& spool, Offset at, int wide, int tab, text::Rendering how, Taker& taker) {
+[[nodiscard]] Walked wrapped_row(Spool& spool, Offset at, int wide, int tab, text::Rendering how, Taker& taker) {
     Reader reader{spool, at, how};
     Walked made{at, at, at, false, false};
     int much = 0;
@@ -293,7 +293,7 @@ Walked wrapped_row(Spool& spool, Offset at, int wide, int tab, text::Rendering h
 // the left edge shows its visible part as spaces, and a character that does not fit at the right
 // edge is left out. The row ends its line only when the line ends in view.
 template <typename Taker>
-Walked clipped_row(Spool& spool, Offset at, std::size_t column, std::size_t left, int wide, int tab, text::Rendering how, Taker& taker) {
+[[nodiscard]] Walked clipped_row(Spool& spool, Offset at, std::size_t column, std::size_t left, int wide, int tab, text::Rendering how, Taker& taker) {
     Reader reader{spool, at, how};
     Walked made{at, at, at, false, false};
     std::size_t much = column;
@@ -344,7 +344,7 @@ Walked clipped_row(Spool& spool, Offset at, std::size_t column, std::size_t left
 
 // Whether a cut shows the place `where`: a byte from its start up to its end, and on the last row
 // of a line also past the end.
-bool showing(const Cut& one, Place where) {
+[[nodiscard]] bool showing(const Cut& one, Place where) {
     if (one.line != where.line || where.byte < one.from) return false;
 
     return where.byte < one.upto || one.last;
@@ -365,7 +365,7 @@ struct Columns {
 };
 
 // The order of marks: by start, then by end.
-bool sooner(const Stretch& one, const Stretch& two) { return one.from != two.from ? one.from < two.from : one.upto < two.upto; }
+[[nodiscard]] bool sooner(const Stretch& one, const Stretch& two) { return one.from != two.from ? one.from < two.from : one.upto < two.upto; }
 
 // Keeps every other sample of `into` and doubles its spacing, past `samples` of them.
 template <typename Samples>
@@ -440,7 +440,7 @@ struct Page::Kept {
 
     // Makes sure the start of the top line is known; false while a window is on its way or past
     // the end.
-    bool placed() {
+    [[nodiscard]] bool placed() {
         if (top_at) return true;
 
         if (!spool) return false;
@@ -464,7 +464,7 @@ struct Page::Kept {
     }
 
     // The row memory of `line`, starting at `at`, for the width; one of another width starts anew.
-    Rows& rowed_line(std::size_t line, Offset at) {
+    [[nodiscard]] Rows& rowed_line(std::size_t line, Offset at) {
         if (rowed != wide()) {
             rows.clear();
             rowed = wide();
@@ -483,7 +483,7 @@ struct Page::Kept {
     // `done` stops at a row; gives its number and start, or none while a window is on its way. Row
     // starts on the spacing are remembered on the way.
     template <typename Done>
-    std::optional<std::pair<std::size_t, Offset>> rows_to(std::size_t line, Offset at, Offset byte, Done done) {
+    [[nodiscard]] std::optional<std::pair<std::size_t, Offset>> rows_to(std::size_t line, Offset at, Offset byte, Done done) {
         Rows& memory = rowed_line(line, at);
         const auto past = std::upper_bound(memory.starts.begin(), memory.starts.end(), byte, [](Offset want, const auto& one) { return want < one.second; });
         std::pair<std::size_t, Offset> here = *std::prev(past);
@@ -507,7 +507,7 @@ struct Page::Kept {
 
     // The start of the row holding the byte `byte` of the wrapped line `line` starting at `at`;
     // past the end of the line, its last row.
-    std::optional<Offset> row_holding(std::size_t line, Offset at, Offset byte) {
+    [[nodiscard]] std::optional<Offset> row_holding(std::size_t line, Offset at, Offset byte) {
         const auto got = rows_to(line, at, byte, [byte](const Walked& one) { return one.last || one.next > byte; });
 
         if (!got) return std::nullopt;
@@ -516,7 +516,7 @@ struct Page::Kept {
     }
 
     // The start of the row before the one starting at `byte` in the wrapped line `line`.
-    std::optional<Offset> row_before(std::size_t line, Offset at, Offset byte) {
+    [[nodiscard]] std::optional<Offset> row_before(std::size_t line, Offset at, Offset byte) {
         const auto got = rows_to(line, at, byte - 1, [byte](const Walked& one) { return one.last || one.next >= byte; });
 
         if (!got) return std::nullopt;
@@ -525,7 +525,7 @@ struct Page::Kept {
     }
 
     // The start of the last row of the wrapped line `line`.
-    std::optional<Offset> last_row(std::size_t line, Offset at) {
+    [[nodiscard]] std::optional<Offset> last_row(std::size_t line, Offset at) {
         const auto got = rows_to(line, at, UINT64_MAX, [](const Walked& one) { return one.last; });
 
         if (!got) return std::nullopt;
@@ -534,7 +534,7 @@ struct Page::Kept {
     }
 
     // The column memory of `line`, starting at `at`.
-    Columns& columned(std::size_t line, Offset at) {
+    [[nodiscard]] Columns& columned(std::size_t line, Offset at) {
         trim();
 
         Columns& one = columns[line];
@@ -548,7 +548,7 @@ struct Page::Kept {
     // takes, until `stop` stops before a cluster (given its column, width and byte) or the line
     // ends; gives the column and byte where it stopped, or none while a window is on its way.
     template <typename Before, typename Stop>
-    std::optional<std::pair<std::size_t, Offset>> columns_to(std::size_t line, Offset at, Before before, Stop stop) {
+    [[nodiscard]] std::optional<std::pair<std::size_t, Offset>> columns_to(std::size_t line, Offset at, Before before, Stop stop) {
         Columns& memory = columned(line, at);
         auto from = memory.marks.begin();
 
@@ -581,7 +581,7 @@ struct Page::Kept {
 
     // The column of the byte `byte`, which starts a character, in `line` (starting at `at`); past
     // the end of the line, the column after it.
-    std::optional<std::size_t> column_at(std::size_t line, Offset at, Offset byte) {
+    [[nodiscard]] std::optional<std::size_t> column_at(std::size_t line, Offset at, Offset byte) {
         const auto got = columns_to(
             line, at, [byte](const auto& one) { return one.second <= byte; },
             [byte](std::size_t much, std::size_t room, Offset was) {
@@ -598,7 +598,7 @@ struct Page::Kept {
 
     // The character of `line` (starting at `at`) in which the column `column` falls: its column and
     // byte; past the end of the line, those of the end.
-    std::optional<std::pair<std::size_t, Offset>> boundary_at(std::size_t line, Offset at, std::size_t column) {
+    [[nodiscard]] std::optional<std::pair<std::size_t, Offset>> boundary_at(std::size_t line, Offset at, std::size_t column) {
         return columns_to(
             line, at, [column](const auto& one) { return one.first <= column; },
             [column](std::size_t much, std::size_t room, Offset was) {
@@ -610,7 +610,7 @@ struct Page::Kept {
 
     // Where the row after the one starting at `at` in `line` starts, its line and byte; none at the
     // end of the document or while a window is on its way (`waiting` then).
-    std::optional<std::pair<std::size_t, Offset>> after(std::size_t line, Offset at, bool& waiting) {
+    [[nodiscard]] std::optional<std::pair<std::size_t, Offset>> after(std::size_t line, Offset at, bool& waiting) {
         waiting = false;
 
         if (cutting()) {
@@ -644,7 +644,7 @@ struct Page::Kept {
     }
 
     // One row down from the top; false at the end or while a window is on its way.
-    bool down() {
+    [[nodiscard]] bool down() {
         if (!placed()) return false;
 
         bool waiting = false;
@@ -665,7 +665,7 @@ struct Page::Kept {
     // Where the row before the one starting at `at` in `line` (which starts at `line_at`) starts:
     // its line, the line's start and its own; none at the start of the document or while a window
     // is on its way.
-    std::optional<Next> earlier(std::size_t line, Offset line_at, Offset at) {
+    [[nodiscard]] std::optional<Next> earlier(std::size_t line, Offset line_at, Offset at) {
         if (cutting() && at > line_at) {
             const std::optional<Offset> went = row_before(line, line_at, at);
 
@@ -694,7 +694,7 @@ struct Page::Kept {
     }
 
     // One row up from the top; false at the start or while a window is on its way.
-    bool up() {
+    [[nodiscard]] bool up() {
         if (!placed()) return false;
 
         const std::optional<Next> went = earlier(top, *top_at, row_at);
@@ -739,7 +739,7 @@ struct Page::Kept {
 
     // How many rows there are from the top on, counting `most` at most; none while a window is on
     // its way, since then the end is not known.
-    std::optional<int> ahead_of(int most) {
+    [[nodiscard]] std::optional<int> ahead_of(int most) {
         if (!placed()) return std::nullopt;
 
         std::size_t line = top;
@@ -1283,7 +1283,7 @@ std::optional<Spot> Page::spot(Place where) const {
 
 // The column where the place `where` stands in its row: from the row's start with wrapping, from
 // the line's start without it; none without a document or while a window is on its way.
-std::optional<std::size_t> Page::across(Place where) {
+std::optional<std::size_t> Page::across(Place where) const {
     Kept& kept = *kept_;
 
     if (!kept.spool) return std::nullopt;
@@ -1317,7 +1317,7 @@ std::optional<std::size_t> Page::across(Place where) {
 // that ends its line, or the last character of a row that wrapping cut. Near the start or the end
 // of the document it goes as far as there is; none when it cannot move a row, without a document or
 // while a window is on its way.
-std::optional<Place> Page::beyond(Place from, int rows, std::size_t column) {
+std::optional<Place> Page::beyond(Place from, int rows, std::size_t column) const {
     Kept& kept = *kept_;
 
     if (!kept.spool) return std::nullopt;

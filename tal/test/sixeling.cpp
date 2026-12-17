@@ -39,7 +39,7 @@ struct Rgba {
 };
 
 // A still image of the given size made from pixels listed row by row.
-Pixels held(Shape size, const std::vector<Rgba>& all) {
+[[nodiscard]] Pixels held(Shape size, const std::vector<Rgba>& all) {
     Bytes made;
 
     for (const Rgba& one : all) {
@@ -53,7 +53,7 @@ Pixels held(Shape size, const std::vector<Rgba>& all) {
 }
 
 // One 0..255 channel value as a percentage, rounded to the nearest, as sixel colors are written.
-int percent(std::uint8_t value) { return (value * 100 + 127) / 255; }
+[[nodiscard]] int percent(std::uint8_t value) { return (value * 100 + 127) / 255; }
 
 // A reader of what the encoder writes, covering as much sixel as the trials need: the header, the
 // raster, colors in RGB percent, runs, `!`, `$` and `-`. A pixel with no color is -1.
@@ -70,7 +70,7 @@ struct Read {
 
 // Decodes `text` into a `Read`; `whole` is set only when the text ends with ST right after the
 // data.
-Read decoded(const std::string& text) {
+[[nodiscard]] Read decoded(const std::string& text) {
     Read made;
     std::size_t at = 0;
 
@@ -165,7 +165,7 @@ Read decoded(const std::string& text) {
 }
 
 // The color of a pixel after decoding, in percent; -1 for an empty pixel.
-std::array<int, 3> tone(const Read& read, int x, int y) {
+[[nodiscard]] std::array<int, 3> tone(const Read& read, int x, int y) {
     const int which = read.at(x, y);
 
     if (which < 0) return {-1, -1, -1};
@@ -174,7 +174,7 @@ std::array<int, 3> tone(const Read& read, int x, int y) {
 }
 
 // The color the encoder should give pixel `one`, in percent.
-std::array<int, 3> wanted(Rgba one) { return {percent(one.red), percent(one.green), percent(one.blue)}; }
+[[nodiscard]] std::array<int, 3> wanted(Rgba one) { return {percent(one.red), percent(one.green), percent(one.blue)}; }
 
 }
 

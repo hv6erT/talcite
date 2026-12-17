@@ -7,7 +7,7 @@
 
 namespace tal::media::lighting {
 
-inline const std::array<double, 256>& straight() {
+[[nodiscard]] inline const std::array<double, 256>& straight() {
     static const std::array<double, 256> made = [] {
         std::array<double, 256> these{};
 
@@ -23,7 +23,7 @@ inline const std::array<double, 256>& straight() {
     return made;
 }
 
-inline const std::array<double, 255>& edges() {
+[[nodiscard]] inline const std::array<double, 255>& edges() {
     static const std::array<double, 255> made = [] {
         const std::array<double, 256>& these = straight();
         std::array<double, 255> among{};

@@ -44,10 +44,10 @@ constexpr int lacking = 127;
 
 // Whether the program runs over ssh: then the clipboard programs and the system clipboard of this
 // machine are not the user's, and only the terminal reaches the user's clipboard.
-bool remote(const Console& from) { return from.variable("SSH_CONNECTION").has_value() || from.variable("SSH_TTY").has_value(); }
+[[nodiscard]] bool remote(const Console& from) { return from.variable("SSH_CONNECTION").has_value() || from.variable("SSH_TTY").has_value(); }
 
 // `what` in base64, for OSC 52.
-std::string coded(std::string_view what) {
+[[nodiscard]] std::string coded(std::string_view what) {
     constexpr std::string_view digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string made;
 
@@ -68,7 +68,7 @@ std::string coded(std::string_view what) {
 // `brim`. Only the clipboard (`c`), not the primary selection: one clipboard, one content. Inside
 // tmux it goes through only with set-clipboard on; wrapping it in tmux's passthrough breaks newer
 // versions, and the version cannot be learned from here.
-bool sent(Console& out, std::string_view what) {
+[[nodiscard]] bool sent(Console& out, std::string_view what) {
     if (what.size() > brim) return false;
 
     out.write("\x1b]52;c;" + coded(what) + "\x07");
@@ -77,7 +77,7 @@ bool sent(Console& out, std::string_view what) {
 }
 
 // The paths one to a line: what a text paste gets after files were given.
-std::string spelled(const Handed& what) {
+[[nodiscard]] std::string spelled(const Handed& what) {
     std::string made;
 
     for (const Path& one : what.paths) {
@@ -90,12 +90,12 @@ std::string spelled(const Handed& what) {
 }
 
 // Whether every path is absolute: another program does not share our working folder.
-bool portable(const Handed& what) {
+[[nodiscard]] bool portable(const Handed& what) {
     return std::all_of(what.paths.begin(), what.paths.end(), [](const Path& one) { return one.absolute(); });
 }
 
 // A shell line as a command.
-Command shelled(std::string line) {
+[[nodiscard]] Command shelled(std::string line) {
     Command made;
 
     made.program = Path{"/bin/sh"};
@@ -108,7 +108,7 @@ Command shelled(std::string line) {
 // Wayland, xclip or xsel under X, pbcopy on macOS, each only when present; it ends with `lacking`
 // when none is. Nothing when the session has no clipboard program to look for. Each program stays
 // behind to serve the clipboard, so its output goes to /dev/null and holds none of our pipes.
-std::optional<std::string> copier(const Console& from) {
+[[nodiscard]] std::optional<std::string> copier(const Console& from) {
     std::string line;
 
     if (from.variable("WAYLAND_DISPLAY")) line += "command -v wl-copy >/dev/null 2>&1 && exec wl-copy >/dev/null 2>&1\n";
@@ -130,7 +130,7 @@ std::optional<std::string> copier(const Console& from) {
 // The shell line that hands a list of files to the session's clipboard program that carries a type
 // (wl-copy with wl-paste under Wayland, xclip under X), or with `clearing` takes the content away.
 // It ends with `lacking` when none is present.
-std::string giver(const Console& from, bool clearing) {
+[[nodiscard]] std::string giver(const Console& from, bool clearing) {
     std::string line;
 
     if (from.variable("WAYLAND_DISPLAY"))
@@ -145,7 +145,7 @@ std::string giver(const Console& from, bool clearing) {
 // The shell line that prints the clipboard's content of the type `type` through the same programs
 // as `giver`. A type the clipboard does not hold ends it with an error; none of the programs ends
 // it with `lacking`.
-std::string reader(const Console& from, const std::string& type) {
+[[nodiscard]] std::string reader(const Console& from, const std::string& type) {
     std::string line;
 
     if (from.variable("WAYLAND_DISPLAY"))
@@ -158,7 +158,7 @@ std::string reader(const Console& from, const std::string& type) {
 }
 
 // The URIs of the files, each line ended by CR LF.
-std::string uris(const Handed& what) {
+[[nodiscard]] std::string uris(const Handed& what) {
     std::string made;
 
     for (const Path& one : what.paths) made += locating::located(one) + "\r\n";
@@ -173,7 +173,7 @@ struct Fetched {
 };
 
 // Feeds `input` to `child`, closes its input and waits for its end.
-Task<Exit> fed(Process child, std::string input) {
+[[nodiscard]] Task<Exit> fed(Process child, std::string input) {
     co_await child.input().write(bytes(input));
     child.input().close();
 
@@ -182,7 +182,7 @@ Task<Exit> fed(Process child, std::string input) {
 
 // Runs the shell line `line` with `input`; true when it ended well within `patience`. A program
 // that is stuck is killed; one that cannot start is a failure.
-Task<bool> handed(std::shared_ptr<Processes> processes, std::string line, std::string input) {
+[[nodiscard]] Task<bool> handed(std::shared_ptr<Processes> processes, std::string line, std::string input) {
     Process child;
 
     try {
@@ -203,7 +203,7 @@ Task<bool> handed(std::shared_ptr<Processes> processes, std::string line, std::s
 }
 
 // What `child` prints, up to `most` bytes, and how it ended.
-Task<Fetched> gathered(Process child) {
+[[nodiscard]] Task<Fetched> gathered(Process child) {
     std::string made;
 
     while (true) {
@@ -227,7 +227,7 @@ Task<Fetched> gathered(Process child) {
 
 // What the shell line `line` prints, as `gathered` tells it, within `patience`; a program stuck or
 // printing too much is killed and gives nothing.
-Task<Fetched> fetched(std::shared_ptr<Processes> processes, std::string line) {
+[[nodiscard]] Task<Fetched> fetched(std::shared_ptr<Processes> processes, std::string line) {
     Process child;
 
     try {
@@ -577,7 +577,7 @@ struct Kept {
 
 // Copies `what`: keeps it as the own copy, then, locally, hands it to the system's clipboard
 // (`board`) or the session's clipboard program, else asks the terminal. Whether it reached one.
-Task<bool> copying(std::shared_ptr<Kept> kept, std::string what) {
+[[nodiscard]] Task<bool> copying(std::shared_ptr<Kept> kept, std::string what) {
     kept->mine = what;
     kept->files.reset();
 
@@ -596,7 +596,7 @@ Task<bool> copying(std::shared_ptr<Kept> kept, std::string what) {
 // The text to paste: locally the system clipboard's (`board`), where it opens; otherwise the own
 // copy. The terminal is not asked: its answer would pour into the program as keys, and a paste from
 // outside comes from the terminal's own key as a paste event.
-Task<std::optional<std::string>> pasting(std::shared_ptr<Kept> kept) {
+[[nodiscard]] Task<std::optional<std::string>> pasting(std::shared_ptr<Kept> kept) {
     if (kept->board && !remote(*kept->console))
         if (std::optional<std::optional<std::string>> got = kept->board->paste(); got) co_return std::move(*got);
 
@@ -607,7 +607,7 @@ Task<std::optional<std::string>> pasting(std::shared_ptr<Kept> kept) {
 // (`board`) or to a clipboard program that carries types, and to the own copy always. True
 // when they reached the system's clipboard. A relative path refuses the whole list and changes
 // nothing. An empty list takes away files given before, and only files.
-Task<bool> giving(std::shared_ptr<Kept> kept, Handed what) {
+[[nodiscard]] Task<bool> giving(std::shared_ptr<Kept> kept, Handed what) {
     if (!portable(what)) co_return false;
 
     if (what.paths.empty()) {
@@ -633,7 +633,7 @@ Task<bool> giving(std::shared_ptr<Kept> kept, Handed what) {
 // plain list (a copy, unless it is exactly the list the program cut itself). A system clipboard
 // that holds something else gives nothing: an older own copy must not paste over what was copied
 // since. The own copy answers only when the system's clipboard is out of reach.
-Task<std::optional<Handed>> taking(std::shared_ptr<Kept> kept) {
+[[nodiscard]] Task<std::optional<Handed>> taking(std::shared_ptr<Kept> kept) {
     Console& out = *kept->console;
 
     if (remote(out)) co_return kept->files;

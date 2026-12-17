@@ -32,28 +32,28 @@ namespace tal::testing {
 namespace {
 
 // Every trial registered by `TRIAL`, in the order the files were linked and the trials written.
-std::vector<Trial>& gathered() {
+[[nodiscard]] std::vector<Trial>& gathered() {
     static std::vector<Trial> held;
 
     return held;
 }
 
 // Every program the trial binary can pretend to be, by name.
-std::map<std::string, int (*)(std::span<const std::string>), std::less<>>& pretenders() {
+[[nodiscard]] std::map<std::string, int (*)(std::span<const std::string>), std::less<>>& pretenders() {
     static std::map<std::string, int (*)(std::span<const std::string>), std::less<>> held;
 
     return held;
 }
 
 // The trial binary as it was started, absolute.
-Path& called() {
+[[nodiscard]] Path& called() {
     static Path held;
 
     return held;
 }
 
 // The file name without its folders, as `__FILE__` may carry either kind of separator.
-std::string_view bared(std::string_view file) {
+[[nodiscard]] std::string_view bared(std::string_view file) {
     const std::size_t at = file.find_last_of("/\\");
 
     return at == std::string_view::npos ? file : file.substr(at + 1);
@@ -61,7 +61,7 @@ std::string_view bared(std::string_view file) {
 
 // The arguments in UTF-8. On Windows `main` gets them in the ANSI code page, which has no place
 // for many letters, so they are taken again from the wide command line.
-std::vector<std::string> worded(int count, char** given) {
+[[nodiscard]] std::vector<std::string> worded(int count, char** given) {
 #ifdef _WIN32
     (void)given;
 
@@ -86,7 +86,7 @@ std::vector<std::string> worded(int count, char** given) {
 // The path the binary was started with, made absolute while the working folder is still the one
 // it was started in, so that a trial that starts the binary again finds it wherever the trials
 // before it went. A bare name was found through PATH and stays as it is.
-Path started(const std::string& said) {
+[[nodiscard]] Path started(const std::string& said) {
     const platform::path given = platform::core::native(Path{said});
 
     if (said.find_first_of("/\\") == std::string::npos) return platform::core::told(given);

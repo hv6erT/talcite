@@ -45,7 +45,7 @@ using tal::docs::ScriptedBrowser;
 using tal::testing::Scene;
 
 // A terminal of kitty pictures, cells of 10 by 20 pixels.
-Display pixels(Size screen = {20, 6}) { return Display{.screen = screen, .graphics = Graphics::kitty, .cell = {10, 20}}; }
+[[nodiscard]] Display pixels(Size screen = {20, 6}) { return Display{.screen = screen, .graphics = Graphics::kitty, .cell = {10, 20}}; }
 
 // A webview of `browser` at `address` on a scene as `given`, with what it told.
 struct Surfed {
@@ -88,7 +88,7 @@ struct Surfed {
     std::string heard() { return joined(std::exchange(browser->heard, {})); }
 
     // `all` joined by " | ".
-    static std::string joined(const std::vector<std::string>& all) {
+    [[nodiscard]] static std::string joined(const std::vector<std::string>& all) {
         std::string made;
 
         for (const std::string& one : all) made += (made.empty() ? "" : " | ") + one;
@@ -98,7 +98,7 @@ struct Surfed {
 };
 
 // A local page of `html` in a file of the trials' own, as a file address.
-std::string page_of(const std::string& name, const std::string& html) {
+[[nodiscard]] std::string page_of(const std::string& name, const std::string& html) {
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("tal-surfing-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 
     std::filesystem::create_directories(folder);

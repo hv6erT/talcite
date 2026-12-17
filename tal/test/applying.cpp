@@ -73,10 +73,10 @@ using tal::Timer;
 using Line = std::shared_ptr<ScriptedConsole>;
 
 // A scripted console, with `said` as its first reply.
-Line scripted(std::string said = {}) { return std::make_shared<ScriptedConsole>(std::move(said)); }
+[[nodiscard]] Line scripted(std::string said = {}) { return std::make_shared<ScriptedConsole>(std::move(said)); }
 
 // A scripted console that takes escape sequences: links go only to such a one.
-Line sequenced() {
+[[nodiscard]] Line sequenced() {
     Line made = scripted();
 
     made->sequences = true;
@@ -85,10 +85,10 @@ Line sequenced() {
 }
 
 // Whether `what` occurs anywhere in `where`.
-bool holds(const std::string& where, const std::string& what) { return where.find(what) != std::string::npos; }
+[[nodiscard]] bool holds(const std::string& where, const std::string& what) { return where.find(what) != std::string::npos; }
 
 // Whether `where` ends with `what`.
-bool ends(const std::string& where, const std::string& what) {
+[[nodiscard]] bool ends(const std::string& where, const std::string& what) {
     return where.size() >= what.size() && where.compare(where.size() - what.size(), what.size(), what) == 0;
 }
 
@@ -132,7 +132,7 @@ public:
 
 protected:
     // Where it was put, (2, 0) at first, in the shape asked for.
-    std::optional<Caret> caret() const override { return Caret{at_, form_, blink_}; }
+    [[nodiscard]] std::optional<Caret> caret() const override { return Caret{at_, form_, blink_}; }
 
 private:
     Spot at_{2, 0};
@@ -252,7 +252,7 @@ struct Rig {
 };
 
 // What went to the terminal for the first frame of a red `x`, after the probe.
-std::string drawn(const Line& line, Setup wish = {}) {
+[[nodiscard]] std::string drawn(const Line& line, Setup wish = {}) {
     Rig rig;
 
     rig.line = line;
@@ -271,7 +271,7 @@ std::string drawn(const Line& line, Setup wish = {}) {
 }
 
 // A setup that asks for the alternate screen, SGR mouse reports and bracketed paste.
-Setup dressy() {
+[[nodiscard]] Setup dressy() {
     Setup made;
 
     made.screen = Screen::apart;
@@ -1631,7 +1631,7 @@ TRIAL("App: the wished cell and a terminal without one are not measured anew") {
 // --- Hyperlinks ----------------------------------------------------------------------------------
 
 // What `App` writes for the first frame of the node, after the probe.
-std::string linked(const Line& line, const std::string& address, Setup wish = {}) {
+[[nodiscard]] std::string linked(const Line& line, const std::string& address, Setup wish = {}) {
     Rig rig;
 
     rig.line = line;
@@ -1736,14 +1736,14 @@ using Counting = int (*)(char32_t before, char32_t one);
 
 // A terminal following UAX #29 with conjuncts: a spacing mark, a virama and a consonant after a
 // virama join the cell before, so it draws "इक्का" in two cells where tal counts four.
-int narrower(char32_t before, char32_t one) {
+[[nodiscard]] int narrower(char32_t before, char32_t one) {
     if ((one >= 0x93E && one <= 0x940) || one == 0x94D) return 0;
 
     return before == 0x94D ? 0 : 1;
 }
 
 // A terminal that gives the Devanagari spacing vowels two cells each.
-int wider(char32_t before, char32_t one) {
+[[nodiscard]] int wider(char32_t before, char32_t one) {
     (void)before;
 
     if (one >= 0x93E && one <= 0x940) return 2;
@@ -1802,7 +1802,7 @@ struct Modelled {
     }
 
     // The number of digits at `at`, zero when there is none.
-    static int number(const std::string& parameters, std::size_t at) {
+    [[nodiscard]] static int number(const std::string& parameters, std::size_t at) {
         int made = 0;
 
         for (; at < parameters.size() && parameters[at] >= '0' && parameters[at] <= '9'; ++at)
@@ -1864,7 +1864,7 @@ struct Modelled {
 };
 
 // Whether the bytes hold an ECH.
-bool erasing(const std::string& said) {
+[[nodiscard]] bool erasing(const std::string& said) {
     for (std::size_t at = said.find("\x1b["); at != std::string::npos; at = said.find("\x1b[", at + 1)) {
         std::size_t end = at + 2;
 
@@ -1894,7 +1894,7 @@ struct Writing {
     }
 
     // Draws the text and returns what went to the terminal for it.
-    std::string drawn(const std::string& text) {
+    [[nodiscard]] std::string drawn(const std::string& text) {
         worded->text = text;
 
         rig.line->written.clear();

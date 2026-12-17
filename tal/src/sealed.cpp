@@ -31,7 +31,7 @@ namespace {
 constexpr std::uint32_t biggest = Sealed::longest + 16;
 
 // The four bytes of the length `much`, most significant first.
-Bytes headed(std::size_t much) {
+[[nodiscard]] Bytes headed(std::size_t much) {
     Bytes made(4);
 
     for (std::size_t at = 0; at < 4; ++at) made[at] = static_cast<std::byte>((much >> (24 - 8 * at)) & 0xff);
@@ -40,7 +40,7 @@ Bytes headed(std::size_t much) {
 }
 
 // The nonce of the message `counter`: four zero bytes, then the count, most significant first.
-Bytes nonce(std::uint64_t counter) {
+[[nodiscard]] Bytes nonce(std::uint64_t counter) {
     Bytes made(12);
 
     for (std::size_t at = 0; at < 8; ++at) made[4 + at] = static_cast<std::byte>((counter >> (56 - 8 * at)) & 0xff);
@@ -97,7 +97,7 @@ void shut(Sealed::Held& held) {
 
 // Puts `out` in the queue after what is there; how many bytes will have gone once it has. Called
 // under the lock, so frames keep the order of their seals.
-std::uint64_t enqueued(Sealed::Held& held, const Bytes& out) {
+[[nodiscard]] std::uint64_t enqueued(Sealed::Held& held, const Bytes& out) {
     held.queue.insert(held.queue.end(), out.begin(), out.end());
     held.queued += out.size();
 
@@ -183,7 +183,7 @@ Task<void> flush(Kept held, std::uint64_t ticket) {
 // A whole frame from what is kept, or nothing yet. A frame announced longer than `biggest` closes
 // the stream. What was taken is cut off once it is half of what is kept, so a read of many small
 // frames does not move the rest once for each. Called under the lock.
-std::optional<Bytes> whole(Sealed::Held& held) {
+[[nodiscard]] std::optional<Bytes> whole(Sealed::Held& held) {
     const std::size_t left = held.spare.size() - held.start;
 
     if (left < 4) return std::nullopt;
@@ -215,7 +215,7 @@ std::optional<Bytes> whole(Sealed::Held& held) {
 
 // The next frame: from what is kept, or after reading more. The end of the stream is the end of the
 // channel, broken for both directions from then on.
-Task<Bytes> framed(Kept held) {
+[[nodiscard]] Task<Bytes> framed(Kept held) {
     for (;;) {
         {
             const std::lock_guard<std::mutex> kept{held->guard};

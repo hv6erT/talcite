@@ -47,7 +47,7 @@ void set_current_work(Bell* one, const std::atomic<bool>* flag);
 }
 
 template <typename F>
-auto offloaded(F work) -> Task<std::invoke_result_t<F&>> {
+[[nodiscard]] auto offloaded(F work) -> Task<std::invoke_result_t<F&>> {
     using Result = std::invoke_result_t<F&>;
 
     Executor& back = co_await detail::Here{};

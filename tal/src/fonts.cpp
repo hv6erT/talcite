@@ -132,7 +132,7 @@ private:
 namespace {
 
 // The index of `glyph` in the coverage table at `at`, none when it is not covered.
-std::optional<std::uint32_t> covered(const Reading& read, std::size_t at, std::uint32_t glyph) {
+[[nodiscard]] std::optional<std::uint32_t> covered(const Reading& read, std::size_t at, std::uint32_t glyph) {
     const std::uint32_t format = read.u16(at);
     const std::uint32_t count = read.u16(at + 2);
 
@@ -180,7 +180,7 @@ std::optional<std::uint32_t> covered(const Reading& read, std::size_t at, std::u
 }
 
 // The class of `glyph` in the class definition at `at`, 0 when it has none.
-std::uint32_t classed(const Reading& read, std::size_t at, std::uint32_t glyph) {
+[[nodiscard]] std::uint32_t classed(const Reading& read, std::size_t at, std::uint32_t glyph) {
     const std::uint32_t format = read.u16(at);
 
     if (format == 1) {
@@ -215,10 +215,10 @@ std::uint32_t classed(const Reading& read, std::size_t at, std::uint32_t glyph) 
 }
 
 // The size in bytes of a value record of `format`.
-std::size_t valued(std::uint32_t format) { return 2 * static_cast<std::size_t>(std::popcount(format & 0xFF)); }
+[[nodiscard]] std::size_t valued(std::uint32_t format) { return 2 * static_cast<std::size_t>(std::popcount(format & 0xFF)); }
 
 // The advance along x in the value record at `at` of `format`, 0 when it has none.
-int advanced(const Reading& read, std::size_t at, std::uint32_t format) {
+[[nodiscard]] int advanced(const Reading& read, std::size_t at, std::uint32_t format) {
     if ((format & 0x0004) == 0) return 0;
 
     const std::size_t before = 2 * static_cast<std::size_t>(std::popcount(format & 0x0003));
@@ -227,7 +227,7 @@ int advanced(const Reading& read, std::size_t at, std::uint32_t format) {
 }
 
 // The tables of the font file at `start` (the offset table), by their tags.
-std::map<std::string, Table> tabled(const Reading& read, std::size_t start) {
+[[nodiscard]] std::map<std::string, Table> tabled(const Reading& read, std::size_t start) {
     const std::uint32_t count = read.u16(start + 4);
     std::map<std::string, Table> made;
 
@@ -248,7 +248,7 @@ std::map<std::string, Table> tabled(const Reading& read, std::size_t start) {
 }
 
 // The full name of the font from its name table, empty when it has none that can be read.
-std::string named(const Reading& read, const Table& table) {
+[[nodiscard]] std::string named(const Reading& read, const Table& table) {
     const std::uint32_t count = read.u16(table.at + 2);
     const std::size_t strings = table.at + read.u16(table.at + 4);
     std::string mac;
@@ -286,7 +286,7 @@ std::string named(const Reading& read, const Table& table) {
 }
 
 // The lookups of GPOS of the feature kern, as the offsets of their pair adjustment subtables.
-std::vector<std::size_t> kerns(const Reading& read, const Table& table) {
+[[nodiscard]] std::vector<std::size_t> kerns(const Reading& read, const Table& table) {
     std::vector<std::size_t> made;
 
     if (table.length < 10) return made;
@@ -338,7 +338,7 @@ std::vector<std::size_t> kerns(const Reading& read, const Table& table) {
 }
 
 // The pairs of the old kern table, horizontal subtables of format 0 only.
-std::map<std::uint32_t, int> kerned(const Reading& read, const Table& table) {
+[[nodiscard]] std::map<std::uint32_t, int> kerned(const Reading& read, const Table& table) {
     std::map<std::uint32_t, int> made;
 
     if (table.length < 4 || read.u16(table.at) != 0) return made;
@@ -369,7 +369,7 @@ std::map<std::uint32_t, int> kerned(const Reading& read, const Table& table) {
 }
 
 // The subtable of the character map to use and its format: 12 of Unicode first, 4 after.
-std::pair<std::size_t, std::uint32_t> mapped(const Reading& read, const Table& table) {
+[[nodiscard]] std::pair<std::size_t, std::uint32_t> mapped(const Reading& read, const Table& table) {
     const std::uint32_t count = read.u16(table.at + 2);
     std::size_t four = 0;
 
@@ -922,7 +922,7 @@ namespace {
 
 // The glyphs of `utf8` for the font of `data`, control characters as spaces and broken UTF-8 as
 // U+FFFD.
-std::vector<std::uint32_t> glyphed(const Font::Data& data, std::string_view utf8) {
+[[nodiscard]] std::vector<std::uint32_t> glyphed(const Font::Data& data, std::string_view utf8) {
     std::vector<std::uint32_t> made;
 
     for (std::size_t at = 0; at < utf8.size();) {
@@ -938,7 +938,7 @@ std::vector<std::uint32_t> glyphed(const Font::Data& data, std::string_view utf8
 }
 
 // The places of `glyphs` along the line (font units from its start) and its whole advance.
-std::pair<std::vector<double>, double> laid(const Font::Data& data, const std::vector<std::uint32_t>& glyphs) {
+[[nodiscard]] std::pair<std::vector<double>, double> laid(const Font::Data& data, const std::vector<std::uint32_t>& glyphs) {
     std::vector<double> places;
     double pen = 0;
 

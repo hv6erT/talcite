@@ -33,7 +33,7 @@ constexpr std::uint64_t extension_most = 1024 * 1024;
 using Header = std::array<std::byte, block>;
 
 // The text of the field of `much` bytes at `at` of `header`, up to its first zero.
-std::string_view field(const Header& header, std::size_t at, std::size_t much) {
+[[nodiscard]] std::string_view field(const Header& header, std::size_t at, std::size_t much) {
     const std::string_view all{reinterpret_cast<const char*>(header.data() + at), much};
 
     return all.substr(0, all.find('\0'));
@@ -42,7 +42,7 @@ std::string_view field(const Header& header, std::size_t at, std::size_t much) {
 // The number of the field of `much` bytes at `at`: octal digits between spaces and zeros, or, with
 // the top bit of its first byte set, a big-endian binary number in the rest (GNU's base-256, for
 // sizes past 8 GiB); nothing for anything else.
-std::optional<std::uint64_t> number(const Header& header, std::size_t at, std::size_t much) {
+[[nodiscard]] std::optional<std::uint64_t> number(const Header& header, std::size_t at, std::size_t much) {
     const unsigned first = std::to_integer<unsigned>(header[at]);
 
     if ((first & 0x80U) != 0) {
@@ -82,7 +82,7 @@ std::optional<std::uint64_t> number(const Header& header, std::size_t at, std::s
 
 // Whether the checksum of `header` adds up: the sum of its bytes with the checksum field read as
 // spaces, unsigned as POSIX says, or signed as some old packers counted.
-bool checked(const Header& header) {
+[[nodiscard]] bool checked(const Header& header) {
     const std::optional<std::uint64_t> stored = number(header, 148, 8);
 
     if (!stored) return false;
@@ -106,7 +106,7 @@ bool blank(const Header& header) {
 }
 
 // `much` rounded up to whole blocks.
-std::uint64_t padded(std::uint64_t much) { return (much + block - 1) / block * block; }
+[[nodiscard]] std::uint64_t padded(std::uint64_t much) { return (much + block - 1) / block * block; }
 
 // What extensions before a header said about the member it describes.
 struct Extended {
@@ -170,7 +170,7 @@ void read_pax(std::string_view text, Extended& into) {
 }
 
 // The data of an extension header of `much` bytes, at most a mebibyte, its padding skipped.
-Task<std::string> extension_of(Source& source, std::uint64_t much, Path where) {
+[[nodiscard]] Task<std::string> extension_of(Source& source, std::uint64_t much, Path where) {
     if (much > extension_most) throw Trouble{Kind::malformed, "A tar extension header is too long.", where.text()};
 
     Bytes made(static_cast<std::size_t>(much));
@@ -182,7 +182,7 @@ Task<std::string> extension_of(Source& source, std::uint64_t much, Path where) {
 
 // The name `raw` as UTF-8: as it stands when it is valid UTF-8, from Latin-1 otherwise, which
 // every byte decodes in.
-std::string utf8_of(std::string_view raw) { return text::valid(raw) ? std::string{raw} : from_latin1(raw); }
+[[nodiscard]] std::string utf8_of(std::string_view raw) { return text::valid(raw) ? std::string{raw} : from_latin1(raw); }
 
 }
 

@@ -53,7 +53,7 @@ void append(Bytes& into, std::string_view said) {
 }
 
 // Whether the first character of `cluster` belongs to a word.
-bool wordy(std::string_view cluster) {
+[[nodiscard]] bool wordy(std::string_view cluster) {
     std::size_t at = 0;
     const std::optional<char32_t> one = text::decoded(cluster, at);
 

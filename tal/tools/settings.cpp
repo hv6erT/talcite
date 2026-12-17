@@ -22,7 +22,7 @@ using namespace tal::generating;
 constexpr std::string_view program = "tal-settings";
 
 // Makes the header and the source of the settings.
-int generate(const std::vector<std::string>& given) {
+[[nodiscard]] int generate(const std::vector<std::string>& given) {
     const std::optional<Source> defaults = sourced(program, given[0]);
 
     if (!defaults) return 1;

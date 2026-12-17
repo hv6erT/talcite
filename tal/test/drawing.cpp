@@ -51,7 +51,7 @@ constexpr Color white{1, 1, 1, 1};
 constexpr double byte = 1.0 / 255;
 
 // The kind of the trouble `work` throws, none when it throws nothing.
-std::optional<Kind> trouble_of(const std::function<void()>& work) {
+[[nodiscard]] std::optional<Kind> trouble_of(const std::function<void()>& work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -62,7 +62,7 @@ std::optional<Kind> trouble_of(const std::function<void()>& work) {
 }
 
 // The pixel (`x`, `y`) of `pixels` as four bytes.
-std::array<int, 4> pixel(const tal::media::Pixels& pixels, int x, int y) {
+[[nodiscard]] std::array<int, 4> pixel(const tal::media::Pixels& pixels, int x, int y) {
     const tal::Bytes& rgba = pixels.stills().front().rgba;
     const std::size_t at = (static_cast<std::size_t>(y) * pixels.size().width + static_cast<std::size_t>(x)) * 4;
 
@@ -70,10 +70,10 @@ std::array<int, 4> pixel(const tal::media::Pixels& pixels, int x, int y) {
 }
 
 // The alpha of the pixel (`x`, `y`) of `pixels`, 0 to 1.
-double alpha(const tal::media::Pixels& pixels, int x, int y) { return pixel(pixels, x, y)[3] / 255.0; }
+[[nodiscard]] double alpha(const tal::media::Pixels& pixels, int x, int y) { return pixel(pixels, x, y)[3] / 255.0; }
 
 // The sum of the alphas of `pixels`, in pixels.
-double covered(const tal::media::Pixels& pixels) {
+[[nodiscard]] double covered(const tal::media::Pixels& pixels) {
     double sum = 0;
 
     for (int y = 0; y < static_cast<int>(pixels.size().height); ++y)
@@ -83,7 +83,7 @@ double covered(const tal::media::Pixels& pixels) {
 }
 
 // The area of the polygon `points` (any orientation).
-double area(const std::vector<Point>& points) {
+[[nodiscard]] double area(const std::vector<Point>& points) {
     double twice = 0;
 
     for (std::size_t at = 0; at < points.size(); ++at) {
@@ -97,7 +97,7 @@ double area(const std::vector<Point>& points) {
 }
 
 // `polygon` cut to the half-plane where `side` is not negative.
-std::vector<Point> halved(const std::vector<Point>& polygon, const std::function<double(Point)>& side) {
+[[nodiscard]] std::vector<Point> halved(const std::vector<Point>& polygon, const std::function<double(Point)>& side) {
     std::vector<Point> made;
 
     for (std::size_t at = 0; at < polygon.size(); ++at) {
@@ -120,7 +120,7 @@ std::vector<Point> halved(const std::vector<Point>& polygon, const std::function
 
 // The exact area of `polygon` within the pixel (`x`, `y`) (Sutherland and Hodgman against its
 // four sides).
-double exact(const std::vector<Point>& polygon, int x, int y) {
+[[nodiscard]] double exact(const std::vector<Point>& polygon, int x, int y) {
     std::vector<Point> cut = polygon;
 
     cut = halved(cut, [x](Point p) { return p.x - x; });
@@ -132,7 +132,7 @@ double exact(const std::vector<Point>& polygon, int x, int y) {
 }
 
 // The polygon `points` as a path.
-Path polygon_of(const std::vector<Point>& points) {
+[[nodiscard]] Path polygon_of(const std::vector<Point>& points) {
     Path made;
 
     made.move(points.front());
@@ -146,7 +146,7 @@ Path polygon_of(const std::vector<Point>& points) {
 
 // Whether every pixel of `pixels` has the alpha of the exact area of `polygon` on it, within half
 // a step of a byte.
-bool exactly(const tal::media::Pixels& pixels, const std::vector<Point>& polygon) {
+[[nodiscard]] bool exactly(const tal::media::Pixels& pixels, const std::vector<Point>& polygon) {
     for (int y = 0; y < static_cast<int>(pixels.size().height); ++y)
         for (int x = 0; x < static_cast<int>(pixels.size().width); ++x)
             if (std::abs(alpha(pixels, x, y) - exact(polygon, x, y)) > 0.5 * byte + 1e-6) return false;
@@ -155,7 +155,7 @@ bool exactly(const tal::media::Pixels& pixels, const std::vector<Point>& polygon
 }
 
 // `polygon` filled white on a transparent raster of `wide` by `high` in sRGB, through `matrix`.
-tal::media::Pixels filled(int wide, int high, const std::vector<Point>& polygon, const Matrix& matrix = {}, Rule rule = Rule::nonzero) {
+[[nodiscard]] tal::media::Pixels filled(int wide, int high, const std::vector<Point>& polygon, const Matrix& matrix = {}, Rule rule = Rule::nonzero) {
     Raster raster{tal::media::Size{static_cast<std::uint32_t>(wide), static_cast<std::uint32_t>(high)}, Blending::srgb};
     Pen pen{raster};
 
@@ -166,7 +166,7 @@ tal::media::Pixels filled(int wide, int high, const std::vector<Point>& polygon,
 }
 
 // `path` stroked white in `style` on a transparent raster of `wide` by `high` in sRGB.
-tal::media::Pixels stroked(int wide, int high, const Path& path, const Stroke& style, const Matrix& matrix = {}) {
+[[nodiscard]] tal::media::Pixels stroked(int wide, int high, const Path& path, const Stroke& style, const Matrix& matrix = {}) {
     Raster raster{tal::media::Size{static_cast<std::uint32_t>(wide), static_cast<std::uint32_t>(high)}, Blending::srgb};
     Pen pen{raster};
 
@@ -177,7 +177,7 @@ tal::media::Pixels stroked(int wide, int high, const Path& path, const Stroke& s
 }
 
 // The straight line from `from` to `to` as a path.
-Path segment(Point from, Point to) {
+[[nodiscard]] Path segment(Point from, Point to) {
     Path made;
 
     made.move(from);
@@ -188,7 +188,7 @@ Path segment(Point from, Point to) {
 
 // Whether the alphas of `one` and `other` are alike within `bytes` steps of a byte (the colours of
 // pixels all but clear being rounded far apart).
-bool covers_alike(const tal::media::Pixels& one, const tal::media::Pixels& other, int bytes) {
+[[nodiscard]] bool covers_alike(const tal::media::Pixels& one, const tal::media::Pixels& other, int bytes) {
     if (!(one.size() == other.size())) return false;
 
     const tal::Bytes& p = one.stills().front().rgba;
@@ -201,7 +201,7 @@ bool covers_alike(const tal::media::Pixels& one, const tal::media::Pixels& other
 }
 
 // Whether `one` and `other` are alike within `bytes` steps of a byte on every channel.
-bool alike(const tal::media::Pixels& one, const tal::media::Pixels& other, int bytes = 0) {
+[[nodiscard]] bool alike(const tal::media::Pixels& one, const tal::media::Pixels& other, int bytes = 0) {
     if (!(one.size() == other.size())) return false;
 
     const tal::Bytes& p = one.stills().front().rgba;
@@ -214,7 +214,7 @@ bool alike(const tal::media::Pixels& one, const tal::media::Pixels& other, int b
 }
 
 // A small image of `wide` by `high` whose pixel (x, y) is (40 x + 10, 60 y + 20, 100, 255).
-tal::media::Pixels ramp(std::uint32_t wide, std::uint32_t high, int alpha_of = 255) {
+[[nodiscard]] tal::media::Pixels ramp(std::uint32_t wide, std::uint32_t high, int alpha_of = 255) {
     tal::Bytes rgba(std::size_t{wide} * high * 4);
 
     for (std::uint32_t y = 0; y < high; ++y) {
@@ -239,7 +239,7 @@ tal::media::Pixels ramp(std::uint32_t wide, std::uint32_t high, int alpha_of = 2
 double light_of(double one) { return one <= 0.04045 ? one / 12.92 : std::pow((one + 0.055) / 1.055, 2.4); }
 
 // The linear value `one` (0 to 1) in sRGB.
-double srgb_of(double one) { return one <= 0.0031308 ? one * 12.92 : 1.055 * std::pow(one, 1 / 2.4) - 0.055; }
+[[nodiscard]] double srgb_of(double one) { return one <= 0.0031308 ? one * 12.92 : 1.055 * std::pow(one, 1 / 2.4) - 0.055; }
 
 }
 

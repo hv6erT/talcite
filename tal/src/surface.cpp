@@ -17,7 +17,7 @@ namespace {
 constexpr std::size_t most_damaged = 64;
 
 // The look `over` laid on `under`: a color it does not give stays, the attributes are its own.
-Look laid(const Look& under, const Look& over) {
+[[nodiscard]] Look laid(const Look& under, const Look& over) {
     Look made = over;
 
     if (!made.ink) made.ink = under.ink;
@@ -30,7 +30,7 @@ Look laid(const Look& under, const Look& over) {
 // holds a byte the terminal would act on, and a mark with nothing before it goes on a dotted
 // circle (U+25CC), as tal::text counts its cell, rather than joining whatever stands in the cell
 // to its left.
-std::string shown(std::string_view cluster) {
+[[nodiscard]] std::string shown(std::string_view cluster) {
     std::size_t at = 0;
     const std::optional<char32_t> one = text::decoded(cluster, at);
     std::string made;

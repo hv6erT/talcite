@@ -465,7 +465,7 @@ struct Answer {
 // it when the letter stands there, else at the first start of a word where it stands (so that "kd"
 // takes the K and the D of "Kopiuj do"), else at the first place where it stands. Spaces in the
 // query count for nothing. None when a letter is not found.
-std::optional<Answer> answered(std::string_view query, std::string_view text) {
+[[nodiscard]] std::optional<Answer> answered(std::string_view query, std::string_view text) {
     struct Letter {
         char32_t folded = 0;
         std::size_t from = 0;

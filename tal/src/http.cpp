@@ -52,10 +52,10 @@ constexpr std::size_t piece = 64 * 1024;
 constexpr std::size_t line_most = 4096;
 
 // The letter `one` in lowercase, ASCII only.
-char lowered(char one) { return one >= 'A' && one <= 'Z' ? static_cast<char>(one - 'A' + 'a') : one; }
+[[nodiscard]] char lowered(char one) { return one >= 'A' && one <= 'Z' ? static_cast<char>(one - 'A' + 'a') : one; }
 
 // `text` in lowercase, ASCII only.
-std::string lowered(std::string_view text) {
+[[nodiscard]] std::string lowered(std::string_view text) {
     std::string made{text};
 
     std::transform(made.begin(), made.end(), made.begin(), [](char one) { return lowered(one); });
@@ -64,12 +64,12 @@ std::string lowered(std::string_view text) {
 }
 
 // Whether `one` and `two` are equal ignoring ASCII case, as header names are compared.
-bool alike(std::string_view one, std::string_view two) {
+[[nodiscard]] bool alike(std::string_view one, std::string_view two) {
     return one.size() == two.size() && std::equal(one.begin(), one.end(), two.begin(), [](char a, char b) { return lowered(a) == lowered(b); });
 }
 
 // `text` without the spaces and tabs around it.
-std::string_view trimmed(std::string_view text) {
+[[nodiscard]] std::string_view trimmed(std::string_view text) {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
     while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.remove_suffix(1);
 
@@ -77,20 +77,20 @@ std::string_view trimmed(std::string_view text) {
 }
 
 // Whether `one` may stand in a header's name or a method (a token of RFC 9110).
-bool tokenish(char one) {
+[[nodiscard]] bool tokenish(char one) {
     if ((one >= 'a' && one <= 'z') || (one >= 'A' && one <= 'Z') || (one >= '0' && one <= '9')) return true;
 
     return std::string_view{"!#$%&'*+-.^_`|~"}.find(one) != std::string_view::npos;
 }
 
 // Whether `one` may stand in a request's target: visible ASCII; the caller encodes the rest (%20).
-bool visible(char one) { return one > ' ' && one < 0x7F; }
+[[nodiscard]] bool visible(char one) { return one > ' ' && one < 0x7F; }
 
 // The port of the scheme: 443 for HTTPS, 80 for HTTP.
-std::uint16_t fallback(bool secure) { return secure ? 443 : 80; }
+[[nodiscard]] std::uint16_t fallback(bool secure) { return secure ? 443 : 80; }
 
 // A port of the decimal `digits`, 1 to 65535; nothing for anything else.
-std::optional<std::uint16_t> ported(std::string_view digits) {
+[[nodiscard]] std::optional<std::uint16_t> ported(std::string_view digits) {
     unsigned made = 0;
     const auto [end, why] = std::from_chars(digits.data(), digits.data() + digits.size(), made);
 
@@ -101,7 +101,7 @@ std::optional<std::uint16_t> ported(std::string_view digits) {
 
 // Whether `host` may be the host of an address: a name or IPv4 of lowercase letters, digits, dots,
 // hyphens and underscores; IPv6 (`bracketed`) of hexadecimal digits, colons and dots.
-bool hosted(std::string_view host, bool bracketed) {
+[[nodiscard]] bool hosted(std::string_view host, bool bracketed) {
     if (host.empty()) return false;
 
     return std::all_of(host.begin(), host.end(), [bracketed](char one) {
@@ -113,7 +113,7 @@ bool hosted(std::string_view host, bool bracketed) {
 
 // The host of `one` as the Host header and the text write it: IPv6 in brackets, and the port only
 // when it is not the scheme's.
-std::string authority(const Url& one) {
+[[nodiscard]] std::string authority(const Url& one) {
     std::string made = one.host.find(':') != std::string::npos ? "[" + one.host + "]" : one.host;
 
     if (one.port != fallback(one.secure)) made += ":" + std::to_string(one.port);
@@ -141,7 +141,7 @@ Place place_of(const Url& one) { return Place{one.secure, one.host, one.port}; }
 
 // `work`, failing as overdue after `most` of silence.
 template <typename T>
-Task<T> silent(std::chrono::milliseconds most, Task<T> work) {
+[[nodiscard]] Task<T> silent(std::chrono::milliseconds most, Task<T> work) {
     try {
         if constexpr (std::is_void_v<T>) {
             co_await within(most, std::move(work));
@@ -155,7 +155,7 @@ Task<T> silent(std::chrono::milliseconds most, Task<T> work) {
 
 // Reads more of the connection into what is kept; false when the other side ended. An empty buffer,
 // as a body read through leaves it, takes what came whole instead of copying it.
-Task<bool> more(Wire wire, std::chrono::milliseconds quiet) {
+[[nodiscard]] Task<bool> more(Wire wire, std::chrono::milliseconds quiet) {
     Bytes got = co_await silent(quiet, wire->stream.read(piece));
 
     if (got.empty()) co_return false;
@@ -169,7 +169,7 @@ Task<bool> more(Wire wire, std::chrono::milliseconds quiet) {
 }
 
 // Where `what` begins in `in`, or npos.
-std::size_t found(const Bytes& in, std::string_view what) {
+[[nodiscard]] std::size_t found(const Bytes& in, std::string_view what) {
     const auto at = std::search(in.begin(), in.end(), what.begin(), what.end(), [](std::byte one, char two) { return one == static_cast<std::byte>(two); });
 
     return at == in.end() ? std::string::npos : static_cast<std::size_t>(at - in.begin());
@@ -177,7 +177,7 @@ std::size_t found(const Bytes& in, std::string_view what) {
 
 // What is kept up to `mark`, without it, taken out with it. A mark further than `most` is a limit
 // passed for the `head`, or a line too long, said before the rest comes.
-Task<std::string> until(Wire wire, std::string_view mark, std::size_t most, std::chrono::milliseconds quiet, bool head) {
+[[nodiscard]] Task<std::string> until(Wire wire, std::string_view mark, std::size_t most, std::chrono::milliseconds quiet, bool head) {
     for (;;) {
         if (const std::size_t at = found(wire->kept, mark); at != std::string::npos) {
             if (at > most) throw head ? Trouble{Kind::full, "The head of the answer is too large."} : Trouble{Kind::malformed, "A line of the answer is too long."};
@@ -264,7 +264,7 @@ Task<void> read_to_end(Wire wire, Sink& sink, std::chrono::milliseconds quiet) {
 
 // The size of a chunk from the line `line`: hexadecimal digits, extensions after a semicolon
 // skipped; anything else is malformed.
-std::uint64_t chunk_size(const std::string& line) {
+[[nodiscard]] std::uint64_t chunk_size(const std::string& line) {
     const std::string_view digits = trimmed(std::string_view{line}.substr(0, line.find(';')));
     std::uint64_t made = 0;
     const auto [end, why] = std::from_chars(digits.data(), digits.data() + digits.size(), made, 16);
@@ -309,7 +309,7 @@ struct Head {
 
 // The status line and the header lines of the head `head` (without the empty line that ends it);
 // anything that is not HTTP/1.x, a folded header among them, is malformed.
-Head parsed(const std::string& head) {
+[[nodiscard]] Head parsed(const std::string& head) {
     Head made;
     std::size_t at = head.find("\r\n");
     const std::string_view first = std::string_view{head}.substr(0, at);
@@ -345,7 +345,7 @@ Head parsed(const std::string& head) {
 }
 
 // The words of the list headers `name` (Connection, Transfer-Encoding) among `headers`, lowercase.
-std::vector<std::string> worded(const std::vector<Header>& headers, std::string_view name) {
+[[nodiscard]] std::vector<std::string> worded(const std::vector<Header>& headers, std::string_view name) {
     std::vector<std::string> made;
 
     for (const Header& one : headers) {
@@ -377,7 +377,7 @@ struct Frame {
 // How the body of `head` comes, for the request `method`: none for HEAD, 204 and 304; chunked when
 // Transfer-Encoding says so, and no other coding; otherwise Content-Length, one number within
 // `most`; and until the end without it.
-Frame framed(const Head& head, std::string_view method, std::uint64_t most) {
+[[nodiscard]] Frame framed(const Head& head, std::string_view method, std::uint64_t most) {
     if (method == "HEAD" || head.status == 204 || head.status == 304) return {Framing::none, 0};
 
     if (const std::vector<std::string> codings = worded(head.headers, "transfer-encoding"); !codings.empty()) {
@@ -409,7 +409,7 @@ Frame framed(const Head& head, std::string_view method, std::uint64_t most) {
 
 // Whether the connection may carry the next request: HTTP/1.1, no "Connection: close", a body
 // with an end of its own, and nothing left over.
-bool reusable(const Head& head, Framing how, const Line& line) {
+[[nodiscard]] bool reusable(const Head& head, Framing how, const Line& line) {
     if (!head.eleven || how == Framing::closing || !line.kept.empty()) return false;
 
     const std::vector<std::string> words = worded(head.headers, "connection");
@@ -418,14 +418,14 @@ bool reusable(const Head& head, Framing how, const Line& line) {
 }
 
 // The Proxy-Authorization line of `login`, Basic (RFC 7617), or nothing without one.
-std::string authorized(const std::string& login) {
+[[nodiscard]] std::string authorized(const std::string& login) {
     return login.empty() ? std::string{} : "Proxy-Authorization: Basic " + crypto::base64(std::as_bytes(std::span{login})) + "\r\n";
 }
 
 // The bytes of `request` on `line`: through a proxy over plain HTTP, the whole address in the
 // request line (RFC 9112, 3.2.2) and the proxy's login. The headers tal writes itself are not
 // taken from the caller.
-Bytes requested(const Request& request, const Line& line) {
+[[nodiscard]] Bytes requested(const Request& request, const Line& line) {
     std::string made = request.method + " " + (line.forwarded ? request.url.text() : request.url.target) + " HTTP/1.1\r\nHost: " + authority(request.url) + "\r\n";
 
     if (line.forwarded) made += authorized(line.login);
@@ -468,7 +468,7 @@ void check_request(const Request& request) {
 
 // The address `location` relative to `base`: whole, without a scheme (//host/...), from the root
 // (/...) or relative, where it takes the place of the last segment of the path.
-std::optional<Url> joined(const Url& base, std::string_view location) {
+[[nodiscard]] std::optional<Url> joined(const Url& base, std::string_view location) {
     if (location.find("://") != std::string_view::npos) return Url::parsed(location);
 
     if (location.substr(0, 2) == "//") return Url::parsed(std::string{base.secure ? "https:" : "http:"} + std::string{location});
@@ -491,7 +491,7 @@ std::optional<Url> joined(const Url& base, std::string_view location) {
 }
 
 // The value of the hexadecimal digit `one`, or -1.
-int nibble(char one) {
+[[nodiscard]] int nibble(char one) {
     if (one >= '0' && one <= '9') return one - '0';
     if (one >= 'a' && one <= 'f') return one - 'a' + 10;
     if (one >= 'A' && one <= 'F') return one - 'A' + 10;
@@ -500,7 +500,7 @@ int nibble(char one) {
 }
 
 // `text` with its %XX escapes decoded; a % without two digits stays as it is.
-std::string unescaped(std::string_view text) {
+[[nodiscard]] std::string unescaped(std::string_view text) {
     std::string made;
 
     for (std::size_t at = 0; at < text.size(); ++at) {
@@ -517,7 +517,7 @@ std::string unescaped(std::string_view text) {
 
 // A proxy of the notation `text`, such as http://user:password@proxy:3128/; without a scheme it is
 // HTTP, as in curl and wget. Another scheme (SOCKS) and a notation that is not one give nothing.
-std::optional<Gateway> gated(std::string_view text) {
+[[nodiscard]] std::optional<Gateway> gated(std::string_view text) {
     text = trimmed(text);
 
     if (text.empty()) return std::nullopt;
@@ -552,7 +552,7 @@ std::optional<Gateway> gated(std::string_view text) {
 // The exceptions of no_proxy in `text`: names apart by commas, semicolons or spaces, lowercase,
 // "*." shortened to "."; a port beside a name narrows nothing and goes, and IPv6 loses its
 // brackets.
-std::vector<std::string> bypassed(std::string_view text) {
+[[nodiscard]] std::vector<std::string> bypassed(std::string_view text) {
     std::vector<std::string> made;
 
     while (!text.empty()) {
@@ -578,7 +578,7 @@ std::vector<std::string> bypassed(std::string_view text) {
 }
 
 // The first of the variables `one` and `two` that is set and not empty, or nothing.
-std::string environment(const char* one, const char* two) {
+[[nodiscard]] std::string environment(const char* one, const char* two) {
     for (const char* name : {one, two}) {
         if (name == nullptr) continue;
 
@@ -589,7 +589,7 @@ std::string environment(const char* one, const char* two) {
 }
 
 // Whether `text` matches `pattern`, whose stars stand for any run of characters.
-bool matched(std::string_view pattern, std::string_view text) {
+[[nodiscard]] bool matched(std::string_view pattern, std::string_view text) {
     std::size_t p = 0;
     std::size_t t = 0;
     std::size_t star = std::string_view::npos;
@@ -813,7 +813,7 @@ namespace {
 using Kept = std::shared_ptr<Http::Held>;
 
 // The TLS of `held`: its own, or the program's; without either, HTTPS is unsupported.
-Port<Tls> securing(const Http::Held& held) {
+[[nodiscard]] Port<Tls> securing(const Http::Held& held) {
     if (held.tls) return Port<Tls>{held.tls.shared()};
 
     std::shared_ptr<Tls> found = defaults().get<Tls>();
@@ -854,7 +854,7 @@ Task<void> open_tunnel(Wire wire, Gateway gate, Url url, std::size_t head, std::
 // A new connection for `url`: straight, through a proxy with the whole address for HTTP, or
 // through its tunnel for HTTPS. Connecting, the tunnel and the handshake each have the limit of
 // silence.
-Task<Wire> dialed(Kept held, Url url) {
+[[nodiscard]] Task<Wire> dialed(Kept held, Url url) {
     const std::chrono::milliseconds quiet = held->limits.quiet;
     const Gateway* via = held->proxy.chosen(url);
     auto wire = std::make_shared<Line>();
@@ -908,7 +908,7 @@ struct Spill {
 
 // The first byte of a partial answer as its Content-Range says it ("bytes 100-199/200"), none
 // when it says something else.
-std::optional<std::uint64_t> range_start(const std::vector<Header>& headers) {
+[[nodiscard]] std::optional<std::uint64_t> range_start(const std::vector<Header>& headers) {
     for (const Header& one : headers) {
         if (!alike(one.name, "content-range")) continue;
 
@@ -930,7 +930,7 @@ std::optional<std::uint64_t> range_start(const std::vector<Header>& headers) {
 
 // What a later request can resume the answer by: its strong ETag, else its Last-Modified; nothing
 // for a weak ETag alone.
-std::string validator_of(const std::vector<Header>& headers) {
+[[nodiscard]] std::string validator_of(const std::vector<Header>& headers) {
     std::string modified;
 
     for (const Header& one : headers) {
@@ -972,7 +972,7 @@ Task<void> start_spill(Spill& spill, const Head& head) {
 // One exchange of `request` on `wire`: the request, the head (after one interim answer at most),
 // the body. The connection is kept for the next request when it can be, closed otherwise. With
 // `spill`, the body of a 2xx answer goes to its file; any other comes into memory.
-Task<Response> exchanged(Kept held, Request request, Wire wire, Spill* spill) {
+[[nodiscard]] Task<Response> exchanged(Kept held, Request request, Wire wire, Spill* spill) {
     const std::chrono::milliseconds quiet = held->limits.quiet;
 
     co_await silent(quiet, wire->stream.write(requested(request, *wire)));
@@ -1026,7 +1026,7 @@ Task<Response> exchanged(Kept held, Request request, Wire wire, Spill* spill) {
 // An exchange on the idle connection to the server, or on a new one. An idle connection that
 // failed before any of the answer came was only closed by the server meanwhile, and the request
 // goes again on a new one.
-Task<Response> attempted(Kept held, Request request, Spill* spill) {
+[[nodiscard]] Task<Response> attempted(Kept held, Request request, Spill* spill) {
     if (request.method == "GET" || request.method == "HEAD") {
         if (Wire idle = held->taken(place_of(request.url))) {
             try {
@@ -1045,12 +1045,12 @@ Task<Response> attempted(Kept held, Request request, Spill* spill) {
 }
 
 // Whether `status` is a redirect that is followed: 301, 302, 303, 307 or 308.
-bool redirecting(int status) { return status == 301 || status == 302 || status == 303 || status == 307 || status == 308; }
+[[nodiscard]] bool redirecting(int status) { return status == 301 || status == 302 || status == 303 || status == 307 || status == 308; }
 
 // `request` sent, with its redirects followed up to the limit; none goes from HTTPS to plain HTTP.
 // 307 and 308 repeat the method with its body, HEAD stays HEAD, and the rest become GET. A login
 // (Authorization, Cookie) follows only within the same scheme, host and port.
-Task<Response> fetched(Kept held, Request request, Spill* spill) {
+[[nodiscard]] Task<Response> fetched(Kept held, Request request, Spill* spill) {
     for (int hops = 0;; ++hops) {
         check_request(request);
 
@@ -1081,7 +1081,7 @@ Task<Response> fetched(Kept held, Request request, Spill* spill) {
 }
 
 // The tasks that take away the files beside downloads cut short, on the io pool.
-Scope& clearing() {
+[[nodiscard]] Scope& clearing() {
     static Scope one{io()};
 
     return one;
@@ -1108,7 +1108,7 @@ Aside::~Aside() {
 
 // How many bytes of an earlier attempt the file beside `into` holds with the validator they came
 // with, to ask for the rest; nothing without both.
-Task<std::pair<std::uint64_t, std::string>> earlier(const Aside& aside) {
+[[nodiscard]] Task<std::pair<std::uint64_t, std::string>> earlier(const Aside& aside) {
     std::pair<std::uint64_t, std::string> made{0, {}};
 
     try {
@@ -1130,7 +1130,7 @@ Task<std::pair<std::uint64_t, std::string>> earlier(const Aside& aside) {
 // validator of its answer (`<into>.part.tag`), when the answer had one, and the next download into
 // `into` asks for the rest (Range with If-Range); a server that gives the whole again starts the
 // file anew, and one that cannot give the rest (416) gets asked for the whole.
-Task<Response> downloading(Kept held, Request request, Path into, Progress* progress) {
+[[nodiscard]] Task<Response> downloading(Kept held, Request request, Path into, Progress* progress) {
     Aside aside;
 
     aside.where = into.parent() / (std::string{into.name()} + ".part");

@@ -20,7 +20,7 @@ using namespace std::chrono_literals;
 namespace {
 
 // This binary started again with the given arguments and run to its end.
-tal::Output again(std::vector<std::string> arguments) {
+[[nodiscard]] tal::Output again(std::vector<std::string> arguments) {
     tal::Loop loop;
     tal::Command made;
 

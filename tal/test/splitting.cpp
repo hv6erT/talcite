@@ -40,7 +40,7 @@ using tal::testing::Scene;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -51,7 +51,7 @@ bool throws(F what) {
 }
 
 // The lengths of the children of `split` along its axis, in order.
-std::vector<int> lengths(Split& split) {
+[[nodiscard]] std::vector<int> lengths(Split& split) {
     std::vector<int> made;
 
     for (Node& one : split.children()) made.push_back(*split.axis == Axis::horizontal ? one.area().size.wide : one.area().size.high);
@@ -73,7 +73,7 @@ private:
 };
 
 // Where the children of `split` start along its axis, in order.
-std::vector<int> starts(Split& split) {
+[[nodiscard]] std::vector<int> starts(Split& split) {
     std::vector<int> made;
 
     for (Node& one : split.children()) made.push_back(*split.axis == Axis::horizontal ? one.area().at.x : one.area().at.y);

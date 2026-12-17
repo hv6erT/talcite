@@ -1019,7 +1019,7 @@ constexpr std::array<Classed, 388> classes{{
 }};
 
 // The composites the decompositions make, ordered by the two characters they compose from.
-const std::vector<Decomposition>& composites() {
+[[nodiscard]] const std::vector<Decomposition>& composites() {
     static const std::vector<Decomposition> made = [] {
         std::vector<Decomposition> pairs;
 
@@ -1043,7 +1043,7 @@ constexpr char32_t trailing_count = 28;
 constexpr char32_t syllable_count = 11172;
 
 // The canonical combining class of `one`; zero for a starter.
-std::uint8_t class_of(char32_t one) {
+[[nodiscard]] std::uint8_t class_of(char32_t one) {
     const auto found = std::upper_bound(classes.begin(), classes.end(), one, [](char32_t code, const Classed& run) { return code < run.from; });
 
     return found != classes.begin() && one <= std::prev(found)->upto ? std::prev(found)->value : 0;
@@ -1078,7 +1078,7 @@ void decompose_into(char32_t one, std::u32string& into) {
 
 // The primary composite of `first` and `second` (a syllable of Hangul from its jamo too); none when
 // they do not compose.
-std::optional<char32_t> composite(char32_t first, char32_t second) {
+[[nodiscard]] std::optional<char32_t> composite(char32_t first, char32_t second) {
     if (first >= leadings && first < leadings + leading_count && second >= vowels && second < vowels + vowel_count)
         return syllables + ((first - leadings) * vowel_count + (second - vowels)) * trailing_count;
 

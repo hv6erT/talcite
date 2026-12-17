@@ -51,7 +51,7 @@ using tal::testing::Scene;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -131,7 +131,7 @@ struct Program {
     }
 
     // A new action shown as `text` with `letter`, whose runs are recorded.
-    std::shared_ptr<Action> action(std::string text, std::optional<char32_t> letter = std::nullopt) {
+    [[nodiscard]] std::shared_ptr<Action> action(std::string text, std::optional<char32_t> letter = std::nullopt) {
         auto made = std::make_shared<Action>(std::move(text), letter);
 
         note_run(made);
@@ -140,7 +140,7 @@ struct Program {
     }
 
     // Opens a modal form titled `title` with the answers `answers` and lets the scene lay it out.
-    Form& form(std::string title, const std::vector<std::shared_ptr<Action>>& answers) {
+    [[nodiscard]] Form& form(std::string title, const std::vector<std::shared_ptr<Action>>& answers) {
         auto made = std::make_shared<Form>(std::move(title));
 
         for (const auto& one : answers) made->answer(one);
@@ -1005,7 +1005,7 @@ TRIAL("Window: a shadow comes and goes with its class and moves with the window"
 namespace {
 
 // The row of the screen of `scene` holding `text` first, or -1.
-int row_of(Scene& scene, const std::string& text, int high) {
+[[nodiscard]] int row_of(Scene& scene, const std::string& text, int high) {
     for (int y = 0; y < high; ++y)
         if (scene.row(y).find(text) != std::string::npos) return y;
 

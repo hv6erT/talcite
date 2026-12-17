@@ -46,12 +46,12 @@ constexpr std::string_view macros[] = {"assert",  "cdecl",  "errno",  "far",    
 constexpr std::string_view ordinals[] = {"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"};
 
 // A problem in `file` at `line` and `column`.
-std::string located(std::string_view file, int line, int column, std::string_view why) {
+[[nodiscard]] std::string located(std::string_view file, int line, int column, std::string_view why) {
     return std::string{file} + ":" + std::to_string(line) + ":" + std::to_string(column) + ": " + std::string{why};
 }
 
 // The refusal `why` of the JSON reader for `file`: its "line L, column C: ..." made into a place.
-std::string refused(std::string_view file, const Trouble& why) {
+[[nodiscard]] std::string refused(std::string_view file, const Trouble& why) {
     const std::string_view said = why.what();
     int line = 0;
     int column = 0;
@@ -76,14 +76,14 @@ std::string refused(std::string_view file, const Trouble& why) {
 }
 
 // Whether `name` can name a text: small letters, digits, `_` and `-`, starting with a letter.
-bool usable(std::string_view name) {
+[[nodiscard]] bool usable(std::string_view name) {
     if (name.empty() || name.front() < 'a' || name.front() > 'z') return false;
 
     return std::all_of(name.begin(), name.end(), [](char one) { return (one >= 'a' && one <= 'z') || (one >= '0' && one <= '9') || one == '_' || one == '-'; });
 }
 
 // The C++ name of the name `name`: `-` is `_`, and a word of C++ or a macro takes `_` at the end.
-std::string mangled(std::string_view name) {
+[[nodiscard]] std::string mangled(std::string_view name) {
     std::string made{name};
 
     std::replace(made.begin(), made.end(), '-', '_');
@@ -97,7 +97,7 @@ std::string mangled(std::string_view name) {
 
 // Whether `space` can be the namespace of the texts, with its parts put in `parts`: C++ names
 // joined by "::", none of them a word of C++ or kept by C++, and not inside `std` or `tal`.
-bool spaced(std::string_view space, std::vector<std::string>& parts) {
+[[nodiscard]] bool spaced(std::string_view space, std::vector<std::string>& parts) {
     for (std::size_t from = 0;;) {
         const std::size_t to = space.find("::", from);
         const std::string_view part = space.substr(from, to == std::string_view::npos ? std::string_view::npos : to - from);
@@ -121,14 +121,14 @@ bool spaced(std::string_view space, std::vector<std::string>& parts) {
 }
 
 // The file name of the path `path`, without the folders before it.
-std::string_view base_name(std::string_view path) {
+[[nodiscard]] std::string_view base_name(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
 
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
 // The declaration of the function `name` for `entry`, without the semicolon or the body.
-std::string declared(const wording::Entry& entry, std::string_view name) {
+[[nodiscard]] std::string declared(const wording::Entry& entry, std::string_view name) {
     if (entry.shape == wording::Shape::letter) return "[[nodiscard]] char32_t " + std::string{name} + "()";
 
     std::string made = "[[nodiscard]] ::std::string " + std::string{name} + "(";
@@ -149,7 +149,7 @@ std::string declared(const wording::Entry& entry, std::string_view name) {
 }
 
 // The body of the function for `entry`, the text `index` of the dictionary of `space`.
-std::string body(const wording::Entry& entry, std::size_t index, std::string_view space) {
+[[nodiscard]] std::string body(const wording::Entry& entry, std::size_t index, std::string_view space) {
     const std::string dictionary = "::" + std::string{space} + "::dictionary()";
     const std::string place = std::to_string(index);
 
@@ -170,7 +170,7 @@ std::string body(const wording::Entry& entry, std::size_t index, std::string_vie
 // One line for each of `names` (`line` makes the line of the one at a place), in blocks of their
 // namespaces under `space`: a run of names of one namespace shares one block.
 template <typename Line>
-std::string blocks(const std::vector<std::vector<std::string>>& names, std::string_view space, Line line) {
+[[nodiscard]] std::string blocks(const std::vector<std::vector<std::string>>& names, std::string_view space, Line line) {
     std::string made;
     std::string open;
 
@@ -196,7 +196,7 @@ std::string blocks(const std::vector<std::vector<std::string>>& names, std::stri
 
 // The functions of `entries`, named `names`, in blocks of their namespaces under `space`: the
 // declarations, or the definitions when `defined` is true.
-std::string functions(const std::vector<wording::Entry>& entries, const std::vector<std::vector<std::string>>& names, std::string_view space,
+[[nodiscard]] std::string functions(const std::vector<wording::Entry>& entries, const std::vector<std::vector<std::string>>& names, std::string_view space,
                       bool defined) {
     return blocks(names, space, [&](std::size_t at) {
         return declared(entries[at], names[at].back()) + (defined ? " " + body(entries[at], at, space) + "\n" : std::string{";\n"});
@@ -221,7 +221,7 @@ bool read(const Source& source, json::Value& into, std::vector<std::string>& pro
 // be usable, no two may become one C++ name (`a-b` and `a_b`), and none at the top may take the
 // place of the function `reserved` of `space`. Each problem is told once, at the value of the
 // first road it hit.
-std::vector<std::vector<std::string>> named(const Source& source, const json::Value& document, const std::vector<std::vector<std::string>>& roads,
+[[nodiscard]] std::vector<std::vector<std::string>> named(const Source& source, const json::Value& document, const std::vector<std::vector<std::string>>& roads,
                                             std::string_view space, std::string_view reserved, std::vector<std::string>& problems) {
     std::map<std::pair<std::string, std::string>, std::string> taken{{{"", std::string{reserved}}, ""}};
     std::set<std::string> told;
@@ -261,7 +261,7 @@ std::vector<std::vector<std::string>> named(const Source& source, const json::Va
 
 // `text` as the elements of an array of bytes, 24 to a line, which no compiler limits as it does
 // string literals.
-std::string byted(std::string_view text) {
+[[nodiscard]] std::string byted(std::string_view text) {
     std::string made;
 
     for (std::size_t at = 0; at < text.size(); ++at) {

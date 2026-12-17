@@ -21,7 +21,7 @@ namespace tal::mosaicking {
 namespace {
 
 // The byte `one` as a number.
-constexpr std::uint8_t sample(std::byte one) { return std::to_integer<std::uint8_t>(one); }
+[[nodiscard]] constexpr std::uint8_t sample(std::byte one) { return std::to_integer<std::uint8_t>(one); }
 
 constexpr std::size_t bands = 4;
 

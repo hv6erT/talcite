@@ -64,7 +64,7 @@ using tal::testing::Scene;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -75,7 +75,7 @@ bool throws(F what) {
 }
 
 // Whether the row `said` begins with `start`.
-bool begins(const std::string& said, const std::string& start) { return said.rfind(start, 0) == 0; }
+[[nodiscard]] bool begins(const std::string& said, const std::string& start) { return said.rfind(start, 0) == 0; }
 
 // A view of `all` rows showing `shown` of them from `first`, for reckoning thumbs.
 class Reckoned : public tal::Scrollable {
@@ -83,13 +83,13 @@ public:
     Reckoned(std::size_t all, std::size_t shown, std::size_t first) : all_(all), shown_(shown), first_(first) {}
 
     // How many rows there are.
-    std::size_t extent() const override { return all_; }
+    [[nodiscard]] std::size_t extent() const override { return all_; }
 
     // How many show.
-    std::size_t window() const override { return shown_; }
+    [[nodiscard]] std::size_t window() const override { return shown_; }
 
     // The first shown.
-    std::size_t top() const override { return first_; }
+    [[nodiscard]] std::size_t top() const override { return first_; }
 
     // Shows from `row`.
     void set_top(std::size_t row) override { first_ = row; }
@@ -113,11 +113,11 @@ public:
     std::shared_ptr<std::size_t> asked = std::make_shared<std::size_t>(0);
 
     // How many rows there are.
-    std::size_t rows() const override { return data.size(); }
+    [[nodiscard]] std::size_t rows() const override { return data.size(); }
 
     // The text of a cell, or the special entry of the row's first column; a missing column is
     // empty.
-    Entry entry(std::size_t row, std::size_t column) const override {
+    [[nodiscard]] Entry entry(std::size_t row, std::size_t column) const override {
         ++*asked;
 
         if (column == 0 && special.contains(row)) return special.at(row);
@@ -162,7 +162,7 @@ public:
 
 private:
     // The cells of the row `row`.
-    static std::vector<std::string> made(std::size_t row, std::size_t columns) {
+    [[nodiscard]] static std::vector<std::string> made(std::size_t row, std::size_t columns) {
         if (columns == 1) return {"r" + std::to_string(row)};
 
         std::vector<std::string> cells;
@@ -194,7 +194,7 @@ struct Shown {
     }
 
     // How many entries the views asked for since the last call.
-    std::size_t asked() {
+    [[nodiscard]] std::size_t asked() {
         const std::size_t made = *rows->asked;
 
         *rows->asked = 0;
@@ -685,10 +685,10 @@ TRIAL("Tree: indents and marks, opened and closed by keys and clicks") {
         int asked = 0;
 
         // How many rows show.
-        std::size_t rows() const override { return lines.size(); }
+        [[nodiscard]] std::size_t rows() const override { return lines.size(); }
 
         // The text of a row.
-        Entry entry(std::size_t row, std::size_t column) const override {
+        [[nodiscard]] Entry entry(std::size_t row, std::size_t column) const override {
             (void)column;
 
             Entry made;
@@ -699,10 +699,10 @@ TRIAL("Tree: indents and marks, opened and closed by keys and clicks") {
         }
 
         // The depth of a row.
-        int depth(std::size_t row) const override { return lines[row].depth; }
+        [[nodiscard]] int depth(std::size_t row) const override { return lines[row].depth; }
 
         // The branch of a row.
-        Branch branch(std::size_t row) const override { return lines[row].branch; }
+        [[nodiscard]] Branch branch(std::size_t row) const override { return lines[row].branch; }
 
         // Opens a branch with its children (the root's two branches, a branch's two leaves), or
         // closes an open one, taking its children away.
@@ -834,10 +834,10 @@ TRIAL("Tree: the lines of the branches") {
         int asked = 0;
 
         // How many rows show.
-        std::size_t rows() const override { return lines.size(); }
+        [[nodiscard]] std::size_t rows() const override { return lines.size(); }
 
         // The text of a row.
-        Entry entry(std::size_t row, std::size_t column) const override {
+        [[nodiscard]] Entry entry(std::size_t row, std::size_t column) const override {
             (void)column;
 
             Entry made;
@@ -848,10 +848,10 @@ TRIAL("Tree: the lines of the branches") {
         }
 
         // The depth of a row.
-        int depth(std::size_t row) const override { return lines[row].depth; }
+        [[nodiscard]] int depth(std::size_t row) const override { return lines[row].depth; }
 
         // The branch of a row.
-        Branch branch(std::size_t row) const override { return lines[row].branch; }
+        [[nodiscard]] Branch branch(std::size_t row) const override { return lines[row].branch; }
 
         // Counts what it is asked to open or close.
         void open(std::size_t row, bool on) override {
@@ -1487,9 +1487,9 @@ TRIAL("List: the focus leaving the field, the cells of a list and of a tree") {
 
     class Deep : public TreeModel {
     public:
-        std::size_t rows() const override { return 2; }
+        [[nodiscard]] std::size_t rows() const override { return 2; }
 
-        Entry entry(std::size_t row, std::size_t column) const override {
+        [[nodiscard]] Entry entry(std::size_t row, std::size_t column) const override {
             (void)column;
 
             Entry made;
@@ -1499,9 +1499,9 @@ TRIAL("List: the focus leaving the field, the cells of a list and of a tree") {
             return made;
         }
 
-        int depth(std::size_t row) const override { return static_cast<int>(row); }
+        [[nodiscard]] int depth(std::size_t row) const override { return static_cast<int>(row); }
 
-        Branch branch(std::size_t row) const override { return row == 0 ? Branch::open : Branch::leaf; }
+        [[nodiscard]] Branch branch(std::size_t row) const override { return row == 0 ? Branch::open : Branch::leaf; }
 
         void open(std::size_t row, bool on) override {
             (void)row;

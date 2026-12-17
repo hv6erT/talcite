@@ -219,7 +219,7 @@ public:
 
     [[nodiscard]] Layout laid(const drawing::Font& font, drawing::Rect area) const;
 
-    Layout drawn(drawing::Pen& pen, const drawing::Font& font, drawing::Rect area) const;
+    [[nodiscard]] Layout drawn(drawing::Pen& pen, const drawing::Font& font, drawing::Rect area) const;
 };
 
 class Trace {

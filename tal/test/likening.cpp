@@ -2723,7 +2723,7 @@ const std::array<std::string_view, 1> c_third = {
 
 // The bytes of a sample, its pieces joined and taken back from base64.
 template <std::size_t many>
-Bytes unpacked(const std::array<std::string_view, many>& pieces) {
+[[nodiscard]] Bytes unpacked(const std::array<std::string_view, many>& pieces) {
     std::string whole;
 
     for (const std::string_view one : pieces) whole += one;

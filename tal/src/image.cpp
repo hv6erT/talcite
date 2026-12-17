@@ -27,7 +27,7 @@ namespace {
 
 // Whether the terminal takes pixels: it speaks sixel or kitty, and the cell has a known size,
 // without which there is no telling how many pixels to order. Otherwise characters.
-Graphics sharp(const Display& shown) {
+[[nodiscard]] Graphics sharp(const Display& shown) {
     if (shown.cell.wide <= 0 || shown.cell.high <= 0) return Graphics::none;
 
     return shown.graphics;
@@ -38,7 +38,7 @@ Graphics sharp(const Display& shown) {
 // circle comes out as an egg; a cell of unknown size (a zero) is taken as 1:2, as most are. The
 // whole width first and the height from it; when that does not fit, the height and the width from
 // it. Always at least one cell, since a picture of no cells is a picture nobody sees.
-Size fitting(media::Size image, Size room, Size cell) {
+[[nodiscard]] Size fitting(media::Size image, Size room, Size cell) {
     if (image.width == 0 || image.height == 0 || room.wide <= 0 || room.high <= 0) return {};
 
     const bool known = cell.wide > 0 && cell.high > 0;
@@ -60,7 +60,7 @@ Size fitting(media::Size image, Size room, Size cell) {
 // The cells the picture `image` takes at its own resolution: a cell's pixels each, or a cell's
 // grain of characters when the cell's size is not known. An unbounded room is bounded by it, so
 // that a picture is not blown up past its pixels just because nothing stops it.
-Size natural(media::Size image, Size cell, Size grain) {
+[[nodiscard]] Size natural(media::Size image, Size cell, Size grain) {
     const Size step = cell.wide > 0 && cell.high > 0 ? cell : grain;
 
     return {static_cast<int>((image.width + static_cast<std::uint32_t>(step.wide) - 1) / static_cast<std::uint32_t>(step.wide)),
@@ -68,7 +68,7 @@ Size natural(media::Size image, Size cell, Size grain) {
 }
 
 // The pixels of `room` cells of `step` pixels each.
-media::Size pixelled(Size room, Size step) {
+[[nodiscard]] media::Size pixelled(Size room, Size step) {
     return {static_cast<std::uint32_t>(room.wide * step.wide), static_cast<std::uint32_t>(room.high * step.high)};
 }
 

@@ -35,7 +35,7 @@ constexpr std::size_t glimpsed = 64 * 1024;
 
 // The layout of `channels` channels of FLAC in their default order (RFC 9639, 9.1.3), as MediaInfo
 // names it; none past eight.
-std::string flac_layout(unsigned channels) {
+[[nodiscard]] std::string flac_layout(unsigned channels) {
     static constexpr std::array<std::string_view, 8> layouts{"M", "L R", "L R C", "L R Ls Rs", "L R C Ls Rs", "L R C LFE Ls Rs", "L R C LFE Cb Ls Rs", "L R C LFE Lb Rb Ls Rs"};
 
     return channels >= 1 && channels <= layouts.size() ? std::string{layouts[channels - 1]} : std::string{};
@@ -43,7 +43,7 @@ std::string flac_layout(unsigned channels) {
 
 // The layout a WAVEFORMATEXTENSIBLE_CHANNEL_MASK names, hexadecimal or decimal: its speakers in the
 // order of their bits, as MediaInfo names them; none for a value that is no mask or names none.
-std::string masked_layout(std::string_view value) {
+[[nodiscard]] std::string masked_layout(std::string_view value) {
     static constexpr std::array<std::string_view, 18> speakers{"L", "R", "C", "LFE", "Lb", "Rb", "Lc", "Rc", "Cb", "Ls", "Rs", "Tc", "Tfl", "Tfc", "Tfr", "Tbl", "Tbc", "Tbr"};
     const bool hex = value.starts_with("0x") || value.starts_with("0X");
     std::uint32_t mask = 0;

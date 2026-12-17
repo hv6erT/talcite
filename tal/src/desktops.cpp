@@ -46,7 +46,7 @@ using text::trimmed;
 constexpr int most_weight = 1000;
 
 // The lines of the text, without their line ends.
-std::vector<std::string_view> lines_of(std::string_view text) {
+[[nodiscard]] std::vector<std::string_view> lines_of(std::string_view text) {
     std::vector<std::string_view> made;
 
     while (!text.empty()) {
@@ -63,7 +63,7 @@ std::vector<std::string_view> lines_of(std::string_view text) {
 }
 
 // The parts of the text between the separator, empty parts left out.
-std::vector<std::string> split(std::string_view text, char separator) {
+[[nodiscard]] std::vector<std::string> split(std::string_view text, char separator) {
     std::vector<std::string> made;
 
     while (!text.empty()) {
@@ -82,7 +82,7 @@ std::vector<std::string> split(std::string_view text, char separator) {
 
 // Whether the pattern's character class starting at `at` (just after '[') takes the byte; `at` ends
 // just after the closing ']'. A class with no closing bracket takes nothing.
-bool classed(std::string_view pattern, std::size_t& at, char one) {
+[[nodiscard]] bool classed(std::string_view pattern, std::size_t& at, char one) {
     bool negated = false;
 
     if (at < pattern.size() && (pattern[at] == '!' || pattern[at] == '^')) {
@@ -119,7 +119,7 @@ bool classed(std::string_view pattern, std::size_t& at, char one) {
 // Whether the name matches the glob as shell patterns do: '*' takes any run of bytes, '?' one byte,
 // '[...]' one byte of a class. The star backtracks to the last place it stood, which is enough for
 // patterns, since a later star can only take more.
-bool matched(std::string_view pattern, std::string_view name) {
+[[nodiscard]] bool matched(std::string_view pattern, std::string_view name) {
     std::size_t at = 0;
     std::size_t here = 0;
     std::size_t star = std::string_view::npos;
@@ -164,7 +164,7 @@ bool matched(std::string_view pattern, std::string_view name) {
 
 // The value of a string key in a desktop file with its escapes resolved: \s, \n, \t, \r and \\.
 // A backslash before anything else stays, as the specification leaves that undefined.
-std::string unescaped(std::string_view value) {
+[[nodiscard]] std::string unescaped(std::string_view value) {
     std::string made;
 
     for (std::size_t at = 0; at < value.size(); ++at) {
@@ -190,11 +190,11 @@ std::string unescaped(std::string_view value) {
 }
 
 // A boolean value of a desktop file: only "true" is true.
-bool truth(std::string_view value) { return trimmed(value) == "true"; }
+[[nodiscard]] bool truth(std::string_view value) { return trimmed(value) == "true"; }
 
 // The groups of an ini-like file (mimeapps.list, mimeinfo.cache, a desktop file): for each line of
 // the given group, the key and the value, both trimmed; comments and other groups left out.
-std::vector<std::pair<std::string_view, std::string_view>> grouped(std::string_view text, std::string_view group) {
+[[nodiscard]] std::vector<std::pair<std::string_view, std::string_view>> grouped(std::string_view text, std::string_view group) {
     std::vector<std::pair<std::string_view, std::string_view>> made;
     bool inside = false;
 
@@ -222,7 +222,7 @@ std::vector<std::pair<std::string_view, std::string_view>> grouped(std::string_v
 
 // The lists of one group of a mimeapps.list or mimeinfo.cache: type to desktop file ids, in the
 // order written. A type written twice keeps both lists, the first one first.
-Lists listed(std::string_view text, std::string_view group) {
+[[nodiscard]] Lists listed(std::string_view text, std::string_view group) {
     Lists made;
 
     for (const auto& [key, value] : grouped(text, group)) {
@@ -237,7 +237,7 @@ Lists listed(std::string_view text, std::string_view group) {
 // The locale's candidates for a localized key, best first, as the Desktop Entry specification
 // orders them: lang_COUNTRY@MODIFIER, lang_COUNTRY, lang@MODIFIER, lang. The encoding (".UTF-8")
 // plays no part. "C" and "POSIX" have none.
-std::vector<std::string> candidates(std::string_view locale) {
+[[nodiscard]] std::vector<std::string> candidates(std::string_view locale) {
     std::string_view rest = locale;
     std::string_view modifier;
 
@@ -271,7 +271,7 @@ std::vector<std::string> candidates(std::string_view locale) {
 }
 
 // The little-endian number of `size` bytes at `at`.
-std::uint32_t little(std::span<const std::byte> bytes, std::size_t at, std::size_t size) {
+[[nodiscard]] std::uint32_t little(std::span<const std::byte> bytes, std::size_t at, std::size_t size) {
     std::uint32_t made = 0;
 
     for (std::size_t one = size; one > 0; --one) made = (made << 8U) | std::to_integer<std::uint32_t>(bytes[at + one - 1]);
@@ -280,7 +280,7 @@ std::uint32_t little(std::span<const std::byte> bytes, std::size_t at, std::size
 }
 
 // Whether the bytes start with the given ones.
-bool begins(std::span<const std::byte> bytes, std::initializer_list<unsigned char> with) {
+[[nodiscard]] bool begins(std::span<const std::byte> bytes, std::initializer_list<unsigned char> with) {
     if (bytes.size() < with.size()) return false;
 
     return std::equal(with.begin(), with.end(), bytes.begin(), [](unsigned char one, std::byte other) { return std::byte{one} == other; });
@@ -288,7 +288,7 @@ bool begins(std::span<const std::byte> bytes, std::initializer_list<unsigned cha
 
 // One directory of an XDG list: the variable's value when it is an absolute path, otherwise the
 // default under the home folder, or nothing without a home.
-std::optional<Path> homed(const std::optional<std::string>& given, const std::optional<std::string>& home, std::string_view fallback) {
+[[nodiscard]] std::optional<Path> homed(const std::optional<std::string>& given, const std::optional<std::string>& home, std::string_view fallback) {
     if (given.has_value() && !given->empty() && given->front() == '/') return Path{*given};
 
     if (!home.has_value() || home->empty()) return std::nullopt;
@@ -298,7 +298,7 @@ std::optional<Path> homed(const std::optional<std::string>& given, const std::op
 
 // The directories of an XDG list variable: its absolute entries, or the default list when it is
 // unset or has none.
-std::vector<Path> listed_dirs(const std::optional<std::string>& given, std::string_view fallback) {
+[[nodiscard]] std::vector<Path> listed_dirs(const std::optional<std::string>& given, std::string_view fallback) {
     std::vector<Path> made;
 
     if (given.has_value())

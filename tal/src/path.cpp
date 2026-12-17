@@ -39,7 +39,7 @@ std::size_t root_length(std::string_view text) {
 
 // The path in its one stored form: separators as '/', no empty or "." names, no separator at the
 // end but the root's own; ".." stays, since resolving it needs the disk.
-std::string normalized(std::string_view given) {
+[[nodiscard]] std::string normalized(std::string_view given) {
     std::string text{given};
 
     if constexpr (windows)

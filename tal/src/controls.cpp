@@ -22,7 +22,7 @@ namespace {
 // The edges of a button from the glyphs `glyph` gives: "button.left" and "button.right", within
 // them for the primary button "button.primary.left" and "button.primary.right".
 template <typename Glyphs>
-std::pair<std::string, std::string> edged(bool primary, Glyphs glyph) {
+[[nodiscard]] std::pair<std::string, std::string> edged(bool primary, Glyphs glyph) {
     std::string left{glyph("button.left")};
     std::string right{glyph("button.right")};
 
@@ -56,7 +56,7 @@ bool lettered(std::string_view cluster, std::optional<char32_t> letter) {
 
 // Writes `said` at `at`, its first cluster that is `letter` in `marked` and the rest in `plain`;
 // returns how many columns it took.
-int spelled(Canvas& onto, Spot at, std::string_view said, std::optional<char32_t> letter, const Look& plain, const Look& marked,
+[[nodiscard]] int spelled(Canvas& onto, Spot at, std::string_view said, std::optional<char32_t> letter, const Look& plain, const Look& marked,
             text::Rendering how) {
     bool found = false;
     int x = at.x;

@@ -22,7 +22,7 @@ namespace tal::rendering {
 namespace {
 
 // The number of `much` bytes at `at` of `from`, little-endian.
-std::uint64_t little(std::span<const std::byte> from, std::size_t at, std::size_t much) {
+[[nodiscard]] std::uint64_t little(std::span<const std::byte> from, std::size_t at, std::size_t much) {
     std::uint64_t made = 0;
 
     for (std::size_t one = much; one > 0; --one) made = (made << 8) | std::to_integer<std::uint64_t>(from[at + one - 1]);
@@ -309,7 +309,7 @@ namespace {
 
 // A text of what a process said of a view, at most `widest_said` bytes. Throws `Trouble`
 // malformed for a longer one.
-std::string said(Reading& from) {
+[[nodiscard]] std::string said(Reading& from) {
     std::string made = from.text();
 
     if (made.size() > widest_said) throw Trouble{Kind::malformed, "The renderer broke the protocol: a title or an address longer than 64 KiB."};

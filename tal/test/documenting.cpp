@@ -175,7 +175,7 @@ public:
     explicit Tallied(Bytes given) : held_(std::move(given)) {}
 
     // The size of the bytes.
-    tal::Task<std::uint64_t> size() override { return held_.size(); }
+    [[nodiscard]] tal::Task<std::uint64_t> size() override { return held_.size(); }
 
     // What the bytes have of `much` from `at`, its length counted.
     tal::Task<Bytes> read(std::uint64_t at, std::size_t much) override {

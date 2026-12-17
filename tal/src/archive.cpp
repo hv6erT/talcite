@@ -147,7 +147,7 @@ constexpr std::size_t local_size = 30;
 
 // Whether the in-archive name `inner` is `folder` or lies in it; everything lies in the root, the
 // empty name. Names compare exactly, as archives hold them.
-bool inside(const Path& inner, const Path& folder) {
+[[nodiscard]] bool inside(const Path& inner, const Path& folder) {
     if (folder.empty()) return true;
 
     const std::string_view mine = inner.stored();
@@ -157,7 +157,7 @@ bool inside(const Path& inner, const Path& folder) {
 }
 
 // `inner` relative to `folder`, in which it lies.
-std::string_view below(const Path& inner, const Path& folder) { return folder.empty() ? inner.stored() : inner.stored().substr(folder.stored().size() + 1); }
+[[nodiscard]] std::string_view below(const Path& inner, const Path& folder) { return folder.empty() ? inner.stored() : inner.stored().substr(folder.stored().size() + 1); }
 
 // The archive's table made whole: entries without a name (the root itself, "./") left out, of two
 // with one name the later in the place of the earlier, and every folder that the names imply but no
@@ -210,7 +210,7 @@ void finish_table(Archive::Held& held) {
 }
 
 // A free name beside `taken`: "name (2).ext", "name (3).ext" and so on.
-Task<Path> renamed(Path taken) {
+[[nodiscard]] Task<Path> renamed(Path taken) {
     const std::string stem{taken.stem()};
     const std::string extension = taken.extension().empty() ? std::string{} : "." + std::string{taken.extension()};
 
@@ -289,7 +289,7 @@ class Unzipping final : public Pump {
 public:
     // The member `which` of `held` in `file` of `size` bytes; its data starts after its local
     // header, which must be there.
-    static Task<std::unique_ptr<Unzipping>> started(const Archive::Held& held, fs::File file, std::uint64_t size, std::size_t which) {
+    [[nodiscard]] static Task<std::unique_ptr<Unzipping>> started(const Archive::Held& held, fs::File file, std::uint64_t size, std::size_t which) {
         auto made = std::unique_ptr<Unzipping>(new Unzipping(held, file, which));
         const Spot& spot = held.spots[which];
 
@@ -410,7 +410,7 @@ struct Plan {
 // The picks `picks` laid over the members of `held`: a file goes where its pick says, a folder (the
 // root, an empty name, too) goes there with everything under it, each in its place below. A pick
 // that names nothing in the archive is missing.
-Plan planned(const Archive::Held& held, const std::vector<Pick>& picks) {
+[[nodiscard]] Plan planned(const Archive::Held& held, const std::vector<Pick>& picks) {
     Plan made;
 
     for (const Pick& pick : picks) {
@@ -539,7 +539,7 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
 
 // The extraction of `given` from `held` by `how`, counted in `progress`; the members left out as
 // refused.
-Task<std::vector<Member>> extracting(std::shared_ptr<Archive::Held> held, std::vector<Pick> given, fs::Conflict how, Progress* progress) {
+[[nodiscard]] Task<std::vector<Member>> extracting(std::shared_ptr<Archive::Held> held, std::vector<Pick> given, fs::Conflict how, Progress* progress) {
     std::vector<Pick> picks;
     bool whole = true;
 

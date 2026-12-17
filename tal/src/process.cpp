@@ -19,7 +19,7 @@ namespace {
 
 // Writes the input to a program and ends it; a program that stops reading early does not make the
 // run fail, it has what it needs.
-Task<int> fed(Stream input, Bytes given) {
+[[nodiscard]] Task<int> fed(Stream input, Bytes given) {
     try {
         if (!given.empty()) co_await input.write(std::move(given));
     } catch (const Trouble& why) {
@@ -196,7 +196,7 @@ struct Sink : Channel {
 Stream ended_stream() { return detail::piped().first; }
 
 // The writing end of a stream nobody reads.
-Stream deaf_stream() {
+[[nodiscard]] Stream deaf_stream() {
     auto [reading, writing] = detail::piped();
 
     reading.close();

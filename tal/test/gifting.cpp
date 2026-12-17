@@ -31,7 +31,7 @@ using tal::media::Size;
 using tal::media::Still;
 
 // Bytes from a string of lower-case hexadecimal digits, the form in which the samples are kept.
-Bytes lump(std::string_view hex) {
+[[nodiscard]] Bytes lump(std::string_view hex) {
     Bytes made;
 
     made.reserve(hex.size() / 2);
@@ -64,14 +64,14 @@ Tone at(const Pixels& one, std::uint32_t x, std::uint32_t y, std::size_t still =
 
 // The image `given` decoded whole, at most `most` frames (all when zero), by our decoder of GIF
 // alone.
-Pixels pixels(const Bytes& given, std::size_t most = 0) {
+[[nodiscard]] Pixels pixels(const Bytes& given, std::size_t most = 0) {
     tal::Loop loop;
 
     return tal::wait(loop, tal::media::decoded(given, Size{}, tal::Optional<tal::media::Decoding>{tal::media::Decoding::gif()}, most));
 }
 
 // What decoding `given` threw: its kind and message, or "none".
-std::string refusal(const Bytes& given) {
+[[nodiscard]] std::string refusal(const Bytes& given) {
     try {
         (void)pixels(given);
     } catch (const tal::Trouble& why) {
@@ -82,7 +82,7 @@ std::string refusal(const Bytes& given) {
 }
 
 // The delay of frame number `still` of `one`, in milliseconds.
-long long after(const Pixels& one, std::size_t still) { return one.stills()[still].after.count(); }
+[[nodiscard]] long long after(const Pixels& one, std::size_t still) { return one.stills()[still].after.count(); }
 
 constexpr std::string_view plain =
     "47494638376107000500810000000000ff000000ff000000ff2c0000000007000500000816000104103040a0"

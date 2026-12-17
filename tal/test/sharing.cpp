@@ -37,7 +37,7 @@ namespace sharing = tal::fs::sharing;
 
 // The kind of trouble `work` ended in, or "none".
 template <typename T>
-std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -48,10 +48,10 @@ std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
 }
 
 // The kind `kind` as spoken.
-std::string named(Kind kind) { return std::string{tal::spoken(kind)}; }
+[[nodiscard]] std::string named(Kind kind) { return std::string{tal::spoken(kind)}; }
 
 // The share `one` as people write it, or "none".
-std::string shown(const std::optional<Share>& one) {
+[[nodiscard]] std::string shown(const std::optional<Share>& one) {
     if (!one) return "none";
 
     return one->server + "|" + one->name + "|" + one->rest + "|" + one->user;

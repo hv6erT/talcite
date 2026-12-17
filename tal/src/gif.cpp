@@ -82,7 +82,7 @@ struct Reader {
 
     // A little-endian 16-bit number, the byte order of every GIF field; a byte past the end counts
     // as zero.
-    unsigned word() {
+    [[nodiscard]] unsigned word() {
         const unsigned low = byte();
 
         return low | (static_cast<unsigned>(byte()) << 8);

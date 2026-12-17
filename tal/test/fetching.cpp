@@ -57,7 +57,7 @@ struct Reply {
 using Script = std::function<Reply(const std::string& request, std::size_t nth)>;
 
 // The value of the header `name` in the request `request`, as the trials write them, or nothing.
-std::optional<std::string> told(const std::string& request, std::string_view name) {
+[[nodiscard]] std::optional<std::string> told(const std::string& request, std::string_view name) {
     const std::string wanted = "\r\n" + std::string{name} + ": ";
     const std::size_t at = request.find(wanted);
 
@@ -69,7 +69,7 @@ std::optional<std::string> told(const std::string& request, std::string_view nam
 }
 
 // The value of the header `name` in the request `request`, or "none".
-std::string said(const std::string& request, std::string_view name) { return told(request, name).value_or("none"); }
+[[nodiscard]] std::string said(const std::string& request, std::string_view name) { return told(request, name).value_or("none"); }
 
 // A server on the loopback that answers each request with what its script gives, and keeps the
 // requests it heard and how many connections came; over the TLS of `turning.cpp` when `secure`.
@@ -186,7 +186,7 @@ std::string answer(int status, const std::string& body = {}, const std::string& 
 }
 
 // The request of `method` for `url`.
-Request asking(Url url, std::string method = "GET") {
+[[nodiscard]] Request asking(Url url, std::string method = "GET") {
     Request made;
 
     made.method = std::move(method);
@@ -196,14 +196,14 @@ Request asking(Url url, std::string method = "GET") {
 }
 
 // A client without TLS and without a proxy, within `most`.
-Http plain(Limits most = {}) { return Http{tal::Optional<tal::net::Tls>{}, most, Proxy{}}; }
+[[nodiscard]] Http plain(Limits most = {}) { return Http{tal::Optional<tal::net::Tls>{}, most, Proxy{}}; }
 
 // A client with the TLS of `turning.cpp`, without a proxy, within `most`.
-Http turning(Limits most = {}) { return Http{tal::Optional<tal::net::Tls>{turned().shared()}, most, Proxy{}}; }
+[[nodiscard]] Http turning(Limits most = {}) { return Http{tal::Optional<tal::net::Tls>{turned().shared()}, most, Proxy{}}; }
 
 // The kind of trouble `work` fails with, as spoken, or "none".
 template <typename T>
-std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -214,10 +214,10 @@ std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
 }
 
 // The kind `kind` as spoken.
-std::string named(tal::Kind kind) { return std::string{tal::spoken(kind)}; }
+[[nodiscard]] std::string named(tal::Kind kind) { return std::string{tal::spoken(kind)}; }
 
 // 300 000 bytes that differ from place to place, more than one read takes.
-const std::string& large() {
+[[nodiscard]] const std::string& large() {
     static const std::string made = [] {
         std::string text(300000, ' ');
 
@@ -230,10 +230,10 @@ const std::string& large() {
 }
 
 // The text of the body of `got`.
-std::string body(const Response& got) { return tal::text::of(got.body); }
+[[nodiscard]] std::string body(const Response& got) { return tal::text::of(got.body); }
 
 // Whether `request` begins with `start`.
-bool begins(const std::string& request, std::string_view start) { return request.rfind(start, 0) == 0; }
+[[nodiscard]] bool begins(const std::string& request, std::string_view start) { return request.rfind(start, 0) == 0; }
 
 // The program's files in memory while it lives.
 struct Remembering {
@@ -248,10 +248,10 @@ struct Remembering {
 };
 
 // Whether the file `where` is there.
-bool there(tal::Loop& loop, const Path& where) { return tal::wait(loop, tal::fs::look(where)).has_value(); }
+[[nodiscard]] bool there(tal::Loop& loop, const Path& where) { return tal::wait(loop, tal::fs::look(where)).has_value(); }
 
 // The host of the proxy `one`, or "none".
-std::string host_of(const std::optional<tal::net::Gateway>& one) { return one ? one->url.host : std::string{"none"}; }
+[[nodiscard]] std::string host_of(const std::optional<tal::net::Gateway>& one) { return one ? one->url.host : std::string{"none"}; }
 
 // A variable of the environment set for a trial, and put back as it was after.
 class Variable {

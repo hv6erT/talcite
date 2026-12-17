@@ -307,7 +307,7 @@ Facet facet_from(const BY_HANDLE_FILE_INFORMATION& told) {
 #else
 
 // The facet from what `stat` tells.
-Facet facet_from(const struct stat& told) {
+[[nodiscard]] Facet facet_from(const struct stat& told) {
 #ifdef __APPLE__
     const timespec& when = told.st_mtimespec;
 #else

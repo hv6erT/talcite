@@ -24,7 +24,7 @@ using namespace tal::generating;
 constexpr std::string_view program = "tal-texts";
 
 // Makes the header and the source of the texts.
-int generate(const std::vector<std::string>& given) {
+[[nodiscard]] int generate(const std::vector<std::string>& given) {
     const std::optional<Source> english = sourced(program, given[0]);
 
     if (!english) return 1;

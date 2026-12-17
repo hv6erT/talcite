@@ -68,11 +68,11 @@ constexpr bool windows = false;
 #endif
 
 // Whether the program runs over ssh.
-bool remote(const Console& from) { return from.variable("SSH_CONNECTION").has_value() || from.variable("SSH_TTY").has_value(); }
+[[nodiscard]] bool remote(const Console& from) { return from.variable("SSH_CONNECTION").has_value() || from.variable("SSH_TTY").has_value(); }
 
 // Whether there is a graphical session for a window: not over ssh, always on Windows, and
 // elsewhere when X or Wayland says so.
-bool windowed(const Console& from) {
+[[nodiscard]] bool windowed(const Console& from) {
     if (remote(from)) return false;
 
     if constexpr (windows) return true;
@@ -82,7 +82,7 @@ bool windowed(const Console& from) {
 
 // The path as the system writes it in a command line: with backslashes on Windows, its own bytes
 // elsewhere.
-std::string spelled(const Path& one) {
+[[nodiscard]] std::string spelled(const Path& one) {
     if constexpr (!windows) return std::string{one.stored()};
 
     std::string made = one.text();
@@ -93,7 +93,7 @@ std::string spelled(const Path& one) {
 }
 
 // The first bytes of a file, up to `peeked`; empty when it cannot be read.
-Task<Bytes> head_of(Port<fs::Files> files, Path file) {
+[[nodiscard]] Task<Bytes> head_of(Port<fs::Files> files, Path file) {
     try {
         Task<std::optional<Bytes>> reading = files->read(file, fs::Range{0, peeked});
         std::optional<Bytes> got = co_await std::move(reading);
@@ -105,7 +105,7 @@ Task<Bytes> head_of(Port<fs::Files> files, Path file) {
 }
 
 // The whole text of a file; nothing when it cannot be read.
-Task<std::optional<std::string>> text_of(Port<fs::Files> files, Path file) {
+[[nodiscard]] Task<std::optional<std::string>> text_of(Port<fs::Files> files, Path file) {
     try {
         Task<std::optional<Bytes>> reading = files->read(file);
         const std::optional<Bytes> got = co_await std::move(reading);
@@ -119,7 +119,7 @@ Task<std::optional<std::string>> text_of(Port<fs::Files> files, Path file) {
 }
 
 // A program started in the file's folder with the file as its only argument, let loose.
-Command plainly(const Path& program, const Path& file) {
+[[nodiscard]] Command plainly(const Path& program, const Path& file) {
     Command made;
 
     made.program = program;
@@ -131,7 +131,7 @@ Command plainly(const Path& program, const Path& file) {
 }
 
 // Starts the command, which is let loose (`Mode::detached`), through `processes`: opened.
-Task<Opened> loosed(Port<Processes> processes, Command what) {
+[[nodiscard]] Task<Opened> loosed(Port<Processes> processes, Command what) {
     Task<Process> starting = processes->start(std::move(what));
 
     (void)co_await std::move(starting);
@@ -372,7 +372,7 @@ void pick_program(const Path& file) {
 #else
 
 // The entry at `file`; nothing when there is none.
-Task<std::optional<fs::Entry>> entry_at(Port<fs::Files> files, Path file) {
+[[nodiscard]] Task<std::optional<fs::Entry>> entry_at(Port<fs::Files> files, Path file) {
     try {
         Task<std::optional<fs::Entry>> looking = files->look(file);
 
@@ -383,10 +383,10 @@ Task<std::optional<fs::Entry>> entry_at(Port<fs::Files> files, Path file) {
 }
 
 // Whether the entry is a file, itself or behind a link.
-bool filed(const fs::Entry& one) { return one.type == fs::Type::file || (one.type == fs::Type::link && one.reach == fs::Type::file); }
+[[nodiscard]] bool filed(const fs::Entry& one) { return one.type == fs::Type::file || (one.type == fs::Type::link && one.reach == fs::Type::file); }
 
 // Whether anyone may run the entry.
-bool runs(const fs::Entry& one) { return one.rights.has_value() && (*one.rights & 0111U) != 0; }
+[[nodiscard]] bool runs(const fs::Entry& one) { return one.rights.has_value() && (*one.rights & 0111U) != 0; }
 
 // What the Linux desktop reads, from the console's variables: the XDG directories, the locale of
 // names (LC_ALL, then LC_MESSAGES, then LANG, as gettext orders them) and PATH for TryExec.
@@ -398,7 +398,7 @@ struct Seen {
 };
 
 // What the console says.
-Seen seen_from(const Console& from) {
+[[nodiscard]] Seen seen_from(const Console& from) {
     Seen made;
 
     made.environment.home = from.variable("HOME");
@@ -451,7 +451,7 @@ public:
     }
 
     // The type of a name by the globs alone; nothing when no glob knows it.
-    Task<std::optional<std::string>> named(std::string name) {
+    [[nodiscard]] Task<std::optional<std::string>> named(std::string name) {
         if (!globs_) {
             globs_.emplace();
 
@@ -473,7 +473,7 @@ public:
     // folder, and text/plain under every text/ type, as the specification makes every text a
     // plain text. application/octet-stream, the parent of all, is left out, as it would offer a
     // hex editor for everything.
-    Task<std::vector<std::string>> lineage(std::string type) {
+    [[nodiscard]] Task<std::vector<std::string>> lineage(std::string type) {
         if (!parents_) {
             parents_.emplace();
 
@@ -507,7 +507,7 @@ public:
     }
 
     // The defaults of the type from every mimeapps.list, most important first.
-    Task<std::vector<std::string>> defaults_of(std::string type) {
+    [[nodiscard]] Task<std::vector<std::string>> defaults_of(std::string type) {
         co_await load_lists();
 
         std::vector<std::string> made;
@@ -523,7 +523,7 @@ public:
     // The programs associated with the type: the added associations of each mimeapps.list in
     // order, then the caches of the applications folders, without what a list of higher or equal
     // importance removed. A removal reaches only the lists below its own and the caches.
-    Task<std::vector<std::string>> associated(std::string type) {
+    [[nodiscard]] Task<std::vector<std::string>> associated(std::string type) {
         co_await load_lists();
         co_await load_caches();
 
@@ -551,7 +551,7 @@ public:
     // first applications folder that has the file, also under a subfolder, which the id writes with
     // a dash ("kde4-dolphin.desktop" is kde4/dolphin.desktop). Nothing when it is missing, deleted
     // (Hidden), no application, without a command line, or when its TryExec program is not there.
-    Task<std::optional<Installed>> installed(std::string id) {
+    [[nodiscard]] Task<std::optional<Installed>> installed(std::string id) {
         if (const auto found = known_.find(id); found != known_.end()) co_return found->second;
 
         std::optional<Installed> made;
@@ -580,7 +580,7 @@ public:
     // each type its defaults, then its associated programs, the first one installed, before its
     // parent is asked, so that a program made for the type wins over the default of a broader one
     // (a reader of .nfo files over the plain text editor).
-    Task<std::optional<std::pair<std::string, Installed>>> chosen_for(std::vector<std::string> line) {
+    [[nodiscard]] Task<std::optional<std::pair<std::string, Installed>>> chosen_for(std::vector<std::string> line) {
         for (const std::string& type : line) {
             std::vector<std::string> ids = co_await defaults_of(type);
             std::vector<std::string> more = co_await associated(type);
@@ -600,7 +600,7 @@ public:
     // The programs of a type and the types it descends from (`line`, nearest first): the default
     // one first and marked `preferred`; then, type by type, the defaults and the associated
     // programs, each once, without those hidden from lists (NoDisplay).
-    Task<std::vector<Application>> offered(std::vector<std::string> line) {
+    [[nodiscard]] Task<std::vector<Application>> offered(std::vector<std::string> line) {
         std::vector<Application> made;
         std::set<std::string, std::less<>> taken;
 
@@ -718,7 +718,7 @@ private:
 
     // Whether a program named in TryExec is there: a path anyone may run, or a name found so in a
     // folder of PATH.
-    Task<bool> present(std::string program) {
+    [[nodiscard]] Task<bool> present(std::string program) const {
         if (program.find('/') != std::string::npos) co_return co_await executable(Path{program});
 
         std::string_view rest = seen_.path;
@@ -740,7 +740,7 @@ private:
     }
 
     // Whether the file is there and anyone may run it.
-    Task<bool> executable(Path file) {
+    [[nodiscard]] Task<bool> executable(Path file) const {
         const std::optional<fs::Entry> found = co_await entry_at(files_, file);
 
         co_return found && filed(*found) && runs(*found);
@@ -759,7 +759,7 @@ private:
 // The command line of an installed program for the file (none for a launcher started by itself),
 // started in the file's folder, or in the entry's when there is no file. Nothing when the Exec line
 // cannot be read.
-std::optional<Command> commanded(const Installed& one, const Path& file) {
+[[nodiscard]] std::optional<Command> commanded(const Installed& one, const Path& file) {
     const std::string named = file.empty() ? std::string{} : spelled(file);
     const std::optional<std::vector<std::string>> words = desktops::expanded(one.entry, named, spelled(one.location));
 
@@ -777,7 +777,7 @@ std::optional<Command> commanded(const Installed& one, const Path& file) {
 
 // The program and the file carried out: a terminal program goes back to the caller with its
 // command line, nothing opens without a session, and otherwise the program is let loose.
-Task<Opened> planned(Port<Processes> processes, const Installed& one, Path file, bool session) {
+[[nodiscard]] Task<Opened> planned(Port<Processes> processes, const Installed& one, Path file, bool session) {
     std::optional<Command> made = commanded(one, file);
 
     if (!made) throw Trouble{Kind::malformed, "The program's desktop entry has no usable command line.", one.location.text()};
@@ -791,7 +791,7 @@ Task<Opened> planned(Port<Processes> processes, const Installed& one, Path file,
 
 // Whether the entry is a desktop entry that runs as a program: a .desktop file anyone may run, as
 // desktops ask for before they start a launcher they did not install themselves.
-bool launcher(const fs::Entry& one) { return one.where.extension() == "desktop" && filed(one) && runs(one); }
+[[nodiscard]] bool launcher(const fs::Entry& one) { return one.where.extension() == "desktop" && filed(one) && runs(one); }
 
 #endif
 
@@ -810,7 +810,7 @@ public:
     // extension and its PE header, and runs a batch file through cmd.exe; elsewhere a program has
     // its execute bit and the bytes of one (`desktops::posix_runnable`), and a launcher (a .desktop
     // file anyone may run) runs its Exec line. Nothing for anything else.
-    Task<std::optional<Command>> program(Path file) override {
+    [[nodiscard]] Task<std::optional<Command>> program(Path file) override {
         desktops::Runnable how = desktops::Runnable::no;
 
 #ifdef _WIN32
@@ -857,7 +857,7 @@ public:
 
     // Where the file came from: the zone Windows wrote when it was downloaded (its stream
     // Zone.Identifier), elsewhere here.
-    Task<Origin> origin(Path file) override {
+    [[nodiscard]] Task<Origin> origin(Path file) override {
         if constexpr (!windows) co_return Origin::here;
 
         const std::optional<std::string> zone = co_await text_of(files_, Path{std::string{file.stored()} + ":Zone.Identifier"});
@@ -899,7 +899,7 @@ public:
 
     // The programs that open the file, the default one first and marked `preferred`, then the
     // others.
-    Task<std::vector<Application>> applications(Path file) override {
+    [[nodiscard]] Task<std::vector<Application>> applications(Path file) override {
 #ifdef _WIN32
         co_return co_await platform::offloaded([file] { return recommended(dotted(file)); });
 #else
@@ -914,7 +914,7 @@ public:
     // The programs that open files of the extension (with its dot), as for such a file, without a
     // file to look at: Linux knows the type by the globs alone, matched against the extension as a
     // whole name (which *.ext fits), and an extension no glob knows has no programs.
-    Task<std::vector<Application>> applications_for(std::string extension) override {
+    [[nodiscard]] Task<std::vector<Application>> applications_for(std::string extension) override {
 #ifdef _WIN32
         co_return co_await platform::offloaded([extension] { return recommended(text::wide(extension)); });
 #else
@@ -960,7 +960,7 @@ public:
 
     // The system's own window for choosing a program: Windows only; elsewhere refused, as the
     // task's failure.
-    Task<Opened> chosen(Path file) override {
+    [[nodiscard]] Task<Opened> chosen(Path file) override {
 #ifdef _WIN32
         if (!windowed(*console_)) co_return Opened{Started::sessionless, {}};
 
@@ -981,7 +981,7 @@ private:
 };
 
 // The extension of the file in lower case with its dot; empty when it has none.
-std::string dotted_name(const Path& file) {
+[[nodiscard]] std::string dotted_name(const Path& file) {
     const std::string_view extension = file.extension();
 
     return extension.empty() ? std::string{} : "." + desktops::lowered(extension);

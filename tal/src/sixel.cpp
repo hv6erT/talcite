@@ -38,7 +38,7 @@ namespace tal::sixeling {
 namespace {
 
 // The byte `one` as a number.
-constexpr std::uint8_t sample(std::byte one) { return std::to_integer<std::uint8_t>(one); }
+[[nodiscard]] constexpr std::uint8_t sample(std::byte one) { return std::to_integer<std::uint8_t>(one); }
 
 // The alpha from which a pixel counts as opaque.
 constexpr std::uint8_t solid = 128;
@@ -60,7 +60,7 @@ struct Counted {
 // Median cut: the box with the largest spread on any channel is split into two halves by pixel
 // count, until there are as many boxes as colors allowed (`most`). A box's color is its weighted
 // mean. With no more colors than allowed, they are returned as they are.
-std::vector<Tone> palette_of(std::vector<Counted> all, std::size_t most) {
+[[nodiscard]] std::vector<Tone> palette_of(std::vector<Counted> all, std::size_t most) {
     std::vector<Tone> made;
 
     if (all.empty()) return made;
@@ -172,7 +172,7 @@ std::vector<Tone> palette_of(std::vector<Counted> all, std::size_t most) {
 
 // The index of the palette color closest to `one`, by squared distance weighted 2:4:3 for red,
 // green and blue.
-std::size_t nearest(Tone one, const std::vector<Tone>& palette) {
+[[nodiscard]] std::size_t nearest(Tone one, const std::vector<Tone>& palette) {
     std::size_t made = 0;
     int least = std::numeric_limits<int>::max();
 
@@ -214,15 +214,15 @@ void flush_run(char sign, std::size_t run, std::string& into) {
 constexpr std::uint16_t transparent = std::numeric_limits<std::uint16_t>::max();
 
 // Whether the pixel `at` of `bytes` (RGBA) is seen: solid enough to be drawn.
-bool seen_at(const Bytes& bytes, std::size_t at) { return sample(bytes[at * 4 + 3]) >= solid; }
+[[nodiscard]] bool seen_at(const Bytes& bytes, std::size_t at) { return sample(bytes[at * 4 + 3]) >= solid; }
 
 // The color of the pixel `at` of `bytes` (RGBA).
-Tone tone_at(const Bytes& bytes, std::size_t at) {
+[[nodiscard]] Tone tone_at(const Bytes& bytes, std::size_t at) {
     return Tone{sample(bytes[at * 4]), sample(bytes[at * 4 + 1]), sample(bytes[at * 4 + 2])};
 }
 
 // The bucket of 5x5x5 bits of `tone`.
-std::size_t bin_of(Tone tone) {
+[[nodiscard]] std::size_t bin_of(Tone tone) {
     return (static_cast<std::size_t>(tone.red >> 3) << 10) | (static_cast<std::size_t>(tone.green >> 3) << 5) |
            static_cast<std::size_t>(tone.blue >> 3);
 }
@@ -236,7 +236,7 @@ struct Paletted {
 // The first `count` pixels of `bytes` by their own colors, when they have no more than `colors`: a
 // logo or an icon ends here, with a palette in color order and the index found by binary search.
 // None for more colors.
-std::optional<Paletted> exactly_paletted(const Bytes& bytes, std::size_t count, std::size_t colors) {
+[[nodiscard]] std::optional<Paletted> exactly_paletted(const Bytes& bytes, std::size_t count, std::size_t colors) {
     std::unordered_map<std::uint32_t, std::size_t> exact;
 
     exact.reserve(colors * 2);
@@ -271,7 +271,7 @@ std::optional<Paletted> exactly_paletted(const Bytes& bytes, std::size_t count, 
 // buckets with channel sums, so median cut splits at most 32768 buckets rather than hundreds of
 // thousands of colors, and a box's mean still comes out exact. A bucket gets its nearest palette
 // color once, for its own mean.
-Paletted binned_paletted(const Bytes& bytes, std::size_t count, std::size_t colors) {
+[[nodiscard]] Paletted binned_paletted(const Bytes& bytes, std::size_t count, std::size_t colors) {
     struct Bin {
         std::size_t many = 0;
         std::uint64_t sums[3] = {};

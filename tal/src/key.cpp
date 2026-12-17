@@ -36,7 +36,7 @@ constexpr std::array<Named, 34> names{{
 }};
 
 // Whether two ASCII spellings are equal ignoring case.
-bool same(std::string_view one, std::string_view two) {
+[[nodiscard]] bool same(std::string_view one, std::string_view two) {
     if (one.size() != two.size()) return false;
 
     for (std::size_t at = 0; at < one.size(); ++at)
@@ -49,7 +49,7 @@ bool same(std::string_view one, std::string_view two) {
 // Strips a modifier prefix from the front of the text and records which modifier it was. The
 // order in the written form is free, but each modifier may be given only once: a repeated one
 // returns false and is left in place, so the whole key fails to read.
-bool stripped(std::string_view& rest, std::string_view prefix, bool& into) {
+[[nodiscard]] bool stripped(std::string_view& rest, std::string_view prefix, bool& into) {
     if (!same(rest.substr(0, prefix.size()), prefix)) return false;
 
     if (into) return false;

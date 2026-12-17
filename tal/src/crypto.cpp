@@ -26,7 +26,7 @@ namespace {
 // The digest `which`, an HMAC with `key` when one is given: from the system, or from our own when
 // the system gives none and they are built in. Throws `Trouble` (unsupported) for a weak digest
 // not built in and when there are no digests at all.
-std::unique_ptr<Summing::Held> started(Sum which, summing::Key key) {
+[[nodiscard]] std::unique_ptr<Summing::Held> started(Sum which, summing::Key key) {
 #ifndef TAL_WEAK_SUMS
     if (which == Sum::md5 || which == Sum::sha1) throw Trouble{Kind::unsupported, "MD5 and SHA-1 are turned off (TAL_WEAK_SUMS)."};
 #endif

@@ -44,10 +44,10 @@ const std::string sixel_head = "\x1bP0;1;0q";
 const std::string kitty_send = "\x1b_Ga=t,";
 
 // The text as the shared bytes of a picture.
-std::shared_ptr<const std::string> encoded(std::string said) { return std::make_shared<const std::string>(std::move(said)); }
+[[nodiscard]] std::shared_ptr<const std::string> encoded(std::string said) { return std::make_shared<const std::string>(std::move(said)); }
 
 // A look of only the paper red, green, blue.
-Look paper(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
+[[nodiscard]] Look paper(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
     Look made;
 
     made.paper = Color{red, green, blue};
@@ -56,10 +56,10 @@ Look paper(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
 }
 
 // Whether `what` occurs in `where`.
-bool holds(const std::string& where, const std::string& what) { return where.find(what) != std::string::npos; }
+[[nodiscard]] bool holds(const std::string& where, const std::string& what) { return where.find(what) != std::string::npos; }
 
 // How many times `what` occurs in `where`, overlaps included.
-std::size_t counted(const std::string& where, const std::string& what) {
+[[nodiscard]] std::size_t counted(const std::string& where, const std::string& what) {
     std::size_t made = 0;
 
     for (std::size_t at = where.find(what); at != std::string::npos; at = where.find(what, at + 1)) ++made;
@@ -69,7 +69,7 @@ std::size_t counted(const std::string& where, const std::string& what) {
 
 // The pixels of a picture of `width` by `height` with `stills` frames, each of other bytes, so that
 // one sees which went.
-std::shared_ptr<const Pixels> dotted(std::uint32_t width, std::uint32_t height, int stills = 1) {
+[[nodiscard]] std::shared_ptr<const Pixels> dotted(std::uint32_t width, std::uint32_t height, int stills = 1) {
     std::vector<Still> made;
 
     for (int still = 0; still < stills; ++still) {
@@ -84,13 +84,13 @@ std::shared_ptr<const Pixels> dotted(std::uint32_t width, std::uint32_t height, 
 }
 
 // The kitty command that sends frame `still` of `pixels` in one piece under the mark `mark`.
-std::string sent_whole(std::uint32_t mark, const Pixels& pixels, std::size_t still) {
+[[nodiscard]] std::string sent_whole(std::uint32_t mark, const Pixels& pixels, std::size_t still) {
     return "\x1b_Ga=t,f=32,s=" + std::to_string(pixels.size().width) + ",v=" + std::to_string(pixels.size().height) + ",i=" + std::to_string(mark) +
            ",q=2,m=0;" + tal::crypto::base64(pixels.stills()[still].rgba) + "\x1b\\";
 }
 
 // The jump to `spot` and the kitty command that places the picture `mark` in 3 by 2 cells.
-std::string stood_at(const std::string& spot, std::uint32_t mark) {
+[[nodiscard]] std::string stood_at(const std::string& spot, std::uint32_t mark) {
     return "\x1b[" + spot + "H\x1b_Ga=p,i=" + std::to_string(mark) + ",c=3,r=2,C=1,q=2\x1b\\";
 }
 
@@ -148,7 +148,7 @@ protected:
 };
 
 // Setup with graphics of `kind` and a cell of `cell` pixels.
-Setup pixeled(Size cell = {10, 20}, Graphics kind = Graphics::sixel) {
+[[nodiscard]] Setup pixeled(Size cell = {10, 20}, Graphics kind = Graphics::sixel) {
     Setup made;
 
     made.graphics = kind;
@@ -158,7 +158,7 @@ Setup pixeled(Size cell = {10, 20}, Graphics kind = Graphics::sixel) {
 }
 
 // Setup with kitty and a cell of 10 by 20 pixels.
-Setup kittied() { return pixeled({10, 20}, Graphics::kitty); }
+[[nodiscard]] Setup kittied() { return pixeled({10, 20}, Graphics::kitty); }
 
 // An application on a scripted console of `window` showing a `Framed` node.
 struct Rig {
@@ -176,7 +176,7 @@ struct Rig {
     }
 
     // What one turn wrote to the console.
-    std::string drawn() {
+    [[nodiscard]] std::string drawn() {
         line->written.clear();
         (void)app->turn();
 

@@ -24,7 +24,7 @@ public:
 
     void add(std::shared_ptr<Action> one);
 
-    Menu& sub(std::string text, std::optional<char32_t> letter = {});
+    [[nodiscard]] Menu& sub(std::string text, std::optional<char32_t> letter = {});
 
     void add_separator();
 

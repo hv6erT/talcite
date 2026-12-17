@@ -49,7 +49,7 @@ void append_framed(Bytes& into, const Bytes& what) {
 }
 
 // `much` bytes of `from` at `at`; a message too short is the refusal.
-Bytes slice(const Bytes& from, std::size_t at, std::size_t much) {
+[[nodiscard]] Bytes slice(const Bytes& from, std::size_t at, std::size_t much) {
     if (at + much > from.size()) throw Trouble{Kind::denied, std::string{refusal}};
 
     return Bytes(from.begin() + static_cast<std::ptrdiff_t>(at), from.begin() + static_cast<std::ptrdiff_t>(at + much));
@@ -82,7 +82,7 @@ public:
 
     // The next message of this side, or nothing in the other side's turn and at the end; the caller
     // is ready once its confirmation is out.
-    std::optional<Bytes> said() override {
+    [[nodiscard]] std::optional<Bytes> said() override {
         if (side_ == Side::calling && step_ == 0) {
             step_ = 1;
             calling_ = mine_->mine();

@@ -55,7 +55,7 @@ struct Sentinel {
 };
 
 // The row `at` of an emulated screen as text, without the spaces at its end.
-std::string row(const tal::Emulator& screen, int at) {
+[[nodiscard]] std::string row(const tal::Emulator& screen, int at) {
     std::string made;
 
     for (const tal::Cell& each : screen.row(at).cells) made += each.cluster;
@@ -66,7 +66,7 @@ std::string row(const tal::Emulator& screen, int at) {
 }
 
 // Whether a row of an emulated screen holds `wanted`.
-bool shown(const tal::Emulator& screen, std::string_view wanted) {
+[[nodiscard]] bool shown(const tal::Emulator& screen, std::string_view wanted) {
     for (int at = 0; at < screen.size().high; ++at)
         if (row(screen, at).find(wanted) != std::string::npos) return true;
 
@@ -74,7 +74,7 @@ bool shown(const tal::Emulator& screen, std::string_view wanted) {
 }
 
 // A command for a program with the given arguments.
-Command command(std::string_view program, std::vector<std::string> arguments = {}, tal::Mode mode = tal::Mode::piped) {
+[[nodiscard]] Command command(std::string_view program, std::vector<std::string> arguments = {}, tal::Mode mode = tal::Mode::piped) {
     Command made;
 
     made.program = Path{program};
@@ -86,7 +86,7 @@ Command command(std::string_view program, std::vector<std::string> arguments = {
 
 // A script that reads its input to the end, writes it back in capitals with a warning on its
 // errors, and ends with code 3.
-tal::Task<int> shouting(tal::Running& with) {
+[[nodiscard]] tal::Task<int> shouting(tal::Running& with) {
     tal::Bytes all = co_await tal::drained(with.input);
 
     for (std::byte& one : all)
@@ -99,7 +99,7 @@ tal::Task<int> shouting(tal::Running& with) {
 }
 
 // A script that waits for input that never comes, keeping a sentinel in its frame.
-tal::Task<int> waiting(tal::Running& with, std::atomic<int>& alive) {
+[[nodiscard]] tal::Task<int> waiting(tal::Running& with, std::atomic<int>& alive) {
     const Sentinel here{alive};
 
     (void)co_await with.input.read(1);
@@ -109,7 +109,7 @@ tal::Task<int> waiting(tal::Running& with, std::atomic<int>& alive) {
 
 // The kind of trouble a task fails with, or none when it does not fail.
 template <typename T>
-std::optional<tal::Kind> refused(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::optional<tal::Kind> refused(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -414,7 +414,7 @@ namespace {
 
 // The trial program itself pretending to be another one (`--pretending`), so that the trials of
 // the system's processes need no shell, no echo and no cmd on the machine.
-Command pretended(std::vector<std::string> what, tal::Mode mode = tal::Mode::piped) {
+[[nodiscard]] Command pretended(std::vector<std::string> what, tal::Mode mode = tal::Mode::piped) {
     what.insert(what.begin(), "--pretending");
 
     Command made = command({}, std::move(what), mode);
@@ -425,12 +425,12 @@ Command pretended(std::vector<std::string> what, tal::Mode mode = tal::Mode::pip
 }
 
 // A program run to its end by the system's adapter, the built-in default of the port.
-tal::Output ran(tal::Loop& loop, Command what, tal::Bytes input = {}) {
+[[nodiscard]] tal::Output ran(tal::Loop& loop, Command what, tal::Bytes input = {}) {
     return tal::wait(loop, tal::Process::run(std::move(what), std::move(input)));
 }
 
 // A program started by the system's adapter.
-tal::Process started(tal::Loop& loop, Command what) { return tal::wait(loop, tal::Process::start(std::move(what))); }
+[[nodiscard]] tal::Process started(tal::Loop& loop, Command what) { return tal::wait(loop, tal::Process::start(std::move(what))); }
 
 }
 

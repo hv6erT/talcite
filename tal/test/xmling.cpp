@@ -16,7 +16,7 @@ using tal::xml::Kind;
 using tal::xml::Node;
 
 // What reading `text` within `limits` threw: its kind and message, or "none".
-std::string refusal(std::string_view text, tal::xml::Limits limits = {}) {
+[[nodiscard]] std::string refusal(std::string_view text, tal::xml::Limits limits = {}) {
     try {
         (void)tal::xml::parsed(text, limits);
     } catch (const tal::Trouble& why) {
@@ -27,7 +27,7 @@ std::string refusal(std::string_view text, tal::xml::Limits limits = {}) {
 }
 
 // The kind of what reading `text` threw, or "none".
-std::string kind_of(std::string_view text, tal::xml::Limits limits = {}) {
+[[nodiscard]] std::string kind_of(std::string_view text, tal::xml::Limits limits = {}) {
     try {
         (void)tal::xml::parsed(text, limits);
     } catch (const tal::Trouble& why) {
@@ -38,7 +38,7 @@ std::string kind_of(std::string_view text, tal::xml::Limits limits = {}) {
 }
 
 // A node of the kind `kind` holding `value`.
-Node made(Kind kind, std::string value, std::string name = {}) {
+[[nodiscard]] Node made(Kind kind, std::string value, std::string name = {}) {
     Node one;
 
     one.kind = kind;
@@ -49,7 +49,7 @@ Node made(Kind kind, std::string value, std::string name = {}) {
 }
 
 // An element `name` with `children`.
-Node element(std::string name, std::vector<Node> children = {}) {
+[[nodiscard]] Node element(std::string name, std::vector<Node> children = {}) {
     Node one;
 
     one.name = std::move(name);

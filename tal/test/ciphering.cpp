@@ -14,7 +14,7 @@ namespace tal::testing {
 namespace {
 
 // The bytes of the hexadecimal digits `text`.
-Bytes unhexed(std::string_view text) {
+[[nodiscard]] Bytes unhexed(std::string_view text) {
     Bytes made;
 
     for (std::size_t at = 0; at + 1 < text.size(); at += 2) made.push_back(static_cast<std::byte>(std::stoi(std::string{text.substr(at, 2)}, nullptr, 16)));
@@ -23,7 +23,7 @@ Bytes unhexed(std::string_view text) {
 }
 
 // `what` with its byte `at` changed.
-Bytes flipped(Bytes what, std::size_t at) {
+[[nodiscard]] Bytes flipped(Bytes what, std::size_t at) {
     what.at(at) ^= std::byte{1};
 
     return what;

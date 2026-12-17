@@ -34,7 +34,7 @@ using tal::media::Still;
 using namespace std::chrono_literals;
 
 // Bytes from a string of lower-case hexadecimal digits, two digits a byte.
-Bytes lump(std::string_view hex) {
+[[nodiscard]] Bytes lump(std::string_view hex) {
     Bytes made;
 
     made.reserve(hex.size() / 2);
@@ -48,7 +48,7 @@ Bytes lump(std::string_view hex) {
 }
 
 // Bytes of the numbers `these`, written as numbers because that is how the trials read.
-Bytes lump(const std::vector<std::uint8_t>& these) {
+[[nodiscard]] Bytes lump(const std::vector<std::uint8_t>& these) {
     Bytes made;
 
     made.reserve(these.size());
@@ -59,22 +59,22 @@ Bytes lump(const std::vector<std::uint8_t>& these) {
 }
 
 // An image of `size` made of the pixels `these`, four numbers a pixel, shown for `after`.
-Pixels made(Size size, const std::vector<std::uint8_t>& these, std::chrono::milliseconds after = 0ms) {
+[[nodiscard]] Pixels made(Size size, const std::vector<std::uint8_t>& these, std::chrono::milliseconds after = 0ms) {
     return Pixels{size, {Still{lump(these), after}}};
 }
 
 // Band `which` (0 red, 1 green, 2 blue, 3 alpha) of the pixel at (`x`, `y`) in frame `still`.
-int band(const Pixels& one, std::uint32_t x, std::uint32_t y, std::size_t which, std::size_t still = 0) {
+[[nodiscard]] int band(const Pixels& one, std::uint32_t x, std::uint32_t y, std::size_t which, std::size_t still = 0) {
     const std::size_t at = (std::size_t{y} * one.size().width + x) * 4;
 
     return std::to_integer<int>(one.stills()[still].rgba[at + which]);
 }
 
 // The format of `hex` as a number, for comparing.
-int format_of(std::string_view hex) { return static_cast<int>(tal::media::format_of(lump(hex))); }
+[[nodiscard]] int format_of(std::string_view hex) { return static_cast<int>(tal::media::format_of(lump(hex))); }
 
 // The size from the header `hex`, or {0, 0} when there is none.
-Size size_of(std::string_view hex) { return tal::media::size_of(lump(hex)).value_or(Size{}); }
+[[nodiscard]] Size size_of(std::string_view hex) { return tal::media::size_of(lump(hex)).value_or(Size{}); }
 
 // What a fake decoder hands out: a frame of `size`, a buffer of `length` bytes (the size's when
 // zero) filled with `tone`, shown for `after`.
@@ -95,7 +95,7 @@ public:
 
     std::string_view name() const override { return "fake"; }
 
-    bool takes(std::span<const std::byte> head) const override { return tal::media::format_of(head) != Format::none; }
+    [[nodiscard]] bool takes(std::span<const std::byte> head) const override { return tal::media::format_of(head) != Format::none; }
 
     void decode(std::span<const std::byte>, const tal::media::Taking& each) override {
         ran = std::this_thread::get_id();
@@ -123,7 +123,7 @@ private:
 constexpr std::string_view png = "89504e470d0a1a0a0000000d49484452000002800000016008060000";
 
 // The image `given` decoded by `decoding` at `want`, at most `most` frames.
-Pixels pixels(const std::shared_ptr<Faking>& decoding, Size want = {}, std::size_t most = 0, const Bytes& given = lump(png)) {
+[[nodiscard]] Pixels pixels(const std::shared_ptr<Faking>& decoding, Size want = {}, std::size_t most = 0, const Bytes& given = lump(png)) {
     tal::Loop loop;
 
     return tal::wait(loop, tal::media::decoded(given, want, tal::Optional<tal::media::Decoding>{decoding}, most));
@@ -514,9 +514,9 @@ public:
 
     std::string_view name() const override { return "marked"; }
 
-    bool takes(std::span<const std::byte> head) const override { return std::ranges::find(formats_, tal::media::format_of(head)) != formats_.end(); }
+    [[nodiscard]] bool takes(std::span<const std::byte> head) const override { return std::ranges::find(formats_, tal::media::format_of(head)) != formats_.end(); }
 
-    std::optional<Size> sized(std::span<const std::byte>) const override { return size_; }
+    [[nodiscard]] std::optional<Size> sized(std::span<const std::byte>) const override { return size_; }
 
     void decode(std::span<const std::byte>, const tal::media::Taking& each) override {
         const Bytes one{std::byte{tone_}, std::byte{tone_}, std::byte{tone_}, std::byte{255}};
@@ -535,7 +535,7 @@ private:
 
 // The red of the first pixel of `given` decoded by `decoding`, as a number, or the trouble as its
 // kind and message.
-std::string toned(const std::shared_ptr<Decoding>& decoding, const Bytes& given) {
+[[nodiscard]] std::string toned(const std::shared_ptr<Decoding>& decoding, const Bytes& given) {
     try {
         tal::Loop loop;
         const Pixels made = tal::wait(loop, tal::media::decoded(given, Size{}, tal::Optional<Decoding>{decoding}));
@@ -548,7 +548,7 @@ std::string toned(const std::shared_ptr<Decoding>& decoding, const Bytes& given)
 
 // The trouble `call` throws as its kind and message, or "none".
 template <typename Call>
-std::string refusal(Call call) {
+[[nodiscard]] std::string refusal(Call call) {
     try {
         call();
     } catch (const tal::Trouble& why) {

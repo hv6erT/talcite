@@ -16,17 +16,17 @@ namespace {
 constexpr std::string_view plural_names[] = {"zero", "one", "two", "few", "many", "other"};
 
 // The road `road` in quotes, for a message.
-std::string quoted(const std::vector<std::string>& road) { return "\"" + joined(road) + "\""; }
+[[nodiscard]] std::string quoted(const std::vector<std::string>& road) { return "\"" + joined(road) + "\""; }
 
 // The name of the plural form `one`.
-std::string_view spoken(text::Plural one) { return plural_names[static_cast<std::size_t>(one)]; }
+[[nodiscard]] std::string_view spoken(text::Plural one) { return plural_names[static_cast<std::size_t>(one)]; }
 
 // A problem with `one`, at the place where it stands in its text.
-Problem placed(const json::Value& one, std::string why) { return Problem{one.line(), one.column(), std::move(why)}; }
+[[nodiscard]] Problem placed(const json::Value& one, std::string why) { return Problem{one.line(), one.column(), std::move(why)}; }
 
 // Whether `given` holds every plural form `language` needs, as texts with `many` {}; empty when it
 // does, otherwise why not.
-std::string unfit_forms(const std::vector<std::string>& road, const json::Value& given, int many, const text::Language& language) {
+[[nodiscard]] std::string unfit_forms(const std::vector<std::string>& road, const json::Value& given, int many, const text::Language& language) {
     if (given.kind() != json::Kind::object) return quoted(road) + " is not an object of plural forms";
 
     for (const text::Plural one : text::plurals(language)) {
@@ -142,7 +142,7 @@ void check_name(const json::Value& document, std::vector<Problem>& problems) {
 }
 
 // `problems` in the order of the text.
-std::vector<Problem> ordered(std::vector<Problem> problems) {
+[[nodiscard]] std::vector<Problem> ordered(std::vector<Problem> problems) {
     std::stable_sort(problems.begin(), problems.end(),
                      [](const Problem& one, const Problem& two) { return std::pair{one.line, one.column} < std::pair{two.line, two.column}; });
 

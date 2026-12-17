@@ -26,10 +26,10 @@ using namespace tal;
 namespace {
 
 // A screen of the given size in the console colors white on black, as in the default cmd.exe.
-conhost::Screen screen(int wide = 20, int high = 5) { return conhost::Screen{{wide, high}, 7, 0}; }
+[[nodiscard]] conhost::Screen screen(int wide = 20, int high = 5) { return conhost::Screen{{wide, high}, 7, 0}; }
 
 // The characters of row `y` of the screen, without trailing spaces.
-std::u32string row(const conhost::Screen& from, int y) {
+[[nodiscard]] std::u32string row(const conhost::Screen& from, int y) {
     std::u32string made;
 
     for (int x = 0; x < from.size().wide; ++x) made += from.at(x, y).glyph;
@@ -439,7 +439,7 @@ namespace {
 
 // The bytes one keyboard record with the virtual key `code`, the UTF-16 `unit`, the control key
 // `state` and the `repeat` count turns into.
-std::string key(std::uint16_t code, char16_t unit = 0, std::uint32_t state = 0, int repeat = 1) {
+[[nodiscard]] std::string key(std::uint16_t code, char16_t unit = 0, std::uint32_t state = 0, int repeat = 1) {
     char16_t pending = 0;
 
     return conhost::typed({code, unit, state, repeat}, pending);

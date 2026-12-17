@@ -46,7 +46,7 @@ using tal::testing::Scene;
 
 // What `work` threw: the kind and message of its trouble, or "none".
 template <typename Work>
-std::string refusal(Work work) {
+[[nodiscard]] std::string refusal(Work work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -57,7 +57,7 @@ std::string refusal(Work work) {
 }
 
 // The bytes of `text`.
-Bytes bytes_of(std::string_view text) {
+[[nodiscard]] Bytes bytes_of(std::string_view text) {
     return Bytes{reinterpret_cast<const std::byte*>(text.data()), reinterpret_cast<const std::byte*>(text.data()) + text.size()};
 }
 
@@ -79,7 +79,7 @@ public:
     }
 
     // Throws its trouble when awaited.
-    tal::Task<std::shared_ptr<tal::docs::Document>> opened(std::shared_ptr<tal::meta::Reader> from, std::string password) override {
+    [[nodiscard]] tal::Task<std::shared_ptr<tal::docs::Document>> opened(std::shared_ptr<tal::meta::Reader> from, std::string password) override {
         (void)from;
         (void)password;
 
@@ -94,7 +94,7 @@ private:
 };
 
 // A PDF of the pages `contents`, each drawn in Helvetica by its content, as it is given.
-Bytes pages_of(const std::vector<std::string>& contents) {
+[[nodiscard]] Bytes pages_of(const std::vector<std::string>& contents) {
     Assembly one{"1.7"};
     std::string kids;
 
@@ -141,7 +141,7 @@ struct Shown {
     }
 
     // The rows of the screen joined by |, their ends trimmed.
-    std::string rows() {
+    [[nodiscard]] std::string rows() const {
         std::string made;
 
         for (int y = 0; y < scene.screen().size().high; ++y) {

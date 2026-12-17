@@ -24,7 +24,7 @@ struct Run {
 
 // The code point a case table maps `one` to, or `one` when no run holds it.
 template <std::size_t N>
-char32_t mapped(const std::array<Run, N>& runs, char32_t one) {
+[[nodiscard]] char32_t mapped(const std::array<Run, N>& runs, char32_t one) {
     const auto found = std::lower_bound(runs.begin(), runs.end(), one, [](const Run& run, char32_t point) { return run.last < point; });
 
     if (found == runs.end() || one < found->first || (one - found->first) % found->step != 0) return one;
@@ -311,7 +311,7 @@ constexpr char32_t presenting = 0xFE0F;
 // The width of a code point on its own, as it is shown: a control that `shown` replaces by a
 // visible picture takes its cell, a format character that shows nothing takes none, a character
 // that joins the one before it takes none, and the rest take one or two cells.
-int looked_up(char32_t one) {
+[[nodiscard]] int looked_up(char32_t one) {
     if (shown(one) != one) return 1;
 
     if (one < 0x300) return 1;
@@ -328,7 +328,7 @@ int looked_up(char32_t one) {
 // and the letters of every row are only read after that. The entries are atomic, since the pool
 // measures text too; two threads meeting on a new character both look it up and store the same.
 // An entry holds the width plus one, so zero, as the array starts, means not yet known.
-int alone(char32_t one) {
+[[nodiscard]] int alone(char32_t one) {
     if (one >= 0x10000) return looked_up(one);
 
     static std::array<std::atomic<std::uint8_t>, 0x10000> known{};
@@ -348,7 +348,7 @@ int alone(char32_t one) {
 // cluster began with a pictograph, for the emoji after a ZWJ; `before` is the character before. A
 // spacing mark (Thai ำ, Devanagari ि) joins only on a terminal that joins it as UAX #29 does
 // (`Rendering::spaced` false), where it takes no cell of its own.
-bool joining(char32_t before, char32_t one, bool pictorial, Rendering how) {
+[[nodiscard]] bool joining(char32_t before, char32_t one, bool pictorial, Rendering how) {
     if (unicode::control(one)) return false;
 
     if (unicode::spacing(one)) return !how.spaced;
@@ -418,7 +418,7 @@ std::size_t ended(std::string_view text, std::size_t at, Rendering how) {
 }
 
 // The cells a cluster takes, for a given rendering.
-int cells(std::string_view cluster, Rendering how) {
+[[nodiscard]] int cells(std::string_view cluster, Rendering how) {
     std::size_t at = 0;
 
     const char32_t first = taken(cluster, at);

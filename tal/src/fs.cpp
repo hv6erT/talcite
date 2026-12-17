@@ -25,7 +25,7 @@ struct Valued<Task<T>> {
 
 // Awaits `call` on the program's default `Files` adapter, held for as long as the call runs.
 template <typename F>
-auto through(F call) -> decltype(call(std::declval<Files&>())) {
+[[nodiscard]] auto through(F call) -> decltype(call(std::declval<Files&>())) {
     const Port<Files> files;
 
     if constexpr (std::is_void_v<typename Valued<decltype(call(std::declval<Files&>()))>::Type>) {
@@ -241,7 +241,7 @@ File::File(std::shared_ptr<Opened> held) : held_(std::move(held)) {}
 namespace {
 
 // The opened file a task works on, or a refusal when the file was closed.
-const std::shared_ptr<Opened>& opened(const std::shared_ptr<Opened>& held) {
+[[nodiscard]] const std::shared_ptr<Opened>& opened(const std::shared_ptr<Opened>& held) {
     if (held == nullptr) throw Trouble{Kind::missing, "The file is closed."};
 
     return held;

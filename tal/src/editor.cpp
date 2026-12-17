@@ -24,7 +24,7 @@ using lining::ended;
 using lining::lettered;
 
 // `what` with \r\n turned into \n, as a text takes it, so that what goes in is what stands there.
-std::string unified(std::string_view what) {
+[[nodiscard]] std::string unified(std::string_view what) {
     std::string made;
 
     for (std::size_t at = 0; at < what.size(); ++at)
@@ -37,7 +37,7 @@ std::string unified(std::string_view what) {
 // text after it, and one inside goes to its start. A place exactly at the start of what came stays
 // before it, unless it leans `forward`, as the start of a block does, so that what is put there
 // goes in front of the block.
-Place shifted(Place at, const Edited& what, bool forward) {
+[[nodiscard]] Place shifted(Place at, const Edited& what, bool forward) {
     if (at < what.from || (at == what.from && !forward)) return at;
 
     if (at < what.upto) return what.from;
@@ -48,7 +48,7 @@ Place shifted(Place at, const Edited& what, bool forward) {
 }
 
 // Whether the byte `at` of `line` starts a character or ends the line.
-bool bordered(std::string_view line, std::size_t at) {
+[[nodiscard]] bool bordered(std::string_view line, std::size_t at) {
     return at >= line.size() || (static_cast<unsigned char>(line[at]) & 0xC0) != 0x80;
 }
 
@@ -106,7 +106,7 @@ struct Editor::Change : Step {
 
     // Takes in `later` of the same text while typing or erasing goes on; a change of either holds
     // one piece, and the cursor before stays the one before the first.
-    bool merged(const Step& later) override {
+    [[nodiscard]] bool merged(const Step& later) override {
         const auto* next = dynamic_cast<const Change*>(&later);
 
         return next != nullptr && next->text == text && lining::joined(kind, pieces.front(), next->kind, next->pieces.front());
@@ -115,7 +115,7 @@ struct Editor::Change : Step {
     // Puts `now` where `was` stands at `from`; false, changing nothing, when `was` does not stand
     // there. `now` goes in first and `was` goes after it, so that a place at the end of `was` ends
     // up at the end of `now`, and one at its start stays in front.
-    bool swapped(Place from, const std::string& was, const std::string& now) {
+    [[nodiscard]] bool swapped(Place from, const std::string& was, const std::string& now) {
         try {
             if (text->between(from, ended(from, was)) != was) return false;
         } catch (const std::logic_error&) {

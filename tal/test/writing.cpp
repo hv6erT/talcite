@@ -57,7 +57,7 @@ using tal::testing::Scene;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -133,7 +133,7 @@ struct Written {
     }
 
     // The rows of the screen joined by |.
-    std::string rows() {
+    [[nodiscard]] std::string rows() const {
         std::string made;
 
         for (int y = 0; y < scene.screen().size().high; ++y) made += (y > 0 ? "|" : "") + scene.row(y);
@@ -142,7 +142,7 @@ struct Written {
     }
 
     // The row `y` as # for a lit cell and . for another.
-    std::string lit(int y) {
+    [[nodiscard]] std::string lit(int y) const {
         std::string made;
 
         for (int x = 0; x < scene.screen().size().wide; ++x) made += scene.at({x, y}).look.reverse ? '#' : '.';
@@ -151,7 +151,7 @@ struct Written {
     }
 
     // The cell of the caret.
-    std::optional<Spot> caret() {
+    [[nodiscard]] std::optional<Spot> caret() const {
         const std::optional<tal::Caret> got = scene.caret();
 
         if (!got) return std::nullopt;
@@ -160,7 +160,7 @@ struct Written {
     }
 
     // Runs `work` on the loop.
-    bool ran(tal::Task<bool> work) {
+    [[nodiscard]] bool ran(tal::Task<bool> work) {
         const bool made = tal::wait(loop, std::move(work));
 
         scene.wait(0ms);
@@ -880,7 +880,7 @@ public:
 
 private:
     // An answer that waits to be let through.
-    tal::Task<bool> waiting() {
+    [[nodiscard]] tal::Task<bool> waiting() {
         tal::Pending<bool> gate;
 
         gates.push_back(gate);

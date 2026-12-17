@@ -42,7 +42,7 @@ using tal::media::Still;
 using tal::testing::Scene;
 
 // Bytes from a string of lower-case hexadecimal digits.
-Bytes lump(std::string_view hex) {
+[[nodiscard]] Bytes lump(std::string_view hex) {
     Bytes made;
 
     const auto value = [](char one) { return one >= '0' && one <= '9' ? one - '0' : one - 'a' + 10; };
@@ -76,7 +76,7 @@ constexpr std::string_view jpeg =
     "cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda0008010100003f00ccafffd9";
 
 // Opaque pixels of `width` by `height` in one red, with `stills` frames of `after` each.
-Pixels square(std::uint32_t width, std::uint32_t height, std::uint8_t red, int stills = 1, std::chrono::milliseconds after = 0ms) {
+[[nodiscard]] Pixels square(std::uint32_t width, std::uint32_t height, std::uint8_t red, int stills = 1, std::chrono::milliseconds after = 0ms) {
     Bytes one;
 
     for (std::uint32_t at = 0; at < width * height; ++at)
@@ -93,7 +93,7 @@ public:
 
     std::string_view name() const override { return "fake"; }
 
-    bool takes(std::span<const std::byte> head) const override { return tal::media::format_of(head) != Format::none; }
+    [[nodiscard]] bool takes(std::span<const std::byte> head) const override { return tal::media::format_of(head) != Format::none; }
 
     void decode(std::span<const std::byte>, const tal::media::Taking& each) override {
         if (fails_) throw *fails_;
@@ -118,7 +118,7 @@ struct Decoding {
 };
 
 // A terminal of 20 by 6 cells drawing sextants, with `graphics` and a cell of `cell` pixels.
-Display shown_as(Graphics graphics = Graphics::none, Size cell = {}) {
+[[nodiscard]] Display shown_as(Graphics graphics = Graphics::none, Size cell = {}) {
     return Display{.screen = {20, 6}, .graphics = graphics, .blocks = Blocks::sextants, .cell = cell};
 }
 
@@ -150,7 +150,7 @@ struct Shown {
     }
 
     // The columns of row `y` that show something other than a blank.
-    std::set<int> drawn(int y) const {
+    [[nodiscard]] std::set<int> drawn(int y) const {
         std::set<int> made;
 
         for (int x = 0; x < scene.screen().size().wide; ++x)
@@ -160,7 +160,7 @@ struct Shown {
     }
 
     // The picture marks on row `y`.
-    std::set<std::uint32_t> marks(int y) const {
+    [[nodiscard]] std::set<std::uint32_t> marks(int y) const {
         std::set<std::uint32_t> made;
 
         for (int x = 0; x < scene.screen().size().wide; ++x)
@@ -171,7 +171,7 @@ struct Shown {
 };
 
 // The columns from `from` up to `upto`.
-std::set<int> columns(int from, int upto) {
+[[nodiscard]] std::set<int> columns(int from, int upto) {
     std::set<int> made;
 
     for (int x = from; x < upto; ++x) made.insert(x);

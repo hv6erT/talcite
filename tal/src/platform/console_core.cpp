@@ -754,7 +754,7 @@ void drain_pipe(int from) {
 }
 
 // The terminal size from TIOCGWINSZ, or nothing when the output is not a terminal.
-std::optional<Size> measured() {
+[[nodiscard]] std::optional<Size> measured() {
     winsize told{};
 
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &told) != 0 || told.ws_col == 0 || told.ws_row == 0)
@@ -1343,7 +1343,7 @@ private:
     // Installs the handler for a signal from `parting`, but only over the default action: ending
     // signals get `end_by_signal`, the stop gets `suspend`, the resume gets `resume`. False when
     // the signal had a handler of its own; `was` keeps the previous action.
-    static bool defaulted(int which, struct sigaction& was) {
+    [[nodiscard]] static bool defaulted(int which, struct sigaction& was) {
         if (::sigaction(which, nullptr, &was) != 0 || was.sa_handler != SIG_DFL) return false;
 
         install_handler(which, which == SIGTSTP ? suspend : which == SIGCONT ? resume : end_by_signal, nullptr);

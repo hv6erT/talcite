@@ -66,7 +66,7 @@ struct Desk {
     }
 
     // The text of the file at `where`, or "(none)".
-    std::string text(std::string_view where = spot) {
+    [[nodiscard]] std::string text(std::string_view where = spot) {
         try {
             const std::optional<tal::Bytes> got = tal::wait(loop, tal::fs::read(Path{where}));
 
@@ -77,13 +77,13 @@ struct Desk {
     }
 
     // The file at `where` as JSON, compact.
-    std::string inside(std::string_view where = spot) { return tal::json::written(tal::json::parsed(text(where))); }
+    [[nodiscard]] std::string inside(std::string_view where = spot) { return tal::json::written(tal::json::parsed(text(where))); }
 
     // The rights of the file at `where`.
-    std::optional<std::uint16_t> rights(std::string_view where) { return tal::wait(loop, tal::fs::look(Path{where})).value().rights; }
+    [[nodiscard]] std::optional<std::uint16_t> rights(std::string_view where) { return tal::wait(loop, tal::fs::look(Path{where})).value().rights; }
 
     // Waits for `work`, and says why it failed, or nothing.
-    std::string outcome(tal::Task<void> work) {
+    [[nodiscard]] std::string outcome(tal::Task<void> work) {
         try {
             tal::wait(loop, std::move(work));
         } catch (const std::exception& why) {
@@ -95,7 +95,7 @@ struct Desk {
 };
 
 // The problems of the generator of settings with `text` as the built-in values.
-std::vector<std::string> generator(std::string_view text, std::string_view space = "preset") {
+[[nodiscard]] std::vector<std::string> generator(std::string_view text, std::string_view space = "preset") {
     std::vector<std::string> problems;
 
     (void)tal::generating::settled({"defaults.json", std::string{text}}, space, "preset.hpp", problems);
@@ -104,7 +104,7 @@ std::vector<std::string> generator(std::string_view text, std::string_view space
 }
 
 // One problem alone, or a word that there are not exactly one.
-std::string alone(const std::vector<std::string>& problems) {
+[[nodiscard]] std::string alone(const std::vector<std::string>& problems) {
     if (problems.size() == 1) return problems.front();
 
     std::string made = std::to_string(problems.size()) + " problems:";

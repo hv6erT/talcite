@@ -89,7 +89,7 @@ tal::Task<void> end_away(tal::Pending<void> let, std::atomic<int>& gone, std::at
 
 // Goes to the pool, counts itself in `gone` there and waits there for `never`, which is never
 // settled; its frame counts in `alive`.
-tal::Task<void> strand(tal::Pending<void> never, std::atomic<int>& gone, std::atomic<int>& alive) {
+[[nodiscard]] tal::Task<void> strand(tal::Pending<void> never, std::atomic<int>& gone, std::atomic<int>& alive) {
     const Sentinel frame{alive};
 
     co_await tal::to(tal::pool());
@@ -100,14 +100,14 @@ tal::Task<void> strand(tal::Pending<void> never, std::atomic<int>& gone, std::at
 }
 
 // Twice the value, after a hop through the loop.
-tal::Task<int> doubled(int value) {
+[[nodiscard]] tal::Task<int> doubled(int value) {
     co_await tal::to(tal::loop());
 
     co_return value * 2;
 }
 
 // The sum of two doubled values, awaited one after another.
-tal::Task<int> summed(int one, int two) {
+[[nodiscard]] tal::Task<int> summed(int one, int two) {
     const int first = co_await doubled(one);
     const int second = co_await doubled(two);
 
@@ -115,17 +115,17 @@ tal::Task<int> summed(int one, int two) {
 }
 
 // A task that fails with a trouble of the given kind.
-tal::Task<int> failing(tal::Kind kind) {
+[[nodiscard]] tal::Task<int> failing(tal::Kind kind) {
     co_await tal::to(tal::loop());
 
     throw tal::Trouble{kind, "zawiodło"};
 }
 
 // The failure of the inner task passes through the outer one unchanged.
-tal::Task<int> passing(tal::Kind kind) { co_return co_await failing(kind) + 1; }
+[[nodiscard]] tal::Task<int> passing(tal::Kind kind) { co_return co_await failing(kind) + 1; }
 
 // Waits for the pending result, keeping a sentinel in its frame and marking that it went on.
-tal::Task<int> waiting(tal::Pending<int> pending, std::atomic<int>& alive, std::atomic<bool>& went_on) {
+[[nodiscard]] tal::Task<int> waiting(tal::Pending<int> pending, std::atomic<int>& alive, std::atomic<bool>& went_on) {
     const Sentinel kept{alive};
     const int got = co_await pending.task();
 
@@ -143,7 +143,7 @@ struct Speaker : tal::Adapter {
 };
 
 // The value after `wait` on the clock of the loop.
-tal::Task<int> late(std::chrono::milliseconds wait, int value) {
+[[nodiscard]] tal::Task<int> late(std::chrono::milliseconds wait, int value) {
     co_await tal::after(wait);
 
     co_return value;
@@ -153,7 +153,7 @@ tal::Task<int> late(std::chrono::milliseconds wait, int value) {
 tal::Task<int> next_of(int given) { co_return given + 1; }
 
 // Counts to `many` by awaiting `next_of` that many times in a loop.
-tal::Task<int> counted(int many) {
+[[nodiscard]] tal::Task<int> counted(int many) {
     int made = 0;
 
     for (int one = 0; one < many; ++one) made = co_await next_of(made);
@@ -162,7 +162,7 @@ tal::Task<int> counted(int many) {
 }
 
 // Sleeps an hour on the clock of the program's loop, keeping a sentinel in its frame.
-tal::Task<void> sleep_hour(std::atomic<int>& alive) {
+[[nodiscard]] tal::Task<void> sleep_hour(std::atomic<int>& alive) {
     const Sentinel kept{alive};
 
     co_await tal::after(1h);
@@ -656,7 +656,7 @@ namespace {
 
 // Comes from the loop `first` through the pool to the loop `second`, which it counts in `visited`,
 // back to the pool, waits there for `let` and comes back to `first`, counting itself in `back`.
-tal::Task<void> visit(tal::Loop& first, tal::Loop& second, tal::Pending<void> let, std::atomic<int>& visited, std::atomic<int>& back) {
+[[nodiscard]] tal::Task<void> visit(tal::Loop& first, tal::Loop& second, tal::Pending<void> let, std::atomic<int>& visited, std::atomic<int>& back) {
     co_await tal::to(tal::pool());
     co_await tal::to(second);
 

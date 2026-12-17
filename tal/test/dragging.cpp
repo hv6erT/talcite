@@ -54,7 +54,7 @@ struct Sack : tal::Carried {
     explicit Sack(std::string named = "two") : name(std::move(named)) {}
 
     // Its name.
-    std::string said() const override { return name; }
+    [[nodiscard]] std::string said() const override { return name; }
 
     std::string name;
 };
@@ -65,10 +65,10 @@ public:
     explicit Numbers(std::size_t all) : many(all) {}
 
     // How many rows there are.
-    std::size_t rows() const override { return many; }
+    [[nodiscard]] std::size_t rows() const override { return many; }
 
     // The row's number after "r".
-    tal::Entry entry(std::size_t row, std::size_t column) const override {
+    [[nodiscard]] tal::Entry entry(std::size_t row, std::size_t column) const override {
         (void)column;
 
         tal::Entry one;

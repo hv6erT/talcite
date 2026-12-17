@@ -53,7 +53,7 @@ using tal::testing::Scene;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -64,7 +64,7 @@ bool throws(F what) {
 }
 
 // Where `one` stands on the screen.
-Spot spot(const Node& one) {
+[[nodiscard]] Spot spot(const Node& one) {
     Spot at = one.area().at;
 
     for (const Node* above = one.parent(); above != nullptr; above = above->parent()) at = Spot{at.x + above->area().at.x, at.y + above->area().at.y};
@@ -88,7 +88,7 @@ protected:
 };
 
 // Whether the row `said` begins with `start`.
-bool begins(const std::string& said, const std::string& start) { return said.rfind(start, 0) == 0; }
+[[nodiscard]] bool begins(const std::string& said, const std::string& start) { return said.rfind(start, 0) == 0; }
 
 // A program's screen on a scene: layers holding a full window without a frame, with a menu bar, a
 // button, the room left and a key bar in a column, and a record of the actions run. The menu File
@@ -160,7 +160,7 @@ struct Program {
 
     // A new action shown as `text` with `letter` and `key`, whose runs are recorded with whether a
     // menu was still open then.
-    std::shared_ptr<Action> action(std::string text, std::optional<char32_t> letter = std::nullopt, std::optional<Key> key = std::nullopt) {
+    [[nodiscard]] std::shared_ptr<Action> action(std::string text, std::optional<char32_t> letter = std::nullopt, std::optional<Key> key = std::nullopt) {
         auto made = std::make_shared<Action>(std::move(text), letter, key);
 
         hooks.add(made->on<Run>([this](Run& what) { ran.push_back(what.action.text() + (bar != nullptr && bar->opened() ? "+open" : "")); }));

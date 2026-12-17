@@ -19,7 +19,7 @@ namespace tal {
 namespace {
 
 // `said` with its line ends turned into spaces, as one line of a field takes a pasted text.
-std::string flattened(std::string_view said) {
+[[nodiscard]] std::string flattened(std::string_view said) {
     std::string made;
 
     for (std::size_t at = 0; at < said.size(); ++at) {
@@ -61,7 +61,7 @@ struct Field::Edit : Step {
     }
 
     // Takes in `later` while typing or erasing goes on; the field's history holds only its edits.
-    bool merged(const Step& later) override {
+    [[nodiscard]] bool merged(const Step& later) override {
         const auto& next = static_cast<const Edit&>(later);
 
         return lining::joined(kind, piece, next.kind, next.piece);

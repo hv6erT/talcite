@@ -58,11 +58,11 @@ public:
     // A document of the pages `given`.
     explicit Booklet(std::vector<Page> given) : pages_(std::move(given)) {}
 
-    const std::vector<Page>& pages() const override { return pages_; }
+    [[nodiscard]] const std::vector<Page>& pages() const override { return pages_; }
 
     // The picture of the region asked, telling in every pixel where it lies; held back while
     // `holding`, until its turn in `waiting` is settled; a trouble for a page in `failing`.
-    Task<tal::media::Pixels> rendered(std::size_t page, tal::media::Size size, Region region) override {
+    [[nodiscard]] Task<tal::media::Pixels> rendered(std::size_t page, tal::media::Size size, Region region) override {
         Asked one;
 
         one.page = page;
@@ -93,7 +93,7 @@ public:
 private:
     // The pixels of `region` of page `page` at `size`: red the page, green and blue a quarter of
     // the column and the row of the whole page at that scale.
-    static tal::media::Pixels painted(std::size_t page, tal::media::Size size, Region region) {
+    [[nodiscard]] static tal::media::Pixels painted(std::size_t page, tal::media::Size size, Region region) {
         const auto left = static_cast<std::uint32_t>(std::lround(region.left * size.width / region.width));
         const auto top = static_cast<std::uint32_t>(std::lround(region.top * size.height / region.height));
         tal::Bytes rgba;
@@ -116,10 +116,10 @@ private:
 };
 
 // A terminal of 40 by 12 cells drawing sextants, of cells of unknown size.
-Display characters() { return Display{.screen = {40, 12}, .blocks = Blocks::sextants}; }
+[[nodiscard]] Display characters() { return Display{.screen = {40, 12}, .blocks = Blocks::sextants}; }
 
 // A terminal of 120 by 40 cells of 10 by 20 pixels that takes kitty pictures.
-Display kitty() { return Display{.screen = {120, 40}, .graphics = Graphics::kitty, .blocks = Blocks::sextants, .cell = {10, 20}}; }
+[[nodiscard]] Display kitty() { return Display{.screen = {120, 40}, .graphics = Graphics::kitty, .blocks = Blocks::sextants, .cell = {10, 20}}; }
 
 // A scene and a loop with a document holding only the pages of a booklet of `count` pages, focused.
 // The first loop made is the program's, on which the work of the pages comes back, so a trial has
@@ -171,7 +171,7 @@ struct Shown {
     }
 
     // The pages the document was asked for.
-    std::set<std::size_t> pages() const {
+    [[nodiscard]] std::set<std::size_t> pages() const {
         std::set<std::size_t> made;
 
         for (const Asked& one : booklet->asked) made.insert(one.page);
@@ -180,7 +180,7 @@ struct Shown {
     }
 
     // The picture at cell `at`, or nothing.
-    const tal::media::Pixels* picture(tal::Spot at) const {
+    [[nodiscard]] const tal::media::Pixels* picture(tal::Spot at) const {
         const std::uint32_t mark = scene.at(at).picture;
         const tal::Picture* shown = mark == 0 ? nullptr : scene.screen().picture(mark);
 
@@ -188,7 +188,7 @@ struct Shown {
     }
 
     // Whether row `y` shows something other than blanks.
-    bool drawn(int y) const {
+    [[nodiscard]] bool drawn(int y) const {
         for (int x = 0; x < scene.screen().size().wide; ++x)
             if (scene.at({x, y}).cluster != " ") return true;
 
@@ -197,7 +197,7 @@ struct Shown {
 };
 
 // The bands of the pixel at `x`, `y` of `pixels`.
-std::vector<int> pixel(const tal::media::Pixels& pixels, std::uint32_t x, std::uint32_t y) {
+[[nodiscard]] std::vector<int> pixel(const tal::media::Pixels& pixels, std::uint32_t x, std::uint32_t y) {
     const std::size_t at = (std::size_t{y} * pixels.size().width + x) * 4;
     std::vector<int> made;
 

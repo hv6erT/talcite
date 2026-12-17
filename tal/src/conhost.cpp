@@ -47,12 +47,12 @@ constexpr std::size_t most = 32;
 constexpr std::size_t told_most = 4096;
 
 // The ANSI order has red in bit zero, the console has blue there.
-std::uint8_t console_of(int ansi) {
+[[nodiscard]] std::uint8_t console_of(int ansi) {
     return static_cast<std::uint8_t>(((ansi & 1) << 2) | (ansi & 2) | ((ansi & 4) >> 2) | (ansi & 8));
 }
 
 // A color component of 0–255 as the four hex digits of an OSC color reply.
-std::string hex(int component) {
+[[nodiscard]] std::string hex(int component) {
     char room[8];
 
     std::snprintf(room, sizeof room, "%04x", component * 257);
@@ -91,7 +91,7 @@ constexpr std::uint32_t hwheeled = 0x08;
 
 // The named key of a virtual key, the ones xterm writes as a sequence or a control character (F1
 // to F12 among them), or nothing for a key that is typed as its character.
-std::optional<Code> coded(std::uint16_t key) {
+[[nodiscard]] std::optional<Code> coded(std::uint16_t key) {
     switch (key) {
         case up: return Code::up;
         case down: return Code::down;

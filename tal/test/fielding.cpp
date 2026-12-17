@@ -79,7 +79,7 @@ struct Typed {
     }
 
     // The column of the caret.
-    int caret() { return scene.caret() ? scene.caret()->at.x : -1; }
+    [[nodiscard]] int caret() const { return scene.caret() ? scene.caret()->at.x : -1; }
 };
 
 // Letters go in at the cursor; the arrows, Home and End move it a character at a time, also over a

@@ -37,11 +37,11 @@ constexpr std::string_view came_part = "came";
 
 // Whether `sign` belongs to a word: letters and digits, and every byte outside ASCII, which belongs
 // to a letter of more bytes, so that a Polish name does not fall apart at a diacritic.
-bool wordy(unsigned char sign) { return (sign >= '0' && sign <= '9') || (sign >= 'a' && sign <= 'z') || (sign >= 'A' && sign <= 'Z') || sign >= 0x80; }
+[[nodiscard]] bool wordy(unsigned char sign) { return (sign >= '0' && sign <= '9') || (sign >= 'a' && sign <= 'z') || (sign >= 'A' && sign <= 'Z') || sign >= 0x80; }
 
 // `text` cut into pieces: whole words, and every other character on its own. Comparing by
 // characters would scatter `.1080p.BluRay` into letters that happen to match the other side.
-std::vector<std::string_view> tokenized(std::string_view text) {
+[[nodiscard]] std::vector<std::string_view> tokenized(std::string_view text) {
     std::vector<std::string_view> made;
 
     for (std::size_t at = 0; at < text.size();) {
@@ -59,7 +59,7 @@ std::vector<std::string_view> tokenized(std::string_view text) {
 
 // `text` cut into lines at '\n', each without its '\r' before it; a last '\n' ends the last line
 // and starts none.
-std::vector<std::string_view> lined(std::string_view text) {
+[[nodiscard]] std::vector<std::string_view> lined(std::string_view text) {
     std::vector<std::string_view> made;
 
     for (std::size_t at = 0; at < text.size();) {
@@ -145,7 +145,7 @@ void match_range(const std::vector<std::string_view>& left, std::size_t from_lef
 // Which pieces of `left` and of `right` are common: the common start and end at once, the middle by
 // Myers when it has at most `most` pieces and at most `patience` differences; otherwise the whole
 // middle differs, since highlighting half of it would say nothing.
-std::pair<std::vector<bool>, std::vector<bool>> kept(const std::vector<std::string_view>& left, const std::vector<std::string_view>& right, int patience,
+[[nodiscard]] std::pair<std::vector<bool>, std::vector<bool>> kept(const std::vector<std::string_view>& left, const std::vector<std::string_view>& right, int patience,
                                                      std::size_t most) {
     std::vector<bool> ones(left.size(), false);
     std::vector<bool> twos(right.size(), false);
@@ -175,7 +175,7 @@ std::pair<std::vector<bool>, std::vector<bool>> kept(const std::vector<std::stri
 
 // The bytes of the pieces of `text` that are not kept, merged where they touch, as marks of the
 // part `part`.
-std::vector<Mark> spanned(const std::vector<std::string_view>& pieces, const std::vector<bool>& common, std::string_view text, std::string_view part) {
+[[nodiscard]] std::vector<Mark> spanned(const std::vector<std::string_view>& pieces, const std::vector<bool>& common, std::string_view text, std::string_view part) {
     std::vector<Mark> made;
 
     for (std::size_t one = 0; one < pieces.size(); ++one) {
@@ -192,7 +192,7 @@ std::vector<Mark> spanned(const std::vector<std::string_view>& pieces, const std
 }
 
 // A side of a line as it stands, with its number.
-Side numbered(std::string_view text, std::size_t number) { return Side{std::string{text}, {}, number}; }
+[[nodiscard]] Side numbered(std::string_view text, std::size_t number) { return Side{std::string{text}, {}, number}; }
 
 }
 
@@ -362,10 +362,10 @@ constexpr int tabbing = 8;
 enum class Face { title, both, left, right };
 
 // Whether both sides of `one` stand and are equal, with nothing marked: such a row shows once.
-bool same(const Pair& one) { return one.left && one.right && one.left->marks.empty() && one.right->marks.empty() && one.left->text == one.right->text; }
+[[nodiscard]] bool same(const Pair& one) { return one.left && one.right && one.left->marks.empty() && one.right->marks.empty() && one.left->text == one.right->text; }
 
 // `one` with its tabs as spaces to the next stop, its marks moved along.
-Side expanded(const Side& one) {
+[[nodiscard]] Side expanded(const Side& one) {
     if (one.text.find('\t') == std::string::npos) return one;
 
     Side made{{}, one.marks, one.number};
@@ -398,7 +398,7 @@ Side expanded(const Side& one) {
 }
 
 // How many decimal digits `number` has.
-int digits(std::size_t number) {
+[[nodiscard]] int digits(std::size_t number) {
     int made = 1;
 
     for (; number >= 10; number /= 10) ++made;

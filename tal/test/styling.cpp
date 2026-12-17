@@ -39,7 +39,7 @@ struct Asked {
 
 // The style a sheet gives a node with `classes` (the node first, then its ancestors), `states` and
 // `part`, at `level`.
-Style styled(const StyleSheet& sheet, std::vector<std::vector<std::string>> classes, States states = {},
+[[nodiscard]] Style styled(const StyleSheet& sheet, std::vector<std::vector<std::string>> classes, States states = {},
              std::string part = {}, Colors level = Colors::rgb) {
     const Asked asked{std::move(classes), states, std::move(part)};
 
@@ -47,7 +47,7 @@ Style styled(const StyleSheet& sheet, std::vector<std::vector<std::string>> clas
 }
 
 // A sheet from rules written one to a line as "selector": {style}.
-StyleSheet sheeted(std::vector<std::pair<std::string, std::string>> rules, std::string glyphs = "{}") {
+[[nodiscard]] StyleSheet sheeted(std::vector<std::pair<std::string, std::string>> rules, std::string glyphs = "{}") {
     std::string text = "{\"rules\": [";
 
     for (std::size_t at = 0; at < rules.size(); ++at)
@@ -57,7 +57,7 @@ StyleSheet sheeted(std::vector<std::pair<std::string, std::string>> rules, std::
 }
 
 // The message of the `Trouble` that reading `text` throws, or "" when it reads.
-std::string refusal(std::string_view text) {
+[[nodiscard]] std::string refusal(std::string_view text) {
     try {
         (void)StyleSheet::parsed(text);
     } catch (const tal::Trouble& why) {

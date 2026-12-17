@@ -32,7 +32,7 @@ using tal::Bytes;
 using tal::net::Side;
 
 // The bytes of the hexadecimal digits `text`.
-Bytes unhexed(std::string_view text) {
+[[nodiscard]] Bytes unhexed(std::string_view text) {
     Bytes made;
 
     for (std::size_t at = 0; at + 1 < text.size(); at += 2) made.push_back(static_cast<std::byte>(std::stoi(std::string{text.substr(at, 2)}, nullptr, 16)));
@@ -41,7 +41,7 @@ Bytes unhexed(std::string_view text) {
 }
 
 // `given` in hexadecimal digits, lowercase.
-std::string hexed(const Bytes& given) {
+[[nodiscard]] std::string hexed(const Bytes& given) {
     static constexpr char digits[] = "0123456789abcdef";
     std::string made;
 
@@ -55,7 +55,7 @@ std::string hexed(const Bytes& given) {
 
 // Whether this build has digests: the system's, or our own built in; without them the agreements
 // cannot be tried, and those trials pass over.
-bool digested() {
+[[nodiscard]] bool digested() {
     try {
         (void)tal::crypto::summed(tal::crypto::Sum::sha256, {});
 
@@ -66,11 +66,11 @@ bool digested() {
 }
 
 // The toy cipher as a port.
-tal::Port<tal::crypto::Cipher> toyed() { return tal::Port<tal::crypto::Cipher>{tal::testing::toy()}; }
+[[nodiscard]] tal::Port<tal::crypto::Cipher> toyed() { return tal::Port<tal::crypto::Cipher>{tal::testing::toy()}; }
 
 // The kind of trouble `work` throws, as spoken, or "none".
 template <typename Work>
-std::string thrown(Work work) {
+[[nodiscard]] std::string thrown(Work work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -82,15 +82,15 @@ std::string thrown(Work work) {
 
 // The kind of trouble a task fails with, as spoken, or "none".
 template <typename T>
-std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
     return thrown([&] { (void)tal::wait(loop, std::move(work)); });
 }
 
 // The kind `kind` as spoken.
-std::string named(tal::Kind kind) { return std::string{tal::spoken(kind)}; }
+[[nodiscard]] std::string named(tal::Kind kind) { return std::string{tal::spoken(kind)}; }
 
 // Both ends of one TCP connection on the loopback of `loop`.
-std::pair<tal::Stream, tal::Stream> plain(tal::Loop& loop) {
+[[nodiscard]] std::pair<tal::Stream, tal::Stream> plain(tal::Loop& loop) {
     const tal::net::Listener listener = tal::wait(loop, tal::net::Listener::opened(tal::net::Address::loopback(tal::net::Family::four, 0)));
     auto [near, far] = tal::wait(loop, tal::all(tal::net::connect(listener.mine()), listener.accepted()));
 
@@ -98,7 +98,7 @@ std::pair<tal::Stream, tal::Stream> plain(tal::Loop& loop) {
 }
 
 // Both ends of a channel over the loopback of `loop`, agreed on a fresh long key.
-std::pair<tal::net::Sealed, tal::net::Sealed> sealed(tal::Loop& loop) {
+[[nodiscard]] std::pair<tal::net::Sealed, tal::net::Sealed> sealed(tal::Loop& loop) {
     const Bytes key = tal::crypto::random(32);
     auto [near, far] = plain(loop);
     auto [one, two] = tal::wait(loop, tal::all(tal::net::Sealed::opened(near, tal::net::keyed(Side::calling, key, "t", toyed()), toyed()),
@@ -117,7 +117,7 @@ struct Raw {
 
 // A channel over the loopback of `loop` whose other side is a bare stream, for writing and reading
 // frames of its own.
-Raw rawed(tal::Loop& loop) {
+[[nodiscard]] Raw rawed(tal::Loop& loop) {
     const Bytes key = tal::crypto::random(32);
     auto [near, far] = plain(loop);
     auto [one, raw] = tal::wait(loop, tal::all(tal::net::Sealed::opened(near, tal::net::keyed(Side::calling, key, "t", toyed()), toyed()),
@@ -481,7 +481,7 @@ TRIAL("Sealed: a handshake that never ends is malformed after sixteen turns") {
 
     class Endless final : public tal::net::Handshake {
     public:
-        std::optional<Bytes> said() override { return std::nullopt; }
+        [[nodiscard]] std::optional<Bytes> said() override { return std::nullopt; }
 
         void hear(const Bytes& one) override { (void)one; }
 

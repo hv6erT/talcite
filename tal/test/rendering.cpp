@@ -62,7 +62,7 @@ using tal::rendering::Sort;
 
 // The kind and the message of the trouble `call` throws, or "none".
 template <typename Call>
-std::string refusal(Call call) {
+[[nodiscard]] std::string refusal(Call call) {
     try {
         call();
     } catch (const tal::Trouble& why) {
@@ -74,7 +74,7 @@ std::string refusal(Call call) {
 
 // The kind of the trouble `call` throws, or nothing.
 template <typename Call>
-std::optional<Kind> kind_of(Call call) {
+[[nodiscard]] std::optional<Kind> kind_of(Call call) {
     try {
         call();
     } catch (const tal::Trouble& why) {
@@ -85,7 +85,7 @@ std::optional<Kind> kind_of(Call call) {
 }
 
 // The bytes of the text `text`.
-Bytes bytes_of(std::string_view text) {
+[[nodiscard]] Bytes bytes_of(std::string_view text) {
     Bytes made;
 
     for (const char one : text) made.push_back(static_cast<std::byte>(one));
@@ -271,11 +271,11 @@ struct Living {
 };
 
 // The payload of a failed answer for `kind` and `said`.
-Bytes failed_payload(Kind kind, std::string_view said) { return tal::rendering::Writing().u8(static_cast<std::uint8_t>(kind)).text(said).done(); }
+[[nodiscard]] Bytes failed_payload(Kind kind, std::string_view said) { return tal::rendering::Writing().u8(static_cast<std::uint8_t>(kind)).text(said).done(); }
 
 // The picture of a render of `page` at `size` of `region`: red the page, green the left edge and
 // blue the width of the region, both in 255ths.
-Bytes rendered_payload(std::uint32_t page, Size size, double left, double width) {
+[[nodiscard]] Bytes rendered_payload(std::uint32_t page, Size size, double left, double width) {
     tal::rendering::Writing made;
 
     made.u32(size.width).u32(size.height);
@@ -290,7 +290,7 @@ Bytes rendered_payload(std::uint32_t page, Size size, double left, double width)
 
 // The payload of a change of the view `view`: its title `title` and address `address`, loaded,
 // with a way back.
-Bytes changed_payload(std::uint32_t view, std::string title, std::string address) {
+[[nodiscard]] Bytes changed_payload(std::uint32_t view, std::string title, std::string address) {
     tal::rendering::Changed made;
 
     made.view = view;
@@ -302,7 +302,7 @@ Bytes changed_payload(std::uint32_t view, std::string title, std::string address
 }
 
 // The pages of a toy document whose bytes say "pages:N": N pages, 100 wide and 100 + 10 * i high.
-Bytes pages_payload(const Bytes& content) {
+[[nodiscard]] Bytes pages_payload(const Bytes& content) {
     const std::string text{reinterpret_cast<const char*>(content.data()), content.size()};
     const int count = text.starts_with("pages:") ? std::atoi(text.c_str() + 6) : 1;
     tal::rendering::Writing made;
@@ -316,7 +316,7 @@ Bytes pages_payload(const Bytes& content) {
 
 // The toy engine on `wire`, doing what `told` says, its reads of documents asked five bytes at a
 // time. Returns its exit code.
-Task<int> toy(Wire& wire, Told told) {
+[[nodiscard]] Task<int> toy(Wire& wire, Told told) {
     const Living living;
 
     if (told.die_first) co_return 3;
@@ -577,7 +577,7 @@ Task<int> toy(Wire& wire, Told told) {
 }
 
 // The toy as a script: what it is told comes from its command's arguments.
-Task<int> scripted_toy(tal::Running& running) {
+[[nodiscard]] Task<int> scripted_toy(tal::Running& running) {
     Scripted wire{running};
     const Told told(running.command.arguments);
 
@@ -585,7 +585,7 @@ Task<int> scripted_toy(tal::Running& running) {
 }
 
 // The number of this process.
-long long own_number() {
+[[nodiscard]] long long own_number() {
 #ifdef _WIN32
     return static_cast<long long>(GetCurrentProcessId());
 #else
@@ -594,7 +594,7 @@ long long own_number() {
 }
 
 // Whether the process `number` still runs.
-bool running(long long number) {
+[[nodiscard]] bool running(long long number) {
 #ifdef _WIN32
     const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(number));
 
@@ -638,7 +638,7 @@ struct Stray {
 
 // The toy as this binary pretending, on its standard streams; its number written where it is
 // told to.
-int pretended_toy(std::span<const std::string> words) {
+[[nodiscard]] int pretended_toy(std::span<const std::string> words) {
     tal::Loop loop;
     Standard wire;
     const Told told(words);
@@ -665,7 +665,7 @@ struct Bench {
     }
 
     // The renderer on the toy told `words`, taking every document.
-    std::shared_ptr<tal::docs::Renderer> renderer(std::vector<std::string> words = {}) {
+    [[nodiscard]] std::shared_ptr<tal::docs::Renderer> renderer(std::vector<std::string> words = {}) const {
         Command program;
 
         program.program = tal::Path{"toy"};
@@ -675,7 +675,7 @@ struct Bench {
     }
 
     // The browser on the toy told `words`.
-    std::shared_ptr<tal::docs::Browser> browser(std::vector<std::string> words = {}) {
+    [[nodiscard]] std::shared_ptr<tal::docs::Browser> browser(std::vector<std::string> words = {}) const {
         Command program;
 
         program.program = tal::Path{"toy"};
@@ -685,22 +685,22 @@ struct Bench {
     }
 
     // The document `text` opened by `renderer` with `password`.
-    std::shared_ptr<tal::docs::Document> opened(const std::shared_ptr<tal::docs::Renderer>& renderer, std::string_view text = "pages:3",
+    [[nodiscard]] std::shared_ptr<tal::docs::Document> opened(const std::shared_ptr<tal::docs::Renderer>& renderer, std::string_view text = "pages:3",
                                                 std::string password = {}) {
         return tal::wait(loop, renderer->opened(std::make_shared<tal::meta::Held>(bytes_of(text)), password));
     }
 
     // Page `page` of `document` at `size` of `region`.
-    Pixels rendered(const std::shared_ptr<tal::docs::Document>& document, std::size_t page, Size size = {2, 1}, Region region = {}) {
+    [[nodiscard]] Pixels rendered(const std::shared_ptr<tal::docs::Document>& document, std::size_t page, Size size = {2, 1}, Region region = {}) {
         return tal::wait(loop, document->rendered(page, size, region));
     }
 
     // How many processes were started.
-    std::size_t started() const { return processes->started().size(); }
+    [[nodiscard]] std::size_t started() const { return processes->started().size(); }
 };
 
 // The bands of the first pixel of `pixels`.
-std::vector<int> first_pixel(const Pixels& pixels) {
+[[nodiscard]] std::vector<int> first_pixel(const Pixels& pixels) {
     std::vector<int> made;
 
     for (std::size_t at = 0; at < 4; ++at) made.push_back(std::to_integer<int>(pixels.stills().front().rgba[at]));
@@ -726,7 +726,7 @@ private:
 class Gone final : public tal::meta::Reader {
 public:
     // Ten bytes, it says.
-    Task<std::uint64_t> size() override { co_return 10; }
+    [[nodiscard]] Task<std::uint64_t> size() override { co_return 10; }
 
     // Fails.
     Task<Bytes> read(std::uint64_t, std::size_t) override { throw tal::Trouble{Kind::missing, "The file went away."}; }

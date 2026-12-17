@@ -29,7 +29,7 @@ using tal::Undo;
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -224,10 +224,10 @@ public:
     void redo() override { into_ += letters_; }
 
     // What it did.
-    std::string said() const override { return "Typing " + letters_; }
+    [[nodiscard]] std::string said() const override { return "Typing " + letters_; }
 
     // Joins a later letter that is not a space.
-    bool merged(const Step& later) override {
+    [[nodiscard]] bool merged(const Step& later) override {
         const auto* typed = dynamic_cast<const Typed*>(&later);
 
         if (typed == nullptr || typed->letters_ == " ") return false;
@@ -252,7 +252,7 @@ public:
     void redo() override {}
 
     // Its name.
-    std::string said() const override { return "Plain"; }
+    [[nodiscard]] std::string said() const override { return "Plain"; }
 };
 
 // Steps done one after another join while the last takes them; undo and redo go back and forth, and

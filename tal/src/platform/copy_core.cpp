@@ -39,7 +39,7 @@ using namespace core;
 namespace {
 
 // Random bytes for names that must not meet someone else's.
-std::vector<std::byte> random_bytes(std::size_t much) {
+[[nodiscard]] std::vector<std::byte> random_bytes(std::size_t much) {
     static thread_local std::mt19937_64 drawn{std::random_device{}()};
     std::vector<std::byte> made(much);
 
@@ -203,7 +203,7 @@ struct Placing {
 // then the promise is not settled at all. The modification time, when there is one, is written
 // through the same handle before syncing.
 template <typename Fill>
-bool poured_at(const path& to, Placing placing, std::optional<Instant> when, Fill fill) {
+[[nodiscard]] bool poured_at(const path& to, Placing placing, std::optional<Instant> when, Fill fill) {
     const bool there = !placing.fresh && kind_at(to) != Kind::none;
     const bool aside = there || placing.atomic;
     const path into = aside ? aside_of(to) : to;
@@ -234,7 +234,7 @@ bool poured_at(const path& to, Placing placing, std::optional<Instant> when, Fil
 // Writing in installments through our own buffer, when the content is already at hand or when the
 // system cannot copy on its own; a new file atomically when asked (`Placing`).
 template <typename Pour>
-bool poured_at(const path& to, bool durable, Pour pour, std::optional<std::uint16_t> rights = std::nullopt, bool atomic = false) {
+[[nodiscard]] bool poured_at(const path& to, bool durable, Pour pour, std::optional<std::uint16_t> rights = std::nullopt, bool atomic = false) {
     const auto fill = [&](const path& into, bool& made) -> std::shared_ptr<Handle> {
         std::shared_ptr<Handle> yours = open_at(into, Mode::exclusive, rights);
 
@@ -258,7 +258,7 @@ constexpr std::size_t name_most = 255;
 
 // A name in its native form cut to at most `room` units, never inside a character: a UTF-8
 // sequence or a UTF-16 surrogate pair is dropped whole when it does not fit.
-path::string_type shortened(path::string_type name, std::size_t room) {
+[[nodiscard]] path::string_type shortened(path::string_type name, std::size_t room) {
     if (name.size() <= room) return name;
 
     name.resize(room);
@@ -319,7 +319,7 @@ struct Tally {
 // The installment size for a copy: the smaller of the two disks' preferred chunks. A tree asks once
 // and hands the answer to every file (`Tally::rata`); each question is a `statfs`, and on FUSE and
 // GVfs a reading of /proc/mounts.
-std::size_t rated(const path& from, const path& to) {
+[[nodiscard]] std::size_t rated(const path& from, const path& to) {
     return std::min(chunk_at(from), chunk_at(to));
 }
 
@@ -340,7 +340,7 @@ bool sighted(Seen& seen, const path& real) {
 // may simply do nothing, and `rename` makes a copy beside it, which is the only sensible way to
 // copy a file onto itself. That leaves `overwrite`, which would delete the source, and `fail`,
 // which deserves a sentence that says what the matter is.
-bool asked(Conflict how) { return how == Conflict::overwrite || how == Conflict::fail; }
+[[nodiscard]] bool asked(Conflict how) { return how == Conflict::overwrite || how == Conflict::fail; }
 
 // A file that stood under a name in a folder the copy created itself, where nothing should stand:
 // two source names that the target takes for one (A.txt and a.txt on a disk that ignores case,
@@ -377,7 +377,7 @@ struct Shifting {};
 
 // Creates the target of a copy exclusively. In a folder the copy made itself (`fresh`) a name that
 // is taken all the same is `Taken`, a conflict still to settle; anywhere else the refusal stands.
-std::shared_ptr<Handle> created_at(const path& into, bool fresh) {
+[[nodiscard]] std::shared_ptr<Handle> created_at(const path& into, bool fresh) {
     try {
         return open_at(into, Mode::exclusive);
     } catch (const Trouble&) {
@@ -406,7 +406,7 @@ bool unsupported(DWORD why) {
 // under the source's name. Anything else means someone changed the source meanwhile (a file still
 // being written, one cut shorter, one replaced), and the attempt throws `Shifting`. A target placed
 // fresh (`Placing`) is not asked about. False when cancelled halfway.
-bool copied_at(const path& from, const path& to, Tally tally, Placing placing) {
+[[nodiscard]] bool copied_at(const path& from, const path& to, Tally tally, Placing placing) {
     const std::shared_ptr<Handle> mine = open_at(from, Mode::read);
 
     const Facet before = facet_of(*mine);
@@ -533,7 +533,7 @@ bool copied_at(const path& from, const path& to, Tally tally, Placing placing) {
 // Copies one file to `to` (see `copied_at`). A source that changed while it went is copied once
 // more from the start; a second change in a row is a refusal, and the source stays as it is. False
 // when cancelled halfway.
-bool file_at(const path& from, const path& to, Tally tally, Placing placing = {}) {
+[[nodiscard]] bool file_at(const path& from, const path& to, Tally tally, Placing placing = {}) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         try {
             return copied_at(from, to, tally, placing);
@@ -548,7 +548,7 @@ bool file_at(const path& from, const path& to, Tally tally, Placing placing = {}
 // not asked about first, since nothing should stand there; only when the exclusive creation finds
 // the name taken all the same (`Taken`) is the conflict settled, as anywhere else. Returns where
 // the file went, empty when it was skipped, and nothing when cancelled.
-std::optional<path> placed_at(const path& from, const path& to, Tally tally, Conflict how, Placing placing) {
+[[nodiscard]] std::optional<path> placed_at(const path& from, const path& to, Tally tally, Conflict how, Placing placing) {
     if (placing.fresh) {
         try {
             if (!file_at(from, to, tally, placing)) return std::nullopt;
@@ -569,7 +569,7 @@ std::optional<path> placed_at(const path& from, const path& to, Tally tally, Con
 
 // The folder's time with full precision, or the one from the listing when the folder has vanished
 // in the meantime.
-Instant instant_or(const path& where, Instant otherwise) {
+[[nodiscard]] Instant instant_or(const path& where, Instant otherwise) {
     try {
         return instant_at(where);
     } catch (const Trouble&) {
@@ -597,7 +597,7 @@ struct Laid {
 // file, the file is copied; to a folder, its tree, at most 64 links deep; a link back to a folder
 // already being copied is left out, since following it would never end. False when cancelled while
 // reading.
-bool charted(const path& from, const path& to, std::vector<Laid>& into, Seen& seen, int deep, bool counted) {
+[[nodiscard]] bool charted(const path& from, const path& to, std::vector<Laid>& into, Seen& seen, int deep, bool counted) {
     const std::vector<Entry> among = list_whole_at(from);
 
     if (stopped()) return false;
@@ -687,7 +687,7 @@ private:
 // order. The content of followed links has its own counter and is not added to this one, because
 // it is not in the total. What goes into a folder the copy created itself asks no question about a
 // conflict (`Created`). False when cancelled.
-bool tree_at(const path& from, const path& to, Counted& held, Conflict how, Seen& seen, int deep, bool fitting) {
+[[nodiscard]] bool tree_at(const path& from, const path& to, Counted& held, Conflict how, Seen& seen, int deep, bool fitting) {
     std::vector<Laid> laid;
 
     if (!charted(from, to, laid, seen, deep, true)) return false;
@@ -839,7 +839,7 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
 //
 // The obstacles are checked before the first move: an entry that cannot be moved (a pipe, a
 // device, a dangling link) and a folder without access refuse the whole move.
-std::vector<Entry> surveyed(const path& from) {
+[[nodiscard]] std::vector<Entry> surveyed(const path& from) {
     std::vector<Entry> made;
     std::vector<path> waiting{from};
 
@@ -867,7 +867,7 @@ std::vector<Entry> surveyed(const path& from) {
 // One file or link; the bytes of a plain file go to `tally`. In a folder the move has just created
 // (`fresh`) nothing stands under the name, so the copy to another medium does not ask about it.
 // False when cancelled during the copy; the source then stays whole.
-bool carried(const path& from, const path& to, Conflict how, Tally tally, bool fresh) {
+[[nodiscard]] bool carried(const path& from, const path& to, Conflict how, Tally tally, bool fresh) {
     const Shift made = shifted(from, to, how);
 
     if (made.where.empty() || made.done) return true;
@@ -924,7 +924,7 @@ bool carried(const path& from, const path& to, Conflict how, Tally tally, bool f
 
 // Moves `from` to `to` entry by entry, for a move across media or a merge of folders. Throws
 // `Trouble` when something cannot be moved or entries stayed behind; false when cancelled.
-bool relocated(const path& from, const path& to, Counted& held, Conflict how) {
+[[nodiscard]] bool relocated(const path& from, const path& to, Counted& held, Conflict how) {
     // A single file comes here only from another medium; within one, a rename was enough. Its
     // progress is its bytes; a link counts as one step.
     if (kind_at(from) != Kind::folder) {

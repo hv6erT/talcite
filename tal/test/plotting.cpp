@@ -51,7 +51,7 @@ using tal::plotting::Tally;
 using tal::plotting::Trace;
 
 // The kind of the trouble `work` throws, none when it throws nothing.
-std::optional<Kind> trouble_of(const std::function<void()>& work) {
+[[nodiscard]] std::optional<Kind> trouble_of(const std::function<void()>& work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -62,7 +62,7 @@ std::optional<Kind> trouble_of(const std::function<void()>& work) {
 }
 
 // Whether `one` and `other` hold the same values within a billionth of the larger.
-bool alike(const std::vector<double>& one, const std::vector<double>& other) {
+[[nodiscard]] bool alike(const std::vector<double>& one, const std::vector<double>& other) {
     if (one.size() != other.size()) return false;
 
     for (std::size_t at = 0; at < one.size(); ++at)
@@ -72,14 +72,14 @@ bool alike(const std::vector<double>& one, const std::vector<double>& other) {
 }
 
 // The alpha of the pixel (`x`, `y`) of `pixels`, 0 to 1.
-double alpha(const tal::media::Pixels& pixels, int x, int y) {
+[[nodiscard]] double alpha(const tal::media::Pixels& pixels, int x, int y) {
     const std::size_t at = (static_cast<std::size_t>(y) * pixels.size().width + static_cast<std::size_t>(x)) * 4 + 3;
 
     return std::to_integer<int>(pixels.stills().front().rgba[at]) / 255.0;
 }
 
 // The channel `channel` (0 red, 1 green, 2 blue) of the pixel (`x`, `y`) of `pixels`, 0 to 1.
-double tone(const tal::media::Pixels& pixels, int x, int y, int channel) {
+[[nodiscard]] double tone(const tal::media::Pixels& pixels, int x, int y, int channel) {
     const std::size_t at = (static_cast<std::size_t>(y) * pixels.size().width + static_cast<std::size_t>(x)) * 4 + static_cast<std::size_t>(channel);
 
     return std::to_integer<int>(pixels.stills().front().rgba[at]) / 255.0;
@@ -87,7 +87,7 @@ double tone(const tal::media::Pixels& pixels, int x, int y, int channel) {
 
 // The columns of `pixels` from `from` to `to` (exclusive) in which any pixel of the rows from
 // `top` to `bottom` (exclusive) is inked.
-int inked_columns(const tal::media::Pixels& pixels, int from, int to, int top, int bottom) {
+[[nodiscard]] int inked_columns(const tal::media::Pixels& pixels, int from, int to, int top, int bottom) {
     int made = 0;
 
     for (int x = from; x < to; ++x) {

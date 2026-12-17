@@ -46,7 +46,7 @@ constexpr std::size_t wheeled = 3;
 constexpr std::size_t panned = 4;
 
 // `at` moved by `by`, not below zero.
-std::size_t stepped(std::size_t at, long long by) {
+[[nodiscard]] std::size_t stepped(std::size_t at, long long by) {
     if (by < 0) return at > static_cast<std::size_t>(-by) ? at - static_cast<std::size_t>(-by) : 0;
 
     return at + static_cast<std::size_t>(by);

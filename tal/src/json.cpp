@@ -35,7 +35,7 @@ constexpr Kind kinds[] = {Kind::null, Kind::boolean, Kind::integer, Kind::number
 // The double written in `digits`, which the reader made sure is a JSON number: exact to the nearest
 // double where the standard library can read floating point by itself, otherwise through a stream
 // in the classic locale, which reads the point whatever the program's locale.
-double converted(std::string_view digits) {
+[[nodiscard]] double converted(std::string_view digits) {
 #if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
     double made = 0;
     const auto [end, trouble] = std::from_chars(digits.data(), digits.data() + digits.size(), made);
@@ -58,7 +58,7 @@ double converted(std::string_view digits) {
 
 // The shortest text that reads back as `one`, a finite double, with a point or an exponent so that
 // it reads back as a number and not as an integer.
-std::string spelled(double one) {
+[[nodiscard]] std::string spelled(double one) {
     std::string made;
 
 #if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
@@ -182,7 +182,7 @@ public:
     Reader(std::string_view text, Limits limits) : text_(text), limits_(limits) {}
 
     // The value of the whole text, which must hold one value and nothing after it but space.
-    Value whole() {
+    [[nodiscard]] Value whole() {
         if (text_.size() > limits_.bytes) throw Trouble{::tal::Kind::malformed, located("the text is longer than the limit")};
 
         if (text_.starts_with(marked)) start_ = at_ = counted_at_ = marked.size();
@@ -202,7 +202,7 @@ public:
 
 private:
     // A value of any kind, `depth` arrays and objects down, counted against the limit of values.
-    Value value(int depth) {
+    [[nodiscard]] Value value(int depth) {
         if (at_ >= text_.size()) throw Trouble{::tal::Kind::malformed, located("a value is missing")};
 
         if (++values_ > limits_.values) throw Trouble{::tal::Kind::malformed, located("the text holds more values than the limit")};
@@ -230,7 +230,7 @@ private:
 
     // An object: names in quotes, each once. The names are sorted when it ends, ties by their
     // order, so that a name repeated anywhere is refused at the first repetition in the text.
-    Value object(int depth) {
+    [[nodiscard]] Value object(int depth) {
         Value made = here();
         Value::Object held;
 
@@ -292,7 +292,7 @@ private:
     }
 
     // An array of values.
-    Value array(int depth) {
+    [[nodiscard]] Value array(int depth) {
         Value made = here();
         Value::Array held;
 
@@ -329,7 +329,7 @@ private:
 
     // A string in quotes with its escapes undone. The text is UTF-8 already; a \u escape of half a
     // surrogate pair needs the other half right after it, and the zero character is refused.
-    std::string string() {
+    [[nodiscard]] std::string string() {
         std::string made;
 
         ++at_;
@@ -400,7 +400,7 @@ private:
     }
 
     // The four hexadecimal digits of a \u escape.
-    std::uint32_t hexed() {
+    [[nodiscard]] std::uint32_t hexed() {
         std::uint32_t made = 0;
 
         for (int step = 0; step < 4; ++step, ++at_) {
@@ -424,7 +424,7 @@ private:
     // exponent, at most the limit of digits in all. A number that reads whole as 64 bits, without
     // fraction or exponent, is held exactly; any other is the nearest double, and one beyond the
     // doubles is refused.
-    Value number() {
+    [[nodiscard]] Value number() {
         Value made = here();
         const std::size_t from = at_;
         int digits = 0;
@@ -485,7 +485,7 @@ private:
     }
 
     // One of the words true, false and null.
-    Value word() {
+    [[nodiscard]] Value word() {
         Value made = here();
 
         for (const std::string_view one : {"true", "false", "null"}) {
@@ -527,7 +527,7 @@ private:
     }
 
     // An empty value marked with the line and the column, in characters, the reader stands at.
-    Value here() {
+    [[nodiscard]] Value here() {
         for (; counted_at_ < at_ && counted_at_ < text_.size(); ++counted_at_)
             if ((static_cast<unsigned char>(text_[counted_at_]) & 0xC0) != 0x80) ++counted_;
 

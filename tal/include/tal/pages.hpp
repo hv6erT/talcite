@@ -112,9 +112,9 @@ protected:
 
     [[nodiscard]] std::optional<Spot> spot(Place where) const;
 
-    [[nodiscard]] std::optional<std::size_t> across(Place where);
+    [[nodiscard]] std::optional<std::size_t> across(Place where) const;
 
-    [[nodiscard]] std::optional<Place> beyond(Place from, int rows, std::size_t column);
+    [[nodiscard]] std::optional<Place> beyond(Place from, int rows, std::size_t column) const;
 
     virtual void take_key(KeyEvent& what);
 

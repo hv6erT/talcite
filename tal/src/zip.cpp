@@ -43,7 +43,7 @@ constexpr std::uint64_t wide16 = 0xFFFF;
 constexpr std::chrono::seconds dos_epoch{315532800};
 
 // The unsigned little-endian number of `much` bytes at `at` of `from`; zero past its end.
-std::uint64_t le(std::span<const std::byte> from, std::size_t at, std::size_t much) {
+[[nodiscard]] std::uint64_t le(std::span<const std::byte> from, std::size_t at, std::size_t much) {
     std::uint64_t made = 0;
 
     if (at + much > from.size()) return 0;
@@ -55,7 +55,7 @@ std::uint64_t le(std::span<const std::byte> from, std::size_t at, std::size_t mu
 
 // Exactly `much` bytes of `file` from `at`; a file that ends first is damage of the archive at
 // `where`.
-Task<Bytes> exact(fs::File file, Path where, std::uint64_t at, std::size_t much) {
+[[nodiscard]] Task<Bytes> exact(fs::File file, Path where, std::uint64_t at, std::size_t much) {
     Bytes made;
 
     while (made.size() < much) {
@@ -70,7 +70,7 @@ Task<Bytes> exact(fs::File file, Path where, std::uint64_t at, std::size_t much)
 }
 
 // A DOS date and time, read as local time; the start of 1980 for nonsense.
-std::chrono::system_clock::time_point dos_time(std::uint64_t date, std::uint64_t time) {
+[[nodiscard]] std::chrono::system_clock::time_point dos_time(std::uint64_t date, std::uint64_t time) {
     std::tm told{};
 
     told.tm_year = 80 + static_cast<int>(date >> 9);
@@ -91,7 +91,7 @@ std::chrono::system_clock::time_point dos_time(std::uint64_t date, std::uint64_t
 }
 
 // The name `raw` as UTF-8: as it stands when it is valid UTF-8, from code page 437 otherwise.
-std::string named(std::string_view raw) { return text::valid(raw) ? std::string{raw} : from_cp437(raw); }
+[[nodiscard]] std::string named(std::string_view raw) { return text::valid(raw) ? std::string{raw} : from_cp437(raw); }
 
 // Where the end record starts in `tail`, the last bytes of the file: the last place with its mark
 // whose comment reaches no further than the file.
@@ -153,7 +153,7 @@ void read_extras(std::span<const std::byte> field, Told& told) {
 
 // The member an entry describes: its laid-out name, type, sizes, time and rights, and why it cannot
 // be extracted, if it cannot.
-Member member_of(const Told& told) {
+[[nodiscard]] Member member_of(const Told& told) {
     Member made;
     const std::string name = told.unicode && text::valid(*told.unicode) ? *told.unicode : named(told.raw);
     const Laid place = laid(name);

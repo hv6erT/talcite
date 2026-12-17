@@ -64,7 +64,7 @@ private:
     // One page: the header, the table of segment lengths, the content. A segment shorter than 255
     // ends a packet. The header with the longest table is loaded at once, and so is the content of
     // a page of our stream, which is never over 64 KiB.
-    Task<bool> page() {
+    [[nodiscard]] Task<bool> page() {
         if (walk_.left() < 27) co_return false;
 
         co_await walk_.load(27 + 255);
@@ -165,7 +165,7 @@ private:
 
 // The granule position of the last page of the stream with the given serial number in a file of
 // `size` bytes; none when that page is not visible.
-Task<std::optional<std::uint64_t>> last_granule(Reader& from, std::uint64_t size, std::uint32_t serial) {
+[[nodiscard]] Task<std::optional<std::uint64_t>> last_granule(Reader& from, std::uint64_t size, std::uint32_t serial) {
     const std::uint64_t began = size > tail ? size - tail : 0;
     const Bytes end = co_await from.read(began, static_cast<std::size_t>(size - began));
 

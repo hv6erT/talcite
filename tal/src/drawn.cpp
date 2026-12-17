@@ -51,7 +51,7 @@ namespace {
 constexpr int band_rows = 4;
 
 // The pixels of a terminal that shows them: graphics and a cell of known size; none otherwise.
-Graphics sharp(const Display& shown, std::optional<Graphics> forced) {
+[[nodiscard]] Graphics sharp(const Display& shown, std::optional<Graphics> forced) {
     if (shown.cell.wide <= 0 || shown.cell.high <= 0) return Graphics::none;
 
     return forced.value_or(shown.graphics);
@@ -138,7 +138,7 @@ void share_jobs(std::size_t count, const Job& job) {
 }
 
 // A hash of the bytes of `frame` (FNV-1a), to tell a band that changed from one that did not.
-std::uint64_t fingerprint(const media::Pixels& frame) {
+[[nodiscard]] std::uint64_t fingerprint(const media::Pixels& frame) {
     std::uint64_t made = 14695981039346656037ULL;
 
     for (const std::byte one : frame.stills().front().rgba) {

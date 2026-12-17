@@ -37,10 +37,10 @@ namespace {
 using Given = std::span<const std::string>;
 
 // The first argument, or nothing.
-std::string first(Given given) { return given.empty() ? std::string{} : given[0]; }
+[[nodiscard]] std::string first(Given given) { return given.empty() ? std::string{} : given[0]; }
 
 // The first argument as milliseconds, zero without it.
-std::chrono::milliseconds waited_for(Given given) {
+[[nodiscard]] std::chrono::milliseconds waited_for(Given given) {
     return std::chrono::milliseconds{given.empty() ? 0 : std::atoi(given[0].c_str())};
 }
 
@@ -52,7 +52,7 @@ void say(std::FILE* into, const std::string& what) {
 }
 
 // The value of an environment variable in UTF-8, or "<none>" when it is not set.
-std::string around(const std::string& name) {
+[[nodiscard]] std::string around(const std::string& name) {
 #ifdef _WIN32
     std::wstring room(32767, L'\0');
 
@@ -71,7 +71,7 @@ std::string around(const std::string& name) {
 }
 
 // The current folder in UTF-8.
-std::string here() {
+[[nodiscard]] std::string here() {
 #ifdef _WIN32
     return tal::text::narrow(std::filesystem::current_path().wstring());
 #else
@@ -120,26 +120,26 @@ bool typed_line(std::string& line) {
 #else
 
 // A line of the input without its line end; false at the end of the input.
-bool typed_line(std::string& line) { return static_cast<bool>(std::getline(std::cin, line)); }
+[[nodiscard]] bool typed_line(std::string& line) { return static_cast<bool>(std::getline(std::cin, line)); }
 
 #endif
 
 // Writes the first argument to the output.
-int spoken(Given given) {
+[[nodiscard]] int spoken(Given given) {
     say(stdout, first(given));
 
     return 0;
 }
 
 // Writes the first argument to the errors.
-int moaned(Given given) {
+[[nodiscard]] int moaned(Given given) {
     say(stderr, first(given));
 
     return 0;
 }
 
 // Writes to both streams.
-int both(Given) {
+[[nodiscard]] int both(Given) {
     say(stdout, "output");
     say(stderr, "error");
 
@@ -147,7 +147,7 @@ int both(Given) {
 }
 
 // Copies the input to the output until the input ends.
-int echoed(Given) {
+[[nodiscard]] int echoed(Given) {
     char room[4096];
 
     for (;;) {
@@ -165,7 +165,7 @@ int echoed(Given) {
 
 // More than a pipe holds, on both streams in turn. A reader that forgot to read both at once would
 // get stuck here and wait forever.
-int much(Given) {
+[[nodiscard]] int much(Given) {
     const std::string one(1000, 'x');
 
     for (int at = 0; at < 300; ++at) {
@@ -177,10 +177,10 @@ int much(Given) {
 }
 
 // Ends with the code given as the first argument.
-int coded(Given given) { return given.empty() ? 0 : std::atoi(given[0].c_str()); }
+[[nodiscard]] int coded(Given given) { return given.empty() ? 0 : std::atoi(given[0].c_str()); }
 
 // Sleeps as many milliseconds as given.
-int sleeping(Given given) {
+[[nodiscard]] int sleeping(Given given) {
     std::this_thread::sleep_for(waited_for(given));
 
     return 0;
@@ -188,7 +188,7 @@ int sleeping(Given given) {
 
 // A program that will not be asked to end: it ignores SIGTERM (Ctrl-Break on Windows) and sleeps
 // on, so that only killing ends it.
-int stubborn(Given given) {
+[[nodiscard]] int stubborn(Given given) {
 #ifdef _WIN32
     SetConsoleCtrlHandler(&deaf_to_breaks, TRUE);
 #else
@@ -211,7 +211,7 @@ int stubborn(Given given) {
 // it: a process still loading its libraries does not take a console event yet, and a Ctrl-Break
 // sent a few milliseconds after its start reached the parent alone (verify.py 30.10: the parent
 // ended with 0xC000013A after 2 to 10 ms, the grandchild slept on).
-int parent(Given given) {
+[[nodiscard]] int parent(Given given) {
     const std::string rest = first(given);
 
 #ifdef _WIN32
@@ -263,7 +263,7 @@ int parent(Given given) {
 // A program let go has no pipes, so it speaks through the file named first: its number, and on
 // POSIX also its session and parent. The file is written under another name and renamed in one
 // piece, so that the reader never sees half of it. Then it sleeps as long as the second argument.
-int noted(Given given) {
+[[nodiscard]] int noted(Given given) {
 #ifdef _WIN32
     const std::string made = std::to_string(GetCurrentProcessId());
 #else
@@ -291,7 +291,7 @@ int noted(Given given) {
 }
 
 // The size of the terminal as columns x rows: the window's on Windows, the terminal's on POSIX.
-std::string measured() {
+[[nodiscard]] std::string measured() {
 #ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO told{};
 
@@ -312,7 +312,7 @@ std::string measured() {
 // is, then answers line by line: `size` gives the size again, `bar` asks for a blinking bar for a
 // cursor and `usual` for the terminal's usual one, `quit` ends it, anything else comes back after
 // "got:".
-int tty(Given) {
+[[nodiscard]] int tty(Given) {
 #ifdef _WIN32
     const bool typed = _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
 
@@ -346,7 +346,7 @@ int tty(Given) {
 // A shell's prompt as a shell integrated with its terminal gives it: two lines of output, the
 // folder (OSC 7) and the marks of the prompt (OSC 133), then the prompt itself. It waits for a line
 // and ends at `quit`.
-int prompted(Given) {
+[[nodiscard]] int prompted(Given) {
     say(stdout, "one\ntwo\n\x1b]7;file://here/tmp/prompted\x07\x1b]133;A\x07$ \x1b]133;B\x07");
 
     std::string line;
@@ -363,7 +363,7 @@ int prompted(Given) {
 // A program that says much and goes at once: three thousand numbered lines, more than one read of
 // the terminal takes, then the mark of a finished command (OSC 133 D) and "bye". Its exit is known
 // while the rest of what it said still waits to be read.
-int farewell(Given) {
+[[nodiscard]] int farewell(Given) {
     std::string made;
 
     for (int at = 0; at < 3000; ++at) made += "line " + std::to_string(at) + " of what goes before the end\n";
@@ -377,7 +377,7 @@ int farewell(Given) {
 
 // A program that leaves another one holding its terminal: on POSIX a child that sleeps three
 // seconds with the terminal for its output. It says "left" and goes.
-int forsaking(Given) {
+[[nodiscard]] int forsaking(Given) {
 #ifndef _WIN32
     if (::fork() == 0) {
         (void)::sleep(3);
@@ -392,21 +392,21 @@ int forsaking(Given) {
 }
 
 // Writes the current folder.
-int where(Given) {
+[[nodiscard]] int where(Given) {
     say(stdout, here());
 
     return 0;
 }
 
 // Writes the value of the environment variable named first.
-int surrounded(Given given) {
+[[nodiscard]] int surrounded(Given given) {
     say(stdout, given.empty() ? std::string{"<none>"} : around(given[0]));
 
     return 0;
 }
 
 // Writes every argument on a line of its own.
-int args(Given given) {
+[[nodiscard]] int args(Given given) {
     std::string made;
 
     for (const std::string& one : given) {
@@ -425,7 +425,7 @@ int args(Given given) {
 // grace of the console ends it. With "aside" after it, the signals that end it reach another thread
 // alone, which sleeps, so that only the console's waking (not the signal cutting its wait short)
 // lets the program hear the end.
-int ending(Given given) {
+[[nodiscard]] int ending(Given given) {
 #ifndef _WIN32
     if (given.size() > 1 && given[1] == "aside") {
         std::thread([] {

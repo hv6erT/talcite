@@ -26,12 +26,12 @@ constexpr std::chrono::milliseconds afar{1000};
 
 // An environment variable from the console, not from the process. Empty and missing mean the same
 // thing here.
-std::string named_of(const Console& from, std::string_view what) {
+[[nodiscard]] std::string named_of(const Console& from, std::string_view what) {
     return from.variable(what).value_or(std::string{});
 }
 
 // Whether `what` occurs anywhere in `where`.
-bool holds(std::string_view where, std::string_view what) {
+[[nodiscard]] bool holds(std::string_view where, std::string_view what) {
     return where.find(what) != std::string_view::npos;
 }
 
@@ -58,7 +58,7 @@ private:
 // The sequence of questions. Primary DA comes last, because every terminal from the VT100 up
 // answers it: when its answer arrives, we know that everything before it has been either answered
 // or ignored, and there is nothing more to wait for.
-std::string asking() {
+[[nodiscard]] std::string asking() {
     std::string made;
 
     made += "\x1b[>c";
@@ -167,9 +167,9 @@ struct Capabilities::Held {
     bool asked = false;
     bool done = false;
 
-    bool answered(const vt::Csi& one);
+    [[nodiscard]] bool answered(const vt::Csi& one);
 
-    bool answered(const vt::Told& one);
+    [[nodiscard]] bool answered(const vt::Told& one);
 };
 
 // A probe of the terminal behind the console; nothing is asked until the first question.
@@ -312,12 +312,12 @@ namespace {
 
 // A mode state from DECRPM: zero means "I do not know such a mode", anything else that the terminal
 // knows it. This is exactly the difference that guessing from the terminal's name never gives.
-bool knowing(int state) { return state != 0; }
+[[nodiscard]] bool knowing(int state) { return state != 0; }
 
 // A color component from the background report, as a fraction from 0 to 1, or -1 when there are no
 // hex digits. The background color comes in hex with a varying number of digits (rgb:R/G/B,
 // rgb:RR/GG/BB, up to four digits per component), so each one is scaled by its own range.
-double parted(std::string_view said) {
+[[nodiscard]] double parted(std::string_view said) {
     std::uint32_t made = 0;
     int digits = 0;
 
@@ -340,7 +340,7 @@ double parted(std::string_view said) {
 // Whether the background reported by OSC 11 is light or dark. Brightness is computed with
 // perceptual weights, not as a sum: the eye sees green several times more strongly than blue, and a
 // background of 0,0,255 is dark despite a sizable sum.
-Shade shading(std::string_view body) {
+[[nodiscard]] Shade shading(std::string_view body) {
     const std::size_t at = body.find("rgb");
     if (at == std::string_view::npos) return Shade::neutral;
 
@@ -371,7 +371,7 @@ Shade shading(std::string_view body) {
 // The terminal family named by the first number of Secondary DA, or empty. The table is short and
 // deliberately conservative: an unknown number leaves the name from the environment, because a
 // made-up one would be worse than none.
-std::string calling(int family) {
+[[nodiscard]] std::string calling(int family) {
     switch (family) {
         case 0: return "xterm";
         case 1: return "vte";

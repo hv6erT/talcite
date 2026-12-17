@@ -268,7 +268,7 @@ namespace {
 
 // The path written as the Trash specification wants it in a `.trashinfo`: every byte that is not
 // unreserved in a URI as %XX, the slashes kept.
-std::string escaped(const std::string& plain) {
+[[nodiscard]] std::string escaped(const std::string& plain) {
     static constexpr char digits[] = "0123456789ABCDEF";
 
     std::string made;
@@ -291,7 +291,7 @@ std::string escaped(const std::string& plain) {
 }
 
 // The device a path lies on, or none when it cannot be asked.
-std::optional<dev_t> device_of(const path& where) {
+[[nodiscard]] std::optional<dev_t> device_of(const path& where) {
     struct stat told {};
 
     if (::lstat(where.c_str(), &told) != 0) return std::nullopt;
@@ -300,7 +300,7 @@ std::optional<dev_t> device_of(const path& where) {
 }
 
 // The top of the medium that holds the path: the highest folder above it on the same device.
-path top_of(const path& where) {
+[[nodiscard]] path top_of(const path& where) {
     const std::optional<dev_t> device = device_of(where);
     path top = where.parent_path();
 
@@ -314,7 +314,7 @@ path top_of(const path& where) {
 }
 
 // The home trash: $XDG_DATA_HOME/Trash, or ~/.local/share/Trash.
-path home_trash() {
+[[nodiscard]] path home_trash() {
     if (const char* data = std::getenv("XDG_DATA_HOME"); data != nullptr && *data == '/') return path{data} / "Trash";
 
     if (const char* home = std::getenv("HOME"); home != nullptr && *home == '/') return path{home} / ".local/share/Trash";
@@ -335,7 +335,7 @@ void make_private(const path& where) {
 
 // The trash for what lies at `where`, and the folder its paths in `.trashinfo` are relative to
 // (empty for the home trash, whose paths are absolute).
-std::pair<path, path> trash_for(const path& where) {
+[[nodiscard]] std::pair<path, path> trash_for(const path& where) {
     const path home = home_trash();
 
     if (!home.empty()) {
@@ -363,7 +363,7 @@ std::pair<path, path> trash_for(const path& where) {
 }
 
 // The local time now as the specification writes it: 2026-11-08T16:04:00.
-std::string stamped_now() {
+[[nodiscard]] std::string stamped_now() {
     const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
     std::tm fields{};
 

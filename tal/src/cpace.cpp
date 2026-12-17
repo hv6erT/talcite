@@ -152,7 +152,7 @@ public:
 
     // The next message of this side: Ya from the caller, Yb with the answerer's confirmation, then
     // the caller's confirmation; nothing in the other side's turn.
-    std::optional<Bytes> said() override {
+    [[nodiscard]] std::optional<Bytes> said() override {
         if (side_ == Side::calling && step_ == 0) {
             step_ = 1;
 

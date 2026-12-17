@@ -23,14 +23,14 @@ namespace {
 
 
 // A path the disk takes: absolute, in the system's form.
-path absolute(const Path& given) {
+[[nodiscard]] path absolute(const Path& given) {
     if (!given.absolute()) throw Trouble{::tal::Kind::malformed, given.text() + " is not an absolute path.", given.text()};
 
     return core::native(given);
 }
 
 // The type of an entry in the port's terms.
-fs::Type typed(platform::Kind kind) {
+[[nodiscard]] fs::Type typed(platform::Kind kind) {
     switch (kind) {
         case platform::Kind::file: return fs::Type::file;
         case platform::Kind::folder: return fs::Type::folder;
@@ -41,7 +41,7 @@ fs::Type typed(platform::Kind kind) {
 }
 
 // An entry of the core in the port's terms, shown under `shown`.
-fs::Entry entered(const Entry& one, const Path& shown) {
+[[nodiscard]] fs::Entry entered(const Entry& one, const Path& shown) {
     fs::Entry made;
 
     made.where = shown;
@@ -63,7 +63,7 @@ fs::Entry entered(const Entry& one, const Path& shown) {
 }
 
 // The conflict rule of the port in the core's terms.
-Conflict conflicted(fs::Conflict how) {
+[[nodiscard]] Conflict conflicted(fs::Conflict how) {
     switch (how) {
         case fs::Conflict::fail: return Conflict::fail;
         case fs::Conflict::skip: return Conflict::skip;
@@ -75,7 +75,7 @@ Conflict conflicted(fs::Conflict how) {
 }
 
 // The entries of a folder, in order of the bytes of their names as the memory gives them.
-std::vector<Entry> listed(const path& folder) {
+[[nodiscard]] std::vector<Entry> listed(const path& folder) {
     std::vector<Entry> found = core::list_whole_at(folder);
 
     std::sort(found.begin(), found.end(), [](const Entry& one, const Entry& two) {
@@ -87,7 +87,7 @@ std::vector<Entry> listed(const path& folder) {
 
 // A folder that must be there, as the system reaches it: itself, or where a link to a folder
 // leads. Missing when nothing is there, of the wrong type when a file is.
-path folder_there(const path& where) {
+[[nodiscard]] path folder_there(const path& where) {
     const platform::Kind kind = core::kind_at(where);
 
     if (kind == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such folder.", core::told(where).text()};
@@ -191,7 +191,7 @@ public:
     }
 
     // The size of the file now.
-    Task<std::uint64_t> size() override {
+    [[nodiscard]] Task<std::uint64_t> size() override {
         return offloaded([held = held_] { return std::uint64_t{core::sized(*held)}; });
     }
 
@@ -262,7 +262,7 @@ public:
     [[nodiscard]] std::string_view name() const override { return "disk"; }
 
     // The entries directly inside a folder, in order of name.
-    Task<std::vector<fs::Entry>> list(const Path& folder) override {
+    [[nodiscard]] Task<std::vector<fs::Entry>> list(const Path& folder) override {
         return offloaded([folder] {
             const path where = folder_there(absolute(folder));
 
@@ -275,7 +275,7 @@ public:
     }
 
     // The entries directly inside a folder in portions of at most `most`, as the system gives them.
-    fs::Listing listing(const Path& folder, std::size_t most) override { return fs::Listing{std::make_shared<Portions>(folder, most)}; }
+    [[nodiscard]] fs::Listing listing(const Path& folder, std::size_t most) override { return fs::Listing{std::make_shared<Portions>(folder, most)}; }
 
     // Every entry below a folder, each folder before what it holds; links are not followed.
     Task<std::vector<fs::Entry>> walk(const Path& folder) override {
@@ -446,7 +446,7 @@ public:
 
     // Throws an entry with all it holds into the system's trash, telling where the trash keeps it
     // (nothing when the system did not say).
-    Task<fs::Trashed> trash(const Path& what) override {
+    [[nodiscard]] Task<fs::Trashed> trash(const Path& what) override {
         return offloaded([what] {
             const path where = absolute(what);
 
@@ -538,7 +538,7 @@ public:
     }
 
     // The path with every link resolved; it must lead somewhere.
-    Task<Path> canonical(const Path& one) override {
+    [[nodiscard]] Task<Path> canonical(const Path& one) override {
         return offloaded([one] {
             const path where = absolute(one);
             std::error_code trouble;
@@ -550,12 +550,12 @@ public:
     }
 
     // The volume holding a path.
-    Task<fs::Volume> volume(const Path& one) override {
+    [[nodiscard]] Task<fs::Volume> volume(const Path& one) override {
         return offloaded([one] { return described(core::volume_at(core::mounting_at(absolute(one)))); });
     }
 
     // Every volume of the system.
-    Task<std::vector<fs::Volume>> volumes() override {
+    [[nodiscard]] Task<std::vector<fs::Volume>> volumes() override {
         return offloaded([] {
             std::vector<fs::Volume> found;
 
@@ -566,7 +566,7 @@ public:
     }
 
     // A known folder, when it is there.
-    Task<std::optional<Path>> known(fs::Known which) override {
+    [[nodiscard]] Task<std::optional<Path>> known(fs::Known which) override {
         return offloaded([which]() -> std::optional<Path> {
             const std::optional<path> found = core::known_at(which);
 
@@ -584,26 +584,26 @@ public:
     }
 
     // The shares the system is connected to or remembers (`fs::connections`).
-    Task<std::vector<fs::Connection>> connections() override { return fs::connections(); }
+    [[nodiscard]] Task<std::vector<fs::Connection>> connections() override { return fs::connections(); }
 
     // The path of a share, with the login the system holds (`fs::reach`).
     Task<Path> reach(fs::Share one) override { return fs::reach(std::move(one)); }
 
     // Connects to a share, the system asking for a login in its own window (`fs::connect`).
-    Task<Path> connect(fs::Share one, bool again) override { return fs::connect(std::move(one), again); }
+    [[nodiscard]] Task<Path> connect(fs::Share one, bool again) override { return fs::connect(std::move(one), again); }
 
     // Connects to a share with the login given, remembered by the system when asked
     // (`fs::connect`); the password is wiped.
-    Task<Path> connect(fs::Share one, std::string user, std::string password, bool remember) override {
+    [[nodiscard]] Task<Path> connect(fs::Share one, std::string user, std::string password, bool remember) override {
         return fs::connect(std::move(one), std::move(user), std::move(password), remember);
     }
 
     // The shares of a server (`fs::shares`).
-    Task<std::vector<std::string>> shares(fs::Share server) override { return fs::shares(std::move(server)); }
+    [[nodiscard]] Task<std::vector<std::string>> shares(fs::Share server) override { return fs::shares(std::move(server)); }
 
 private:
     // A volume of the core in the port's terms.
-    static fs::Volume described(const Volume& one) {
+    [[nodiscard]] static fs::Volume described(const Volume& one) {
         return fs::Volume{core::told(one.where),
                           one.source.empty() ? std::string{} : core::told(one.source).text(),
                           one.label,

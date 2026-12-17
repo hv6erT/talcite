@@ -183,7 +183,7 @@ struct Shown {
     }
 
     // The addresses opened through the port so far.
-    std::vector<std::string> opened() const {
+    [[nodiscard]] std::vector<std::string> opened() const {
         std::vector<std::string> made;
 
         for (const Command& one : scripted->started())

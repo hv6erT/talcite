@@ -32,7 +32,7 @@ namespace tal::net {
 namespace {
 
 // This thread's errors of OpenSSL as one sentence, emptying them.
-std::string spoken() {
+[[nodiscard]] std::string spoken() {
     std::string made;
 
     while (const unsigned long why = ERR_get_error()) {
@@ -51,7 +51,7 @@ std::string spoken() {
 // The kind of trouble of a failed exchange whose first error has the reason `reason`: a
 // certificate that did not pass is denied; no common version or cipher is unsupported; the rest is
 // broken.
-Kind exchange_kind(int reason) {
+[[nodiscard]] Kind exchange_kind(int reason) {
     switch (reason) {
         case SSL_R_CERTIFICATE_VERIFY_FAILED: return Kind::denied;
         case SSL_R_SSLV3_ALERT_HANDSHAKE_FAILURE:
@@ -63,7 +63,7 @@ Kind exchange_kind(int reason) {
 }
 
 // Whether `host` is an address rather than a name.
-bool numbered(const std::string& host) {
+[[nodiscard]] bool numbered(const std::string& host) {
     try {
         (void)net::Address{host, 0};
 
@@ -297,7 +297,7 @@ public:
 private:
     // Trusts the certificates of the PEM text `trusted` instead of the system's; false when none
     // could be read.
-    bool trusting(const std::string& trusted) {
+    [[nodiscard]] bool trusting(const std::string& trusted) {
         BIO* text = BIO_new_mem_buf(trusted.data(), static_cast<int>(trusted.size()));
 
         if (text == nullptr) return false;

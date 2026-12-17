@@ -25,7 +25,7 @@ namespace {
 using namespace std::chrono_literals;
 
 // The modifiers as a prefix: "Ctrl+Alt+Shift+".
-std::string prefixed(Mods mods) {
+[[nodiscard]] std::string prefixed(Mods mods) {
     std::string made;
 
     if (mods.ctrl) made += "Ctrl+";
@@ -36,7 +36,7 @@ std::string prefixed(Mods mods) {
 }
 
 // The name of a mouse button, or "none".
-std::string named(MouseButton button) {
+[[nodiscard]] std::string named(MouseButton button) {
     switch (button) {
         case MouseButton::left: return "left";
         case MouseButton::middle: return "middle";
@@ -50,7 +50,7 @@ std::string named(MouseButton button) {
 }
 
 // One value written out.
-std::string spoken(const Heard& one) {
+[[nodiscard]] std::string spoken(const Heard& one) {
     if (const auto* struck = std::get_if<Struck>(&one)) {
         const Key key = struck->key;
 
@@ -89,7 +89,7 @@ std::string spoken(const Heard& one) {
 }
 
 // All values written out, separated by " | ".
-std::string told(const std::vector<Heard>& all) {
+[[nodiscard]] std::string told(const std::vector<Heard>& all) {
     std::string made;
 
     for (const Heard& one : all) {
@@ -107,10 +107,10 @@ struct Ear {
     std::chrono::steady_clock::time_point now{};
 
     // What the bytes mean, fed at the current moment.
-    std::string heard(std::string_view bytes) { return told(decoder.fed(bytes, now)); }
+    [[nodiscard]] std::string heard(std::string_view bytes) { return told(decoder.fed(bytes, now)); }
 
     // What time settled once `by` has passed.
-    std::string after(std::chrono::milliseconds by) {
+    [[nodiscard]] std::string after(std::chrono::milliseconds by) {
         now += by;
 
         return told(decoder.lapsed(now));

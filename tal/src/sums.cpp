@@ -19,13 +19,13 @@ namespace tal::crypto::summing {
 namespace {
 
 // The 32-bit word `value` turned right by `much` bits.
-constexpr std::uint32_t right(std::uint32_t value, int much) { return (value >> much) | (value << (32 - much)); }
+[[nodiscard]] constexpr std::uint32_t right(std::uint32_t value, int much) { return (value >> much) | (value << (32 - much)); }
 
 // The 64-bit word `value` turned right by `much` bits.
-constexpr std::uint64_t right64(std::uint64_t value, int much) { return (value >> much) | (value << (64 - much)); }
+[[nodiscard]] constexpr std::uint64_t right64(std::uint64_t value, int much) { return (value >> much) | (value << (64 - much)); }
 
 // The big-endian 32-bit word at `at`.
-std::uint32_t big32(const std::byte* at) {
+[[nodiscard]] std::uint32_t big32(const std::byte* at) {
     std::uint32_t made = 0;
 
     for (int one = 0; one < 4; ++one) made = (made << 8) | std::to_integer<std::uint32_t>(at[one]);
@@ -34,7 +34,7 @@ std::uint32_t big32(const std::byte* at) {
 }
 
 // The big-endian 64-bit word at `at`.
-std::uint64_t big64(const std::byte* at) {
+[[nodiscard]] std::uint64_t big64(const std::byte* at) {
     std::uint64_t made = 0;
 
     for (int one = 0; one < 8; ++one) made = (made << 8) | std::to_integer<std::uint64_t>(at[one]);
@@ -170,7 +170,7 @@ struct Sha512 {
 #ifdef TAL_WEAK_SUMS
 
 // The 32-bit word `value` turned left by `much` bits.
-constexpr std::uint32_t turned(std::uint32_t value, int much) { return (value << much) | (value >> (32 - much)); }
+[[nodiscard]] constexpr std::uint32_t turned(std::uint32_t value, int much) { return (value << much) | (value >> (32 - much)); }
 
 // SHA-1 (FIPS 180-4, 6.1).
 struct Sha1 {
@@ -314,7 +314,7 @@ public:
     }
 
     // Pads the content and gives the digest.
-    Bytes done() override {
+    [[nodiscard]] Bytes done() override {
         const std::uint64_t bits = length_ * 8;
         const std::uint64_t over = Core::lengthed > 8 ? length_ >> 61 : 0;
         std::array<std::byte, Core::block * 2> tail{};
@@ -345,7 +345,7 @@ private:
 };
 
 // A plain digest of the kind `which`.
-std::unique_ptr<Machine> plain(Sum which) {
+[[nodiscard]] std::unique_ptr<Machine> plain(Sum which) {
     switch (which) {
         case Sum::sha256: return std::make_unique<Padded<Sha256>>();
         case Sum::sha512: return std::make_unique<Padded<Sha512>>();
@@ -389,7 +389,7 @@ public:
     void feed(std::span<const std::byte> what) override { inner_->feed(what); }
 
     // The stamp.
-    Bytes done() override {
+    [[nodiscard]] Bytes done() override {
         outer_->feed(inner_->done());
 
         return outer_->done();
@@ -397,7 +397,7 @@ public:
 
 private:
     // The digest of `what` alone.
-    static Bytes summed(Sum which, std::span<const std::byte> what) {
+    [[nodiscard]] static Bytes summed(Sum which, std::span<const std::byte> what) {
         const std::unique_ptr<Machine> one = plain(which);
 
         one->feed(what);

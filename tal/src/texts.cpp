@@ -29,7 +29,7 @@ constexpr std::string_view base = "en-US";
 constexpr std::string_view ending = ".json";
 
 // The road of the key `key`, split at its points.
-std::vector<std::string> split(std::string_view key) {
+[[nodiscard]] std::vector<std::string> split(std::string_view key) {
     std::vector<std::string> made;
 
     for (std::size_t from = 0;;) {
@@ -47,17 +47,17 @@ std::vector<std::string> split(std::string_view key) {
 constexpr std::string_view plural_names[] = {"zero", "one", "two", "few", "many", "other"};
 
 // The index of the plural form named `name` in the order of `text::Plural`.
-std::size_t form_of(std::string_view name) {
+[[nodiscard]] std::size_t form_of(std::string_view name) {
     return static_cast<std::size_t>(std::find(std::begin(plural_names), std::end(plural_names), name) - std::begin(plural_names));
 }
 
 // The files through `files`, or through the default port when it is none.
-Port<fs::Files> port_of(std::shared_ptr<fs::Files> files) { return files != nullptr ? Port<fs::Files>{std::move(files)} : Port<fs::Files>{}; }
+[[nodiscard]] Port<fs::Files> port_of(std::shared_ptr<fs::Files> files) { return files != nullptr ? Port<fs::Files>{std::move(files)} : Port<fs::Files>{}; }
 
 // The codes of the languages whose files lie in `folders` of `files`, each once, sorted, with
 // English among them even without a file. A folder that cannot be listed adds nothing, and a file
 // whose name is not a code is no language.
-Task<std::vector<std::string>> listed(Port<fs::Files> files, std::vector<Path> folders) {
+[[nodiscard]] Task<std::vector<std::string>> listed(Port<fs::Files> files, std::vector<Path> folders) {
     std::vector<std::string> made{std::string{base}};
 
     for (const Path& folder : folders) {
@@ -89,7 +89,7 @@ Task<std::vector<std::string>> listed(Port<fs::Files> files, std::vector<Path> f
 // The text of the file of the language `code` in the first of `folders` of `files` that has one, at
 // most one byte longer than JSON may be, or none when no folder has it or the first one found
 // cannot be read.
-Task<std::optional<std::string>> fetched(Port<fs::Files> files, std::vector<Path> folders, std::string code) {
+[[nodiscard]] Task<std::optional<std::string>> fetched(Port<fs::Files> files, std::vector<Path> folders, std::string code) {
     const std::uint64_t most = json::Limits{}.bytes + 1;
 
     for (const Path& folder : folders) {

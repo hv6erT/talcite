@@ -74,7 +74,7 @@ namespace sealed {
 
 // Creates a pipe whose both ends are close-on-exec, and non-blocking when `quiet`; false on
 // failure.
-inline bool piped(int both[2], bool quiet) {
+[[nodiscard]] inline bool piped(int both[2], bool quiet) {
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     return ::pipe2(both, O_CLOEXEC | (quiet ? O_NONBLOCK : 0)) == 0;
 #else
@@ -92,7 +92,7 @@ inline bool piped(int both[2], bool quiet) {
 
 // Creates a non-blocking, close-on-exec socket; returns the descriptor, or a negative value on
 // failure.
-inline int socketed(int family, int type) {
+[[nodiscard]] inline int socketed(int family, int type) {
 #if defined(SOCK_CLOEXEC) && defined(SOCK_NONBLOCK)
     return ::socket(family, type | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 #else
@@ -109,7 +109,7 @@ inline int socketed(int family, int type) {
 
 // Accepts a connection as a non-blocking, close-on-exec descriptor; returns it, or a negative
 // value on failure.
-inline int accepted(int one, sockaddr* told, socklen_t* much) {
+[[nodiscard]] inline int accepted(int one, sockaddr* told, socklen_t* much) {
 #if defined(SOCK_CLOEXEC) && defined(SOCK_NONBLOCK) && !defined(__APPLE__)
     return ::accept4(one, told, much, SOCK_CLOEXEC | SOCK_NONBLOCK);
 #else
@@ -169,7 +169,7 @@ public:
     }
 
     // How the program ended, once it has.
-    static Task<Exit> awaited(std::shared_ptr<Ending> self) {
+    [[nodiscard]] static Task<Exit> awaited(std::shared_ptr<Ending> self) {
         Pending<Exit> waiter;
 
         {
@@ -247,7 +247,7 @@ COORD measured(Size size) {
 // Opens the master side of a new pseudoterminal, closed on exec from birth where the system takes
 // the flag in the call (Linux and the BSDs), otherwise right after, as `sealed::piped` does; -1 on
 // failure.
-int mastered() {
+[[nodiscard]] int mastered() {
 #if defined(__linux__) || defined(__FreeBSD__)
     return ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
 #else
@@ -262,7 +262,7 @@ int mastered() {
 // Opens the slave side of the pseudoterminal on `master`, without making it our controlling
 // terminal; -1 on failure. `ptsname` answers in a buffer of its own that the next call overwrites,
 // so the calls take turns.
-int slaved(int master) {
+[[nodiscard]] int slaved(int master) {
     static std::mutex naming;
 
     const std::lock_guard<std::mutex> kept{naming};
@@ -277,7 +277,7 @@ int slaved(int master) {
 }
 
 // The size of a pseudoterminal, within what `winsize` holds and at least one cell each way.
-winsize measured(Size size) {
+[[nodiscard]] winsize measured(Size size) {
     winsize made{};
 
     made.ws_col = static_cast<unsigned short>(std::clamp(size.wide, 1, 65535));
@@ -542,7 +542,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
 
 #else
 
-Bytes sipped(Living& held, bool errors, std::size_t most) {
+[[nodiscard]] Bytes sipped(Living& held, bool errors, std::size_t most) {
     Bytes made;
 
     if (most == 0) return made;
@@ -791,7 +791,7 @@ std::size_t poured(Living& held, const Bytes& what) {
 
 #else
 
-std::size_t poured(Living& held, const Bytes& what) {
+[[nodiscard]] std::size_t poured(Living& held, const Bytes& what) {
     if (what.empty()) return 0;
 
     int one = -1;
@@ -880,7 +880,7 @@ std::size_t poured(Living& held, const Bytes& what) {
 // Waiting for the end. It occupies its own pool worker for the whole life of the program: the pool
 // grows without limit for blocking work, so this starves nobody, and polling every so often would
 // cost staying awake while idle.
-Exit buried(const std::shared_ptr<Grave>& grave, const path& program) {
+[[nodiscard]] Exit buried(const std::shared_ptr<Grave>& grave, const path& program) {
     Exit made;
 
 #ifdef _WIN32
@@ -1230,7 +1230,7 @@ std::wstring surrounded(const Command& what) {
 // execvp: between `fork` and `exec` only what is async-signal-safe may be called, and execvp
 // allocates memory along the way. Here we allocate in the parent, at leisure. A name with a slash
 // is taken as it is, and a name not found is returned unchanged for `execve` to fail on.
-std::string found(const path& program) {
+[[nodiscard]] std::string found(const path& program) {
     const std::string named = program.string();
 
     if (named.find('/') != std::string::npos) return named;
@@ -1261,7 +1261,7 @@ std::string found(const path& program) {
 
 // The child's environment: ours when it inherits, with the command's variables set over it, as
 // `name=value` strings.
-std::vector<std::string> surrounded(const Command& what) {
+[[nodiscard]] std::vector<std::string> surrounded(const Command& what) {
     std::vector<std::string> among;
 
     if (what.inherit && environ != nullptr)
@@ -1760,7 +1760,7 @@ void give_foreground(pid_t group) {
 
 // What the child said through the start pipe (`from`): the errno of a failed start, or nothing when
 // the pipe ended first, as a successful `execve` ends it.
-std::optional<int> heard_from(int from) {
+[[nodiscard]] std::optional<int> heard_from(int from) {
     int why = 0;
     std::size_t heard = 0;
 
@@ -1979,7 +1979,7 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 // own, of that size": one stream each way instead of three pipes, the program leads a session of
 // its own with that terminal as its controlling one (on Windows, a pseudoconsole), and line
 // editing, echo and Ctrl-C are the terminal's business, as in any terminal window.
-std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Size> terminal = std::nullopt) {
+[[nodiscard]] std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Size> terminal = std::nullopt) {
     auto held = std::make_shared<Living>();
 
     held->program = what.program;
@@ -2067,7 +2067,7 @@ std::int64_t loosed(const Command& what) {
 
 #else
 
-std::int64_t loosed(const Command& what) {
+[[nodiscard]] std::int64_t loosed(const Command& what) {
     if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
 
     const std::string program = found(what.program);
@@ -2209,7 +2209,7 @@ std::int64_t loosed(const Command& what) {
 }
 
 // Whether this system has pseudoterminals: every POSIX one does, Windows from 10 1809 on.
-bool teletyped() {
+[[nodiscard]] bool teletyped() {
 #ifdef _WIN32
     return consoles().open != nullptr;
 #else
@@ -2218,7 +2218,7 @@ bool teletyped() {
 }
 
 // Starts a program in a pseudoterminal of the given size, on the calling thread; see `reared`.
-std::shared_ptr<Living> teletype(const Command& what, Size size) { return reared(what, false, size); }
+[[nodiscard]] std::shared_ptr<Living> teletype(const Command& what, Size size) { return reared(what, false, size); }
 
 // Tells the pseudoterminal of a program its new size. On POSIX the line discipline then sends
 // SIGWINCH to the program in its foreground; on Windows the pseudoconsole tells the program itself.
@@ -2459,7 +2459,7 @@ private:
 Stream ended_stream() { return detail::piped().first; }
 
 // The writing end of a stream nobody reads.
-Stream deaf_stream() {
+[[nodiscard]] Stream deaf_stream() {
     auto [reading, writing] = detail::piped();
 
     reading.close();
@@ -2468,7 +2468,7 @@ Stream deaf_stream() {
 }
 
 // The port's command in the core's terms.
-Command ordered(const ::tal::Command& what) {
+[[nodiscard]] Command ordered(const ::tal::Command& what) {
     Command made;
 
     made.program = core::native(what.program);
@@ -2483,7 +2483,7 @@ Command ordered(const ::tal::Command& what) {
 
 // Opens a file or an address with the program the system has for it: the shell on Windows, open on
 // macOS, xdg-open elsewhere, let loose either way.
-std::int64_t opened(const ::tal::Command& what) {
+[[nodiscard]] std::int64_t opened(const ::tal::Command& what) {
     const std::string address = what.arguments.empty() ? std::string{what.program.stored()} : what.arguments.front();
 
 #ifdef _WIN32

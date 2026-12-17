@@ -56,7 +56,7 @@ namespace tal::meta::tagging {
 namespace {
 
 // A byte as an unsigned number, ready to be shifted into a wider integer.
-constexpr std::uint32_t sample(std::byte one) { return std::to_integer<std::uint32_t>(one); }
+[[nodiscard]] constexpr std::uint32_t sample(std::byte one) { return std::to_integer<std::uint32_t>(one); }
 
 // The least a `load` loads: `window`, unless the trials shrank it.
 std::atomic<std::size_t> loaded{window};
@@ -66,7 +66,7 @@ std::atomic<std::size_t> loaded{window};
 constexpr std::size_t inflated_piece = 1024;
 
 // Whether `cost` more bytes fit in what a description may hold (`most_held`); counted when they do.
-bool held(Spent& spent, std::uint64_t cost) {
+[[nodiscard]] bool held(Spent& spent, std::uint64_t cost) {
     if (cost > most_held - spent.held) return false;
 
     spent.held += cost;
@@ -250,7 +250,7 @@ std::string Walk::chars(std::size_t much) {
 
 // A peek into the window that neither moves the cursor nor sets the flag: it asks whether these
 // bytes are here, it does not read them.
-bool Walk::ahead(std::string_view magic) {
+bool Walk::ahead(std::string_view magic) const {
     if (magic.size() > left() || at_ < window_at_ || at_ + magic.size() > window_at_ + window_.size()) return false;
 
     return std::memcmp(window_.data() + (at_ - window_at_), magic.data(), magic.size()) == 0;

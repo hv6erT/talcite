@@ -32,7 +32,7 @@ using tal::drawing::Path;
 using tal::drawing::Point;
 
 // The kind of the trouble `work` throws, none when it throws nothing.
-std::optional<Kind> trouble_of(const std::function<void()>& work) {
+[[nodiscard]] std::optional<Kind> trouble_of(const std::function<void()>& work) {
     try {
         work();
     } catch (const tal::Trouble& why) {
@@ -68,7 +68,7 @@ struct Written {
 };
 
 // A simple glyph of `contours`, each a list of points (x, y, on the curve).
-std::string simple(const std::vector<std::vector<std::array<int, 3>>>& contours) {
+[[nodiscard]] std::string simple(const std::vector<std::vector<std::array<int, 3>>>& contours) {
     Written made;
     std::size_t count = 0;
 
@@ -109,7 +109,7 @@ std::string simple(const std::vector<std::vector<std::array<int, 3>>>& contours)
 // two 'a' joined by matching points, 7 to 18 each the one before it ('a' for 7), of which 10 is
 // 'x' (four deep) and 18 'y' (twelve deep); 'a' kerned before 'b' by -100. Its map of characters
 // is of format 4, or of format 12 when `twelve`.
-std::vector<std::pair<std::string, std::string>> tables(bool unicode, bool twelve = false) {
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> tables(bool unicode, bool twelve = false) {
     std::vector<std::string> glyphs;
 
     glyphs.push_back(simple({{{0, 0, 1}, {0, 500, 1}, {500, 500, 1}, {500, 0, 1}}}));
@@ -176,7 +176,7 @@ std::vector<std::pair<std::string, std::string>> tables(bool unicode, bool twelv
 
 // The small font as a file of `kind` (TrueType, or another tag), its tables placed after `base`
 // bytes of something else, its map of characters of format 12 when `twelve`.
-std::string font_file(std::size_t base = 0, std::uint32_t kind = 0x00010000, bool unicode = true, bool twelve = false) {
+[[nodiscard]] std::string font_file(std::size_t base = 0, std::uint32_t kind = 0x00010000, bool unicode = true, bool twelve = false) {
     const auto all = tables(unicode, twelve);
     Written made;
     std::size_t at = base + 12 + 16 * all.size();
@@ -197,10 +197,10 @@ std::string font_file(std::size_t base = 0, std::uint32_t kind = 0x00010000, boo
 }
 
 // `text` as bytes.
-Bytes bytes_of(const std::string& text) { return Bytes{reinterpret_cast<const std::byte*>(text.data()), reinterpret_cast<const std::byte*>(text.data()) + text.size()}; }
+[[nodiscard]] Bytes bytes_of(const std::string& text) { return Bytes{reinterpret_cast<const std::byte*>(text.data()), reinterpret_cast<const std::byte*>(text.data()) + text.size()}; }
 
 // The kinds of the pieces of `path`.
-std::vector<Path::Kind> kinds(const Path& path) {
+[[nodiscard]] std::vector<Path::Kind> kinds(const Path& path) {
     std::vector<Path::Kind> made;
 
     for (const Path::Piece& one : path.pieces()) made.push_back(one.kind);
@@ -209,7 +209,7 @@ std::vector<Path::Kind> kinds(const Path& path) {
 }
 
 // The points the pieces of `path` end at, in order (a move's and a line's point, a curve's end).
-std::vector<Point> ends(const Path& path) {
+[[nodiscard]] std::vector<Point> ends(const Path& path) {
     std::vector<Point> made;
 
     for (const Path::Piece& one : path.pieces()) {

@@ -40,7 +40,7 @@ using tal::Spot;
 using tal::testing::Scene;
 
 // The text of `one` outside its marks.
-std::string kept(const Side& one) {
+[[nodiscard]] std::string kept(const Side& one) {
     std::string made;
     std::size_t at = 0;
 
@@ -53,7 +53,7 @@ std::string kept(const Side& one) {
 }
 
 // The text of each mark of `one`, in brackets.
-std::string marked(const Side& one) {
+[[nodiscard]] std::string marked(const Side& one) {
     std::string made;
 
     for (const Mark& mark : one.marks) made += "[" + one.text.substr(mark.from, mark.upto - mark.from) + "]";
@@ -62,7 +62,7 @@ std::string marked(const Side& one) {
 }
 
 // `text` in words as the library takes them, for a check by another method.
-std::vector<std::string> words(std::string_view text) {
+[[nodiscard]] std::vector<std::string> words(std::string_view text) {
     const auto wordy = [](unsigned char sign) { return (sign >= '0' && sign <= '9') || (sign >= 'a' && sign <= 'z') || (sign >= 'A' && sign <= 'Z') || sign >= 0x80; };
     std::vector<std::string> made;
 
@@ -80,7 +80,7 @@ std::vector<std::string> words(std::string_view text) {
 }
 
 // The length of the longest common subsequence of `one` and `two`, by a table.
-std::size_t common(const std::vector<std::string>& one, const std::vector<std::string>& two) {
+[[nodiscard]] std::size_t common(const std::vector<std::string>& one, const std::vector<std::string>& two) {
     std::vector<std::vector<std::size_t>> made(one.size() + 1, std::vector<std::size_t>(two.size() + 1, 0));
 
     for (std::size_t x = 1; x <= one.size(); ++x)
@@ -91,7 +91,7 @@ std::size_t common(const std::vector<std::string>& one, const std::vector<std::s
 
 // The rows of `hunks` as text: "=" for both sides equal, "-" for the left alone, "+" for the right
 // alone, "~" for both sides that differ, each with its numbers and texts.
-std::vector<std::string> spelled(const std::vector<Hunk>& hunks) {
+[[nodiscard]] std::vector<std::string> spelled(const std::vector<Hunk>& hunks) {
     std::vector<std::string> made;
 
     for (const Hunk& hunk : hunks) {
@@ -109,7 +109,7 @@ std::vector<std::string> spelled(const std::vector<Hunk>& hunks) {
 }
 
 // The lines of `text` as the comparison takes them.
-std::vector<std::string> lines(std::string_view text) {
+[[nodiscard]] std::vector<std::string> lines(std::string_view text) {
     std::vector<std::string> made;
 
     for (std::size_t at = 0; at < text.size();) {
@@ -139,7 +139,7 @@ public:
     std::size_t count() const override { return all.size(); }
 
     // The hunk `which`.
-    Hunk hunk(std::size_t which) const override { return all.at(which); }
+    [[nodiscard]] Hunk hunk(std::size_t which) const override { return all.at(which); }
 
     // Inserts `some` at `at` and tells it.
     void insert(std::size_t at, std::vector<Hunk> some) {
@@ -163,20 +163,20 @@ public:
 };
 
 // A row of the left and right side compared by words.
-Pair row(std::string_view left, std::string_view right) {
+[[nodiscard]] Pair row(std::string_view left, std::string_view right) {
     auto [one, two] = tal::diffed(left, right);
 
     return Pair{std::move(one), std::move(two)};
 }
 
 // A hunk of `rows` without a title, with a box when `tickable`.
-Hunk hunk(std::vector<Pair> rows, bool tickable = true) { return Hunk{{}, std::move(rows), tickable}; }
+[[nodiscard]] Hunk hunk(std::vector<Pair> rows, bool tickable = true) { return Hunk{{}, std::move(rows), tickable}; }
 
 // The heading of a section: a title without rows.
-Hunk heading(std::string title) { return Hunk{std::move(title), {}, false}; }
+[[nodiscard]] Hunk heading(std::string title) { return Hunk{std::move(title), {}, false}; }
 
 // Two sections: two hunks under the first heading, one under the second.
-std::vector<Hunk> planned() {
+[[nodiscard]] std::vector<Hunk> planned() {
     return {heading("Pewne (2)"),
             hunk({row("a.mkv", "A (2000)/A (2000).mkv"), row("a.srt", "A (2000)/A (2000).srt")}),
             hunk({row("b.mkv", "B (2001)/B (2001).mkv")}),
@@ -211,7 +211,7 @@ struct Shown {
     }
 
     // The row `y` of the screen without the spaces at its end.
-    std::string row(int y) const {
+    [[nodiscard]] std::string row(int y) const {
         std::string made = scene.row(y);
 
         while (!made.empty() && made.back() == ' ') made.pop_back();

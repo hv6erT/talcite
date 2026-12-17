@@ -33,7 +33,7 @@ using tal::crypto::Sum;
 namespace summing = tal::crypto::summing;
 
 // `what` as hexadecimal digits.
-std::string hex(const Bytes& what) {
+[[nodiscard]] std::string hex(const Bytes& what) {
     static constexpr char digits[] = "0123456789abcdef";
     std::string made;
 
@@ -46,7 +46,7 @@ std::string hex(const Bytes& what) {
 }
 
 // `much` bytes counting from `from`.
-Bytes counted(std::size_t much, unsigned from = 0) {
+[[nodiscard]] Bytes counted(std::size_t much, unsigned from = 0) {
     Bytes made(much);
 
     for (std::size_t at = 0; at < much; ++at) made[at] = static_cast<std::byte>((from + at) & 0xff);
@@ -55,7 +55,7 @@ Bytes counted(std::size_t much, unsigned from = 0) {
 }
 
 // The digests this build has: MD5 and SHA-1 only when built in.
-std::vector<Sum> sums() {
+[[nodiscard]] std::vector<Sum> sums() {
 #ifdef TAL_WEAK_SUMS
     return {Sum::md5, Sum::sha1, Sum::sha256, Sum::sha512};
 #else
@@ -71,7 +71,7 @@ struct Source {
 
 // The sources this build and this system have: the system's, when it gives digests, and our own,
 // when built in.
-std::vector<Source> sources() {
+[[nodiscard]] std::vector<Source> sources() {
     std::vector<Source> made;
 
     if (summing::system(Sum::sha256, std::nullopt) != nullptr) made.push_back(Source{"system", [](Sum which, summing::Key key) { return summing::system(which, key); }});
@@ -84,7 +84,7 @@ std::vector<Source> sources() {
 }
 
 // What `source` gives for `what`, in one piece, keyed with `key` when given.
-std::string through(const Source& source, Sum which, const Bytes& what, std::optional<Bytes> key = std::nullopt) {
+[[nodiscard]] std::string through(const Source& source, Sum which, const Bytes& what, std::optional<Bytes> key = std::nullopt) {
     const std::unique_ptr<summing::Machine> one = key ? source.made(which, std::span<const std::byte>{*key}) : source.made(which, std::nullopt);
 
     one->feed(what);
@@ -94,7 +94,7 @@ std::string through(const Source& source, Sum which, const Bytes& what, std::opt
 
 // Whether this build on this system has digests at all; when it has none, making one says so as
 // unsupported.
-bool digesting() {
+[[nodiscard]] bool digesting() {
     try {
         (void)tal::crypto::Summing{Sum::sha256};
     } catch (const tal::Trouble& why) {
@@ -114,7 +114,7 @@ struct Vector {
 };
 
 // The vectors of FIPS 180-4 and RFC 1321: nothing, "abc", the two-block texts, a million "a".
-std::vector<Vector> vectors() {
+[[nodiscard]] std::vector<Vector> vectors() {
     const std::string two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
     const std::string four = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu";
     const std::string million(1000000, 'a');
@@ -144,7 +144,7 @@ std::vector<Vector> vectors() {
 }
 
 // Whether this build has the digest `which`.
-bool built(Sum which) {
+[[nodiscard]] bool built(Sum which) {
     for (const Sum one : sums())
         if (one == which) return true;
 
@@ -152,7 +152,7 @@ bool built(Sum which) {
 }
 
 // Whether the system should give digests here: CNG always, the kernel when it has AF_ALG.
-bool offered() {
+[[nodiscard]] bool offered() {
 #if defined(_WIN32)
     return true;
 #elif defined(__linux__)

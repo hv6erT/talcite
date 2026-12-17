@@ -87,7 +87,7 @@ private:
 };
 
 // The transaction number of the STUN request `heard`.
-tal::net::stunning::Number number_of(const Bytes& heard) {
+[[nodiscard]] tal::net::stunning::Number number_of(const Bytes& heard) {
     tal::net::stunning::Number made{};
 
     std::copy(heard.begin() + 8, heard.begin() + 20, made.begin());
@@ -96,13 +96,13 @@ tal::net::stunning::Number number_of(const Bytes& heard) {
 }
 
 // A STUN server that tells each asker where it stands.
-Fake::Script reflecting() {
+[[nodiscard]] Fake::Script reflecting() {
     return [](const Bytes& heard, const Address& from) { return std::vector<Bytes>{tal::net::stunning::told(number_of(heard), from)}; };
 }
 
 // The kind of trouble `work` fails with, as spoken, or "none".
 template <typename T>
-std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
+[[nodiscard]] std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
     try {
         (void)tal::wait(loop, std::move(work));
     } catch (const tal::Trouble& why) {
@@ -113,13 +113,13 @@ std::string kind_of(tal::Loop& loop, tal::Task<T> work) {
 }
 
 // The kind `kind` as spoken.
-std::string named(tal::Kind kind) { return std::string{tal::spoken(kind)}; }
+[[nodiscard]] std::string named(tal::Kind kind) { return std::string{tal::spoken(kind)}; }
 
 // The big-endian 16-bit number at `at` of `from`.
-unsigned got16(const Bytes& from, std::size_t at) { return (std::to_integer<unsigned>(from[at]) << 8) | std::to_integer<unsigned>(from[at + 1]); }
+[[nodiscard]] unsigned got16(const Bytes& from, std::size_t at) { return (std::to_integer<unsigned>(from[at]) << 8) | std::to_integer<unsigned>(from[at + 1]); }
 
 // The big-endian 32-bit number at `at` of `from`.
-unsigned long got32(const Bytes& from, std::size_t at) { return (static_cast<unsigned long>(got16(from, at)) << 16) | got16(from, at + 2); }
+[[nodiscard]] unsigned long got32(const Bytes& from, std::size_t at) { return (static_cast<unsigned long>(got16(from, at)) << 16) | got16(from, at + 2); }
 
 // Appends `value` to `into` as 16 bits, most significant first.
 void put16(Bytes& into, unsigned value) {
@@ -135,7 +135,7 @@ void put32(Bytes& into, unsigned long value) {
 
 // The PCP answer to the MAP request `heard` with the result `code`, the outside port `port` of
 // 203.0.113.5, and the lifetime asked for.
-Bytes pcp_answer(const Bytes& heard, unsigned code, unsigned port) {
+[[nodiscard]] Bytes pcp_answer(const Bytes& heard, unsigned code, unsigned port) {
     Bytes made{std::byte{2}, std::byte{0x81}, std::byte{0}, static_cast<std::byte>(code)};
 
     put32(made, got32(heard, 4));
@@ -157,7 +157,7 @@ Bytes pcp_answer(const Bytes& heard, unsigned code, unsigned port) {
 
 // A router of NAT-PMP alone: PCP gets "unsupported version" in NAT-PMP's form, a mapping the
 // outside port `port`, and the question for the outside address 198.51.100.7.
-Fake::Script old_router(unsigned port) {
+[[nodiscard]] Fake::Script old_router(unsigned port) {
     return [port](const Bytes& heard, const Address&) {
         Bytes made{std::byte{0}};
 
@@ -187,12 +187,12 @@ Fake::Script old_router(unsigned port) {
 
 // The routing of the router `fake`, as seen from the loopback, with `turn` for each way; SSDP asks
 // the discard port of the loopback, where nobody answers, and UPnP has no time after the UDP ways.
-tal::net::Routing routing_of(const Fake& fake, std::chrono::milliseconds turn = 1000ms) {
+[[nodiscard]] tal::net::Routing routing_of(const Fake& fake, std::chrono::milliseconds turn = 1000ms) {
     return tal::net::Routing{fake.mine(), Address::loopback(Family::four, 0), turn, Address::loopback(Family::four, 9), "tal", turn};
 }
 
 // The value of the element `name` in the SOAP request `heard`, or "none".
-std::string argument(const std::string& heard, const std::string& name) {
+[[nodiscard]] std::string argument(const std::string& heard, const std::string& name) {
     const std::size_t from = heard.find("<" + name + ">");
 
     if (from == std::string::npos) return "none";
@@ -281,7 +281,7 @@ private:
 };
 
 // SSDP that answers every question with `answers`, as they are.
-Fake::Script answering(std::vector<std::string> answers) {
+[[nodiscard]] Fake::Script answering(std::vector<std::string> answers) {
     return [answers](const Bytes&, const Address&) {
         std::vector<Bytes> made;
 
@@ -292,10 +292,10 @@ Fake::Script answering(std::vector<std::string> answers) {
 }
 
 // The address `url` with the host 127.0.0.1 named localhost.
-std::string named_local(std::string url) { return url.replace(url.find("127.0.0.1"), 9, "localhost"); }
+[[nodiscard]] std::string named_local(std::string url) { return url.replace(url.find("127.0.0.1"), 9, "localhost"); }
 
 // An SSDP answer that points to `location`.
-Fake::Script pointing(std::vector<std::string> locations) {
+[[nodiscard]] Fake::Script pointing(std::vector<std::string> locations) {
     return [locations](const Bytes&, const Address&) {
         std::vector<Bytes> made;
 
@@ -307,7 +307,7 @@ Fake::Script pointing(std::vector<std::string> locations) {
 
 // A description with the services `services`, each a type and its control address, and `base` as
 // URLBase when it is not empty.
-std::string described(const std::vector<std::pair<std::string, std::string>>& services, const std::string& base = {}) {
+[[nodiscard]] std::string described(const std::vector<std::pair<std::string, std::string>>& services, const std::string& base = {}) {
     std::string made = "<?xml version=\"1.0\"?><root xmlns=\"urn:schemas-upnp-org:device-1-0\">";
 
     if (!base.empty()) made += "<URLBase>" + base + "</URLBase>";
@@ -320,20 +320,20 @@ std::string described(const std::vector<std::pair<std::string, std::string>>& se
 }
 
 // A SOAP answer of `action` with `inside`.
-std::string soaped(const std::string& action, const std::string& inside = {}) {
+[[nodiscard]] std::string soaped(const std::string& action, const std::string& inside = {}) {
     return "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:" + action +
            "Response xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\">" + inside + "</u:" + action + "Response></s:Body></s:Envelope>";
 }
 
 // A UPnP refusal with `code` and `description`.
-std::string upnp_error(int code, const std::string& description) {
+[[nodiscard]] std::string upnp_error(int code, const std::string& description) {
     return answer(500, "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><s:Fault><detail><UPnPError "
                        "xmlns=\"urn:schemas-upnp-org:control-1-0\"><errorCode>" +
                            std::to_string(code) + "</errorCode><errorDescription>" + description + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>");
 }
 
 // The routing of a router silent to PCP behind `silent`, whose SSDP is `ssdp`.
-tal::net::Routing upnp_routing(const Fake& silent, const Fake& ssdp) {
+[[nodiscard]] tal::net::Routing upnp_routing(const Fake& silent, const Fake& ssdp) {
     return tal::net::Routing{silent.mine(), Address::loopback(Family::four, 0), 300ms, ssdp.mine(), "twa \"<&>\"", 5000ms};
 }
 

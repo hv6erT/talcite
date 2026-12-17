@@ -56,7 +56,7 @@ using tal::Tick;
 using tal::testing::Scene;
 
 // The sheet of these trials: a color for each part they look for.
-StyleSheet sheet() {
+[[nodiscard]] StyleSheet sheet() {
     return StyleSheet::parsed(R"({"rules": [
         {"select": "label::link", "style": {"ink": "#0000ff"}},
         {"select": "button::key", "style": {"ink": "#ff0000"}},
@@ -81,7 +81,7 @@ struct Stage {
 };
 
 // The ink of the cell at `where`.
-std::optional<Color> ink(const Scene& scene, Spot where) { return scene.at(where).look.ink; }
+[[nodiscard]] std::optional<Color> ink(const Scene& scene, Spot where) { return scene.at(where).look.ink; }
 
 TRIAL("Label: one row per line of the text, as wide as the widest") {
     Stage stage{Size{6, 3}};

@@ -141,7 +141,7 @@ constexpr std::chrono::milliseconds stagger{250};
 
 // One attempt of `tried`: it starts once the attempt before it has started and either failed or
 // had `stagger` to itself, then connects to `where`. A failure lets the next one start at once.
-Task<Connection> attempted(Address where, Pending<void> before_began, Pending<void> before_failed, Pending<void> began,
+[[nodiscard]] Task<Connection> attempted(Address where, Pending<void> before_began, Pending<void> before_failed, Pending<void> began,
                            Pending<void> failed) {
     co_await before_began.task();
 
@@ -244,7 +244,7 @@ struct Wire {
 
 // At most `most` bytes from the connection `held`, as soon as some come; nothing once the other
 // side has ended.
-Task<Bytes> reading(std::shared_ptr<Wire> held, std::size_t most) {
+[[nodiscard]] Task<Bytes> reading(std::shared_ptr<Wire> held, std::size_t most) {
     if (most == 0) throw Trouble{Kind::other, "A read of nothing says nothing."};
 
     if (held->socket->now() == nothing) throw Trouble{Kind::broken, "The connection is closed.", held->peer.spelled()};
@@ -314,7 +314,7 @@ private:
 
 // The connection on `socket` to `peer`, with the system's word on our end, and on a local socket
 // whether the other side runs as our user.
-Connection connection(std::shared_ptr<Socket> socket, const Address& peer) {
+[[nodiscard]] Connection connection(std::shared_ptr<Socket> socket, const Address& peer) {
     const Handle one = socket->now();
     Connection made;
 

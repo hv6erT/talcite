@@ -37,7 +37,7 @@ namespace {
 constexpr std::string_view marked = "\xEF\xBB\xBF";
 
 // Whether `one` is white space in XML.
-bool spacy(char one) { return one == ' ' || one == '\t' || one == '\r' || one == '\n'; }
+[[nodiscard]] bool spacy(char one) { return one == ' ' || one == '\t' || one == '\r' || one == '\n'; }
 
 // Whether `one` may start a name: a letter, '_', ':', or any byte of a character beyond ASCII.
 bool name_start(char one) {
@@ -50,14 +50,14 @@ bool name_start(char one) {
 bool name_part(char one) { return name_start(one) || (one >= '0' && one <= '9') || one == '-' || one == '.'; }
 
 // Whether `name` is a name of XML: not empty, of name characters, and valid UTF-8.
-bool named_well(std::string_view name) {
+[[nodiscard]] bool named_well(std::string_view name) {
     if (name.empty() || !name_start(name.front())) return false;
 
     return std::all_of(name.begin(), name.end(), name_part) && text::valid(name);
 }
 
 // Whether the code point `one` may stand in a document as a reference: XML 1.0's Char.
-bool character(char32_t one) {
+[[nodiscard]] bool character(char32_t one) {
     if (one == 0x9 || one == 0xA || one == 0xD) return true;
 
     if (one < 0x20) return false;
@@ -68,7 +68,7 @@ bool character(char32_t one) {
 }
 
 // Whether the declaration's `encoding` is UTF-8, in any letter case.
-bool utf8_named(std::string_view encoding) {
+[[nodiscard]] bool utf8_named(std::string_view encoding) {
     std::string made{encoding};
 
     std::transform(made.begin(), made.end(), made.begin(), [](char one) { return one >= 'A' && one <= 'Z' ? static_cast<char>(one - 'A' + 'a') : one; });
@@ -83,7 +83,7 @@ public:
     Reader(std::string_view text, Limits limits) : text_(text), limits_(limits) {}
 
     // The document of the whole text.
-    Document whole() {
+    [[nodiscard]] Document whole() {
         if (text_.size() > limits_.bytes) throw Trouble{::tal::Kind::malformed, located("the text is longer than the limit")};
 
         if (text_.starts_with(marked)) at_ = marked.size();
@@ -177,7 +177,7 @@ private:
     }
 
     // The raw text up to `end`, which is stepped past; `what` names the construct in a refusal.
-    std::string_view until(std::string_view end, std::string_view what) {
+    [[nodiscard]] std::string_view until(std::string_view end, std::string_view what) {
         const std::size_t found = text_.find(end, at_);
 
         if (found == std::string_view::npos) throw Trouble{::tal::Kind::malformed, located(std::string{what} + " does not end")};
@@ -264,7 +264,7 @@ private:
 
     // `raw` with its line ends made "\n" and its references read; `attribute` turns white space
     // into spaces as well, but not what references wrote.
-    std::string decoded(std::string_view raw, bool attribute) const {
+    [[nodiscard]] std::string decoded(std::string_view raw, bool attribute) const {
         std::string made;
 
         made.reserve(raw.size());
@@ -287,7 +287,7 @@ private:
     }
 
     // The attributes up to `>`, `/>` or `?>`, each name once, counted against the limit.
-    std::vector<Attribute> attributes() {
+    [[nodiscard]] std::vector<Attribute> attributes() {
         std::vector<Attribute> made;
 
         while (true) {
@@ -328,7 +328,7 @@ private:
     }
 
     // The declaration at the very start: its attributes, of which an encoding is UTF-8 or nothing.
-    Node declaration() {
+    [[nodiscard]] Node declaration() {
         Node made;
 
         count();
@@ -346,7 +346,7 @@ private:
 
     // A doctype: the raw text after its keyword up to the '>' that ends it, an internal subset in
     // brackets and quoted strings stepped over whole.
-    Node doctyped() {
+    [[nodiscard]] Node doctyped() {
         Node made;
 
         count();
@@ -394,7 +394,7 @@ private:
 
     // Text up to the next '<', or nothing when it is white space alone; at the `top` level without
     // the white space around it, which the lines of the nodes around it put there.
-    std::optional<Node> texted(bool top) {
+    [[nodiscard]] std::optional<Node> texted(bool top) {
         const std::size_t end = std::min(text_.find('<', at_), text_.size());
         std::string_view raw = text_.substr(at_, end - at_);
 
@@ -417,7 +417,7 @@ private:
 
     // A node that starts with '<' here, `depth` elements down: a comment, an instruction or an
     // element with what it holds.
-    Node node(int depth) {
+    [[nodiscard]] Node node(int depth) {
         Node made;
 
         count();

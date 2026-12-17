@@ -31,7 +31,7 @@ public:
     explicit Headed(fs::File file) : file_(std::move(file)) {}
 
     // The size, as the file says it now.
-    Task<std::uint64_t> size() override { co_return co_await file_.size(); }
+    [[nodiscard]] Task<std::uint64_t> size() override { co_return co_await file_.size(); }
 
     // Up to `much` bytes from `at`, from the head when they lie in it.
     Task<Bytes> read(std::uint64_t at, std::size_t much) override {

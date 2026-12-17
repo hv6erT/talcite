@@ -35,7 +35,7 @@ using tal::mosaicking::grain;
 constexpr Color below{5, 6, 7};
 
 // A look of only the paper `color`.
-Look papered(Color color) {
+[[nodiscard]] Look papered(Color color) {
     Look made;
 
     made.paper = color;
@@ -44,7 +44,7 @@ Look papered(Color color) {
 }
 
 // A look of only the ink `color`.
-Look inked(Color color) {
+[[nodiscard]] Look inked(Color color) {
     Look made;
 
     made.ink = color;
@@ -59,7 +59,7 @@ struct Shape {
 };
 
 // A single-frame image of `size` made of the RGBA numbers `these`.
-Pixels held(Shape size, const std::vector<std::uint8_t>& these) {
+[[nodiscard]] Pixels held(Shape size, const std::vector<std::uint8_t>& these) {
     tal::Bytes made;
 
     for (const std::uint8_t one : these) made.push_back(std::byte{one});
@@ -68,7 +68,7 @@ Pixels held(Shape size, const std::vector<std::uint8_t>& these) {
 }
 
 // RGBA numbers of an image of `size` filled with one color.
-std::vector<std::uint8_t> flat(Shape size, std::uint8_t red, std::uint8_t green, std::uint8_t blue, std::uint8_t alpha = 255) {
+[[nodiscard]] std::vector<std::uint8_t> flat(Shape size, std::uint8_t red, std::uint8_t green, std::uint8_t blue, std::uint8_t alpha = 255) {
     std::vector<std::uint8_t> made(static_cast<std::size_t>(size.wide) * static_cast<std::size_t>(size.high) * 4);
 
     for (std::size_t at = 0; at < made.size(); at += 4) {
@@ -82,7 +82,7 @@ std::vector<std::uint8_t> flat(Shape size, std::uint8_t red, std::uint8_t green,
 }
 
 // The character `one` as a cell holds it.
-std::string letter(char32_t one) {
+[[nodiscard]] std::string letter(char32_t one) {
     std::string made;
 
     tal::text::append_utf8(made, one);
@@ -91,7 +91,7 @@ std::string letter(char32_t one) {
 }
 
 // A surface of `size` cells on the paper `below`, nothing of it damaged yet.
-Surface laid(tal::Size size) {
+[[nodiscard]] Surface laid(tal::Size size) {
     Surface made{size};
 
     made.canvas({{0, 0}, size}).fill({{0, 0}, size}, papered(below));
@@ -107,7 +107,7 @@ struct Drawn {
 };
 
 // The picture `what` drawn on one cell lying on `below`.
-Drawn one(const Pixels& what, Blocks kind, const Look& under = {}, Colors colors = Colors::rgb, bool unicode = true) {
+[[nodiscard]] Drawn one(const Pixels& what, Blocks kind, const Look& under = {}, Colors colors = Colors::rgb, bool unicode = true) {
     Surface made = laid({1, 1});
     tal::Canvas all = made.canvas({{0, 0}, {1, 1}});
 
@@ -117,7 +117,7 @@ Drawn one(const Pixels& what, Blocks kind, const Look& under = {}, Colors colors
 }
 
 // RGBA numbers of an image that is white in rows [`from`, `upto`) and black elsewhere.
-std::vector<std::uint8_t> banded(int wide, int high, int from, int upto) {
+[[nodiscard]] std::vector<std::uint8_t> banded(int wide, int high, int from, int upto) {
     std::vector<std::uint8_t> made(static_cast<std::size_t>(wide) * static_cast<std::size_t>(high) * 4);
 
     for (int y = 0; y < high; ++y)
@@ -134,7 +134,7 @@ std::vector<std::uint8_t> banded(int wide, int high, int from, int upto) {
 
 // A 2 by 4 image (one cell without Unicode) whose first `much` subcells, by rows, are covered in
 // red and the rest transparent.
-Pixels covered(int much) {
+[[nodiscard]] Pixels covered(int much) {
     std::vector<std::uint8_t> made = flat({2, 4}, 0, 0, 0, 0);
 
     for (int at = 0; at < much; ++at) {
@@ -146,7 +146,7 @@ Pixels covered(int much) {
 }
 
 // A 2 by 3 image whose left column is red and the rest transparent.
-Pixels leftish() {
+[[nodiscard]] Pixels leftish() {
     std::vector<std::uint8_t> made = flat({2, 3}, 0, 0, 0, 0);
 
     for (int y = 0; y < 3; ++y) {

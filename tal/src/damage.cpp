@@ -7,7 +7,7 @@ namespace tal::damage {
 namespace {
 
 // The smallest area that holds both.
-Area joined(Area one, Area two) {
+[[nodiscard]] Area joined(Area one, Area two) {
     const int left = std::min(one.at.x, two.at.x);
     const int top = std::min(one.at.y, two.at.y);
     const int right = std::max(one.at.x + one.size.wide, two.at.x + two.size.wide);
@@ -17,7 +17,7 @@ Area joined(Area one, Area two) {
 }
 
 // Whether `outer` holds all of `inner`.
-bool holds(Area outer, Area inner) {
+[[nodiscard]] bool holds(Area outer, Area inner) {
     return inner.at.x >= outer.at.x && inner.at.y >= outer.at.y &&
            inner.at.x + inner.size.wide <= outer.at.x + outer.size.wide &&
            inner.at.y + inner.size.high <= outer.at.y + outer.size.high;
@@ -25,7 +25,7 @@ bool holds(Area outer, Area inner) {
 
 // Whether two areas together make exactly a rectangle: the same columns, touching or overlapping
 // rows, or the same rows, touching or overlapping columns.
-bool fitting(Area one, Area two) {
+[[nodiscard]] bool fitting(Area one, Area two) {
     if (one.at.x == two.at.x && one.size.wide == two.size.wide)
         return one.at.y <= two.at.y + two.size.high && two.at.y <= one.at.y + one.size.high;
 

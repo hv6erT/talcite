@@ -1267,7 +1267,7 @@ Task<void> read_encoding(Session& session, const Dict& dict, const Dict* descrip
 // The font of the dictionary `dict`, read as the text version needs it: its ToUnicode map, then
 // a composite font (`read_composite`), or a simple one's widths and encoding (`read_widths`,
 // `read_encoding`).
-Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
+[[nodiscard]] Task<std::unique_ptr<Font>> font_of(Session& session, const Dict& dict) {
     auto made = std::make_unique<Font>();
     pdf::File& file = session.file;
     const Name* subtype = pdf::name_of(*co_await file.resolved(dict.find("Subtype")));
@@ -1534,7 +1534,7 @@ private:
     }
 
     // The font that the resources `resources` name `name`, read once for the document.
-    Task<const Font*> font_named(const Dict* resources, std::string_view name) {
+    [[nodiscard]] Task<const Font*> font_named(const Dict* resources, std::string_view name) {
         if (resources == nullptr) co_return nullptr;
 
         const Dict* fonts = pdf::dict_of(*co_await session_.file.resolved(resources->find("Font")));
@@ -1603,7 +1603,7 @@ private:
 
     // The ActualText of the properties `properties` of marked content (a dictionary, or a name in
     // the resources), or none.
-    Task<std::optional<std::string>> actual(const Dict* resources, const Object* properties) {
+    [[nodiscard]] Task<std::optional<std::string>> actual(const Dict* resources, const Object* properties) {
         if (properties == nullptr) co_return std::nullopt;
 
         const Dict* dict = pdf::dict_of(*properties);
@@ -1682,7 +1682,7 @@ public:
     // Throws `Trouble`: other for a page that is not there, busy while another page is read, broken
     // for content that does not decode, full for content past the file's budget or over
     // `most_packet` together, what opening the file again throws.
-    Task<Plain> page(std::size_t which) override {
+    [[nodiscard]] Task<Plain> page(std::size_t which) override {
         if (which >= count_) throw Trouble{Kind::other, "No such page."};
 
         if (busy_) throw Trouble{Kind::busy, "Another page of the text is being read."};
@@ -1766,7 +1766,7 @@ private:
     // The links of `page` to addresses on the web, at most `most_links`: its annotations of the
     // subtype Link whose action is URI, with a rectangle of four numbers. An address must be of
     // printable ASCII, as ISO 32000 has URIs; others are left out rather than shown or followed.
-    Task<std::vector<Linked>> linked(const Dict& page) {
+    [[nodiscard]] Task<std::vector<Linked>> linked(const Dict& page) {
         std::vector<Linked> made;
         const Array* annotations = pdf::array_of(*co_await session_->file.resolved(page.find("Annots")));
 

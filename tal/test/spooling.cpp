@@ -48,7 +48,7 @@ public:
 
     // Reads the window the spool ordered, if it ordered one, and gives it back; tells whether it
     // did.
-    bool served(Spool& one) {
+    [[nodiscard]] bool served(Spool& one) {
         const std::optional<Spool::Order> order = one.ordered();
 
         if (!order) return false;
@@ -77,7 +77,7 @@ private:
 
 // Up to `most` lines from `which`, read as a page reads them: the extent of each, then its bytes in
 // pieces. None while a window is on its way; fewer at the end of the document.
-std::optional<std::vector<std::string>> texts(Spool& one, std::size_t which, std::size_t most) {
+[[nodiscard]] std::optional<std::vector<std::string>> texts(Spool& one, std::size_t which, std::size_t most) {
     std::vector<std::string> made;
 
     for (std::size_t line = which; line < which + most; ++line) {
@@ -118,17 +118,17 @@ auto settled(Tape& tape, Spool& one, Ask ask) {
 }
 
 // The lines from `which`, `most` at most, once the spool has them.
-std::vector<std::string> rolled(Tape& tape, Spool& one, std::size_t which, std::size_t most) {
+[[nodiscard]] std::vector<std::string> rolled(Tape& tape, Spool& one, std::size_t which, std::size_t most) {
     return settled(tape, one, [&] { return texts(one, which, most); }).value_or(std::vector<std::string>{});
 }
 
 // The byte where the line `which` starts, once the spool knows it.
-std::optional<Offset> placed(Tape& tape, Spool& one, std::size_t which) {
+[[nodiscard]] std::optional<Offset> placed(Tape& tape, Spool& one, std::size_t which) {
     return settled(tape, one, [&] { return one.at(which); });
 }
 
 // A document of `much` numbered lines, each `said` and its number.
-std::string many(int much, const std::string& said = "line ") {
+[[nodiscard]] std::string many(int much, const std::string& said = "line ") {
     std::string made;
 
     for (int one = 0; one < much; ++one) made += said + std::to_string(one) + "\n";
@@ -137,7 +137,7 @@ std::string many(int much, const std::string& said = "line ") {
 }
 
 // The byte where the line `line` of `doc` starts.
-Offset started(const std::string& doc, std::size_t line) {
+[[nodiscard]] Offset started(const std::string& doc, std::size_t line) {
     std::size_t at = 0;
 
     for (std::size_t one = 0; one < line; ++one) at = doc.find('\n', at) + 1;
@@ -422,7 +422,7 @@ namespace {
 
 // Documents of every kind of line: short and empty ones, \r\n and a lone \r, lines longer than a
 // window, with and without a final line end.
-std::vector<std::string> kinds() {
+[[nodiscard]] std::vector<std::string> kinds() {
     std::mt19937 random{7};
     std::string mixed;
 

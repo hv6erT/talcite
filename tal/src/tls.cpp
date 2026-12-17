@@ -45,7 +45,7 @@ void check(const Secure& held) {
 }
 
 // All the session has to send now; called under the lock.
-Bytes drained(Session& session) {
+[[nodiscard]] Bytes drained(Session& session) {
     Bytes made;
 
     for (Bytes one = session.pull(); !one.empty(); one = session.pull()) made.insert(made.end(), one.begin(), one.end());
@@ -55,7 +55,7 @@ Bytes drained(Session& session) {
 
 // Puts `out` in the queue after what is there; gives how many bytes will have gone out once it
 // has, 0 for nothing. Called under the lock, so records keep the session's order.
-std::uint64_t enqueued(Secure& held, const Bytes& out) {
+[[nodiscard]] std::uint64_t enqueued(Secure& held, const Bytes& out) {
     if (out.empty()) return 0;
 
     held.queue.insert(held.queue.end(), out.begin(), out.end());
@@ -180,7 +180,7 @@ private:
 };
 
 // The tasks that say goodbye for connections closed, on the io pool.
-Scope& leaving() {
+[[nodiscard]] Scope& leaving() {
     static Scope one{io()};
 
     return one;
@@ -189,7 +189,7 @@ Scope& leaving() {
 // At most `most` bytes of plaintext: what is left over, what the session has, and only then what
 // comes from the other side, sending on the way what the session wants sent. Nothing at the end
 // the other side said; the end without it is broken.
-Task<Bytes> reading(std::shared_ptr<Secure> held, std::size_t most) {
+[[nodiscard]] Task<Bytes> reading(std::shared_ptr<Secure> held, std::size_t most) {
     if (most == 0) throw Trouble{Kind::other, "A read of nothing says nothing."};
 
     const Marking marking{*held, held->reading, "The connection has a reader already."};
@@ -306,7 +306,7 @@ private:
 // The handshake of `session` over `plain`, for the server `host` (empty on the server's side): send
 // what the session has, read what comes, give it to the session, until it is ready. Its own
 // deadline is the caller's (`within`).
-Task<Stream> opened(Stream plain, std::unique_ptr<Session> session, std::string host) {
+[[nodiscard]] Task<Stream> opened(Stream plain, std::unique_ptr<Session> session, std::string host) {
     if (session == nullptr) throw Trouble{Kind::broken, "The adapter gave no session.", host};
 
     auto held = std::make_shared<Secure>();

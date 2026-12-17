@@ -50,7 +50,7 @@ std::size_t wide(Sum which) {
 namespace {
 
 // The kernel's name of the digest `which`, plain or as HMAC (`keyed`).
-const char* named(Sum which, bool keyed) {
+[[nodiscard]] const char* named(Sum which, bool keyed) {
     switch (which) {
         case Sum::md5: return keyed ? "hmac(md5)" : "md5";
         case Sum::sha1: return keyed ? "hmac(sha1)" : "sha1";
@@ -92,7 +92,7 @@ public:
     }
 
     // Reads the digest; the kernel ends the content it was told more would come to.
-    Bytes done() override {
+    [[nodiscard]] Bytes done() override {
         Bytes made(width_);
         std::size_t got = 0;
 

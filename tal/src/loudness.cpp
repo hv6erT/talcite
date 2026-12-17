@@ -35,16 +35,16 @@ constexpr std::size_t bins = 750;
 constexpr double offset = -0.691;
 
 // The loudness of a block of energy `energy`.
-double lufs_of(double energy) { return offset + 10.0 * std::log10(energy); }
+[[nodiscard]] double lufs_of(double energy) { return offset + 10.0 * std::log10(energy); }
 
 // The energy of a block of loudness `lufs`.
-double energy_of(double lufs) { return std::pow(10.0, (lufs - offset) / 10.0); }
+[[nodiscard]] double energy_of(double lufs) { return std::pow(10.0, (lufs - offset) / 10.0); }
 
 // The weight of channel `which` of `count` in FLAC's order: 3 to 8 channels have front left, right,
 // centre, then for 4 and 5 the back pair, for 6 LFE and the back pair, for 7 LFE, back centre and
 // the side pair, for 8 LFE, the back pair and the side pair. The surround channels weigh 1.41
 // (+1.5 dB) and LFE nothing.
-double weight_of(std::uint16_t which, std::uint16_t count) {
+[[nodiscard]] double weight_of(std::uint16_t which, std::uint16_t count) {
     if (count >= 6 && which == 3) return 0.0;
 
     if ((count == 4 && which >= 2) || (count == 5 && which >= 3) || (count >= 6 && which >= 4)) return 1.41;
@@ -54,7 +54,7 @@ double weight_of(std::uint16_t which, std::uint16_t count) {
 
 
 // The bin of the histogram for a block of loudness `lufs`.
-std::size_t bin_of(double lufs) {
+[[nodiscard]] std::size_t bin_of(double lufs) {
     const double place = std::floor((std::min(lufs, ceiling_lufs) - floor_lufs) / step_lu);
 
     return static_cast<std::size_t>(std::clamp(place, 0.0, static_cast<double>(bins - 1)));
@@ -63,7 +63,7 @@ std::size_t bin_of(double lufs) {
 // The integrated loudness of blocks of `energies`, all already over the absolute gate: their mean
 // energy sets the relative gate 10 LU lower, and the blocks over it are averaged. None without
 // blocks.
-std::optional<double> gated(std::span<const double> energies) {
+[[nodiscard]] std::optional<double> gated(std::span<const double> energies) {
     if (energies.empty()) return std::nullopt;
 
     double sum = 0;

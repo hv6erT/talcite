@@ -46,7 +46,7 @@ struct Hanging {
 };
 
 // A program of notifications as `desktop` plays it: ends with its status, or hangs until killed.
-tal::Task<int> played(Desktop& desktop) {
+[[nodiscard]] tal::Task<int> played(Desktop& desktop) {
     if (!desktop.stuck) co_return desktop.status;
 
     const Hanging hanging{desktop};
@@ -75,7 +75,7 @@ struct Bench {
     }
 
     // Tells `notice`; the kind of trouble it threw, or none.
-    std::optional<tal::Kind> told(tal::Notice notice) {
+    [[nodiscard]] std::optional<tal::Kind> told(tal::Notice notice) {
         try {
             tal::wait(loop, notifier->tell(std::move(notice)));
         } catch (const tal::Trouble& trouble) {
@@ -86,7 +86,7 @@ struct Bench {
     }
 
     // The arguments of each program started, its name first.
-    std::vector<std::vector<std::string>> started() const {
+    [[nodiscard]] std::vector<std::vector<std::string>> started() const {
         std::vector<std::vector<std::string>> made;
 
         for (const tal::Command& each : processes->started()) {
@@ -99,7 +99,7 @@ struct Bench {
 };
 
 // What gdbus is given for a notice with `title`, `body` and the urgency `level`.
-std::vector<std::string> gdbus(std::string title, std::string body, int level) {
+[[nodiscard]] std::vector<std::string> gdbus(std::string title, std::string body, int level) {
     return {"gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
             "--method", "org.freedesktop.Notifications.Notify", "''", "0", "''", std::move(title), std::move(body), "[]",
             "{'urgency': <byte " + std::to_string(level) + ">}", "int32 -1"};

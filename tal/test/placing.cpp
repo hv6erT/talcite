@@ -48,7 +48,7 @@ private:
 
 // Whether `what` throws an exception of type E.
 template <typename E, typename F>
-bool throws(F what) {
+[[nodiscard]] bool throws(F what) {
     try {
         what();
     } catch (const E&) {
@@ -72,7 +72,7 @@ struct Laid {
     }
 
     // Adds a block wanting `want`, sharing as `how`.
-    Block& block(Size want, Share how = {}) {
+    [[nodiscard]] Block& block(Size want, Share how = {}) {
         Block& made = layout->children().template add<Block>(want);
 
         made.set_share(how);

@@ -24,7 +24,7 @@ namespace {
 namespace given = certificates;
 
 // The bytes of the hexadecimal digits `text`.
-Bytes unhexed(std::string_view text) {
+[[nodiscard]] Bytes unhexed(std::string_view text) {
     Bytes made;
 
     for (std::size_t at = 0; at + 1 < text.size(); at += 2) made.push_back(static_cast<std::byte>(std::stoi(std::string{text.substr(at, 2)}, nullptr, 16)));
@@ -33,10 +33,10 @@ Bytes unhexed(std::string_view text) {
 }
 
 // The credentials of a server with the bundle `bundle`, opened with `password`.
-net::Credentials showing(std::string_view bundle, std::string password = "talcite") { return net::Credentials{unhexed(bundle), std::move(password), {}}; }
+[[nodiscard]] net::Credentials showing(std::string_view bundle, std::string password = "talcite") { return net::Credentials{unhexed(bundle), std::move(password), {}}; }
 
 // The credentials of a client trusting `pem` alone.
-net::Credentials trusting(std::string_view pem = given::authority_pem) { return net::Credentials{{}, {}, std::string{pem}}; }
+[[nodiscard]] net::Credentials trusting(std::string_view pem = given::authority_pem) { return net::Credentials{{}, {}, std::string{pem}}; }
 
 // A client's session and a server's.
 struct Pair {
@@ -45,7 +45,7 @@ struct Pair {
 };
 
 // Moves what `from` has to send into `to`; whether anything moved.
-bool carried(net::Session& from, net::Session& to) {
+[[nodiscard]] bool carried(net::Session& from, net::Session& to) {
     Bytes out = from.pull();
 
     if (out.empty()) return false;
@@ -57,7 +57,7 @@ bool carried(net::Session& from, net::Session& to) {
 
 // `one` after its handshake, which ends when both are ready, either fails, or nothing moves any
 // more.
-Pair driven(Pair one) {
+[[nodiscard]] Pair driven(Pair one) {
     for (int turn = 0; turn < 50; ++turn) {
         const bool there = carried(*one.client, *one.server);
         const bool back = carried(*one.server, *one.client);
@@ -71,19 +71,19 @@ Pair driven(Pair one) {
 }
 
 // A client of `host` with `client` and a server with `server`, after their handshake.
-Pair shook(const Making& made, net::Credentials client, net::Credentials server, const std::string& host = "talcite.test") {
+[[nodiscard]] Pair shook(const Making& made, net::Credentials client, net::Credentials server, const std::string& host = "talcite.test") {
     return driven(Pair{made(std::move(client))->client(host), made(std::move(server))->server()});
 }
 
 // The kind of trouble of `session`, if any.
-std::optional<Kind> kind(const net::Session& session) {
+[[nodiscard]] std::optional<Kind> kind(const net::Session& session) {
     if (const std::optional<Trouble> why = session.failed()) return why->kind();
 
     return std::nullopt;
 }
 
 // The state of `session` in words: "ready", "waiting", or the kind of its trouble and what it says.
-std::string told(const net::Session& session) {
+[[nodiscard]] std::string told(const net::Session& session) {
     if (const std::optional<Trouble> why = session.failed()) return std::string{spoken(why->kind())} + ": " + why->what();
 
     return session.ready() ? "ready" : "waiting";
@@ -91,7 +91,7 @@ std::string told(const net::Session& session) {
 
 // Nothing when `session` failed with `wanted` and with a sentence that says something; otherwise
 // what it did instead.
-std::string refused(const net::Session& session, Kind wanted) {
+[[nodiscard]] std::string refused(const net::Session& session, Kind wanted) {
     const std::optional<Trouble> why = session.failed();
 
     if (why.has_value() && why->kind() == wanted && std::string_view{why->what()}.size() > 3) return {};
@@ -100,14 +100,14 @@ std::string refused(const net::Session& session, Kind wanted) {
 }
 
 // Nothing when the pair's handshake went well on both sides; otherwise the state of each side.
-std::string shaken(const Pair& one) {
+[[nodiscard]] std::string shaken(const Pair& one) {
     if (one.client->ready() && one.server->ready() && !one.client->failed() && !one.server->failed()) return {};
 
     return "client " + told(*one.client) + "; server " + told(*one.server);
 }
 
 // Sends `what` from `from` to `to` and reads it there.
-std::string passed(net::Session& from, net::Session& to, std::string_view what) {
+[[nodiscard]] std::string passed(net::Session& from, net::Session& to, std::string_view what) {
     from.write(bytes(what));
 
     while (carried(from, to)) {

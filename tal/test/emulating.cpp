@@ -34,11 +34,11 @@ using tal::Spot;
 using tal::Stage;
 
 // Feeds `said` as the program's bytes.
-Fed fed(Emulator& one, std::string_view said) { return one.feed(tal::bytes(said)); }
+[[nodiscard]] Fed fed(Emulator& one, std::string_view said) { return one.feed(tal::bytes(said)); }
 
 // The row `at` of the screen (or of the history, below zero) as text, without the spaces at its
 // end; the second half of a wide character adds nothing.
-std::string row(const Emulator& one, int at) {
+[[nodiscard]] std::string row(const Emulator& one, int at) {
     std::string made;
 
     for (const Cell& each : one.row(at).cells) made += each.cluster;
@@ -49,7 +49,7 @@ std::string row(const Emulator& one, int at) {
 }
 
 // The answers the terminal gave, as text.
-std::string replied(const Fed& one) {
+[[nodiscard]] std::string replied(const Fed& one) {
     std::string made;
 
     for (const std::byte each : one.replies) made += static_cast<char>(each);
@@ -58,10 +58,10 @@ std::string replied(const Fed& one) {
 }
 
 // The cell `x` of the row `at`.
-Cell cell(const Emulator& one, int at, int x) { return one.row(at).cells.at(static_cast<std::size_t>(x)); }
+[[nodiscard]] Cell cell(const Emulator& one, int at, int x) { return one.row(at).cells.at(static_cast<std::size_t>(x)); }
 
 // Every row of the history and the screen as text, oldest first.
-std::vector<std::string> all(const Emulator& one) {
+[[nodiscard]] std::vector<std::string> all(const Emulator& one) {
     std::vector<std::string> made;
 
     for (int at = -static_cast<int>(one.history()); at < one.size().high; ++at) made.push_back(row(one, at));

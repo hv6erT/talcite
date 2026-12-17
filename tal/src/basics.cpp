@@ -82,14 +82,14 @@ struct Logbook {
 
 // The process's one logbook, made on first use and never destroyed, so that logging from a thread
 // that outlives static destruction still finds it.
-Logbook& logbook() {
+[[nodiscard]] Logbook& logbook() {
     static auto* const made = new Logbook;
 
     return *made;
 }
 
 // The level as the prefix of an entry.
-std::string_view prefix(Level level) {
+[[nodiscard]] std::string_view prefix(Level level) {
     switch (level) {
         case Level::debug: return "debug: ";
         case Level::info: return "info: ";

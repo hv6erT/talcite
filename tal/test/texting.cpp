@@ -32,7 +32,7 @@ using text::Rendering;
 char32_t point(std::string_view given, std::size_t& at) { return text::decoded(given, at).value_or(U'\ufffd'); }
 
 // The UTF-8 form of one character.
-std::string spelt(char32_t one) {
+[[nodiscard]] std::string spelt(char32_t one) {
     std::string made;
 
     text::append_utf8(made, one);
@@ -41,7 +41,7 @@ std::string spelt(char32_t one) {
 }
 
 // The text cut into clusters, separated by "|".
-std::string parted(std::string_view given, Rendering how = {}) {
+[[nodiscard]] std::string parted(std::string_view given, Rendering how = {}) {
     std::string made;
 
     for (const std::string_view one : text::clusters(given, how)) {
@@ -54,7 +54,7 @@ std::string parted(std::string_view given, Rendering how = {}) {
 }
 
 // The starts of the clusters walking back from the end, as `text::before` finds them.
-std::vector<std::size_t> backward(std::string_view given, Rendering how) {
+[[nodiscard]] std::vector<std::size_t> backward(std::string_view given, Rendering how) {
     std::vector<std::size_t> made;
 
     for (std::size_t at = given.size(); at > 0;) {
@@ -66,7 +66,7 @@ std::vector<std::size_t> backward(std::string_view given, Rendering how) {
 }
 
 // The starts of the clusters walking forward.
-std::vector<std::size_t> forward(std::string_view given, Rendering how) {
+[[nodiscard]] std::vector<std::size_t> forward(std::string_view given, Rendering how) {
     std::vector<std::size_t> made;
 
     for (std::size_t at = 0; at < given.size(); at = text::after(given, at, how)) made.push_back(at);
@@ -75,7 +75,7 @@ std::vector<std::size_t> forward(std::string_view given, Rendering how) {
 }
 
 // The words sorted by the collation, through their keys, as a sort uses it.
-std::vector<std::string> ordered(const Collation& by, std::vector<std::string> words) {
+[[nodiscard]] std::vector<std::string> ordered(const Collation& by, std::vector<std::string> words) {
     std::sort(words.begin(), words.end(), [&by](const std::string& one, const std::string& two) { return by.key(one) < by.key(two); });
 
     return words;
@@ -96,7 +96,7 @@ std::chrono::system_clock::time_point at_local(int year, int month, int day, int
 }
 
 // The lines of a wrapped text, as strings.
-std::vector<std::string> lines(std::string_view given, int columns) {
+[[nodiscard]] std::vector<std::string> lines(std::string_view given, int columns) {
     std::vector<std::string> made;
 
     for (const std::string_view one : text::wrapped(given, columns)) made.emplace_back(one);

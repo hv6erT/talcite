@@ -322,7 +322,7 @@ Task<void> read_frame(Walk& body, const Frame& frame, Gathered& out) {
 
 // Whether a frame header, padding or the end lies at `at` in the content. It recognizes 2.4 sizes
 // written as plain numbers instead of synchsafe ones (old iTunes).
-Task<bool> framed_at(Reader& from, std::uint64_t at, std::uint64_t end) {
+[[nodiscard]] Task<bool> framed_at(Reader& from, std::uint64_t at, std::uint64_t end) {
     if (at == end) co_return true;
 
     if (at > end || end - at < 4) co_return at <= end;

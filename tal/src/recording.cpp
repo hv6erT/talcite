@@ -26,7 +26,7 @@ namespace {
 
 // The number `value` written as SVG takes it, the shortest that reads back the same. Throws Trouble
 // malformed for a number that is not finite.
-std::string number(double value) {
+[[nodiscard]] std::string number(double value) {
     if (!std::isfinite(value)) throw Trouble{Kind::malformed, "A drawing that goes beyond the numbers."};
 
     char made[32];
@@ -45,15 +45,15 @@ std::string share(float value) {
 }
 
 // `matrix` as the transform of SVG.
-std::string transformed(const Matrix& matrix) {
+[[nodiscard]] std::string transformed(const Matrix& matrix) {
     return "matrix(" + number(matrix.a) + " " + number(matrix.b) + " " + number(matrix.c) + " " + number(matrix.d) + " " + number(matrix.e) + " " + number(matrix.f) + ")";
 }
 
 // A share (0 to 1, clamped) as a byte.
-int byte(float one) { return static_cast<int>(std::lround(std::clamp(static_cast<double>(one), 0.0, 1.0) * 255)); }
+[[nodiscard]] int byte(float one) { return static_cast<int>(std::lround(std::clamp(static_cast<double>(one), 0.0, 1.0) * 255)); }
 
 // `color` without its alpha, as #rrggbb.
-std::string hexed(const Color& color) {
+[[nodiscard]] std::string hexed(const Color& color) {
     static constexpr std::string_view digits = "0123456789abcdef";
     std::string made = "#";
 
@@ -68,7 +68,7 @@ std::string hexed(const Color& color) {
 }
 
 // The still `still` of `image` as a data URL of PNG.
-std::string png_url(const media::Pixels& image, std::size_t still) {
+[[nodiscard]] std::string png_url(const media::Pixels& image, std::size_t still) {
     const Bytes encoded = media::encoded(image, media::Format::png, still);
 
     return "data:image/png;base64," + crypto::base64(encoded);
@@ -80,11 +80,11 @@ struct Writer {
     std::size_t next = 0;
 
     // The next identifier, `prefix` and a number.
-    std::string named(std::string_view prefix) { return std::string(prefix) + std::to_string(next++); }
+    [[nodiscard]] std::string named(std::string_view prefix) { return std::string(prefix) + std::to_string(next++); }
 
     // `path` as the data of an SVG path: lines, curves and arcs as they are, an arc of a whole turn
     // or more as two halves, since SVG draws none whose ends meet.
-    static std::string data(const Path& path) {
+    [[nodiscard]] static std::string data(const Path& path) {
         std::string made;
         const auto point = [&made](Point one) { made += number(one.x) + " " + number(one.y); };
 
@@ -142,7 +142,7 @@ struct Writer {
 
     // The attributes that paint with `paint` as `role` (fill or stroke), its definition (a
     // gradient, or a pattern of an image as PNG) written first, in the colors' space of `blending`.
-    std::string painted(const Paint& paint, std::string_view role, Blending blending) {
+    [[nodiscard]] std::string painted(const Paint& paint, std::string_view role, Blending blending) {
         const std::string name{role};
 
         if (const Color* color = std::get_if<Color>(&paint)) return " " + name + "=\"" + hexed(*color) + "\" " + name + "-opacity=\"" + share(color->a) + "\"";
@@ -190,7 +190,7 @@ struct Writer {
 };
 
 // A rectangle with its negative sizes turned round, as `Pen::draw` takes it.
-Rect normalized(Rect one) {
+[[nodiscard]] Rect normalized(Rect one) {
     if (one.wide < 0) {
         one.at.x += one.wide;
         one.wide = -one.wide;

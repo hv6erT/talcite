@@ -53,7 +53,7 @@ struct Read {
 
 // The message of the kind `kind` with the nonce `nonce` and the tag `tag`, and an answer's
 // `payload` (none for a question).
-Bytes written(std::byte kind, const Bytes& nonce, const Bytes& tag, const Bytes* payload) {
+[[nodiscard]] Bytes written(std::byte kind, const Bytes& nonce, const Bytes& tag, const Bytes* payload) {
     Bytes made(magic, magic + 4);
 
     made.push_back(version);
@@ -110,10 +110,10 @@ void check_tag(const Bytes& tag) {
 }
 
 // The tag `tag` as the key of the offers.
-std::string keyed(const Bytes& tag) { return std::string{reinterpret_cast<const char*>(tag.data()), tag.size()}; }
+[[nodiscard]] std::string keyed(const Bytes& tag) { return std::string{reinterpret_cast<const char*>(tag.data()), tag.size()}; }
 
 // The tasks that listen for the beacons of the program, on the io pool.
-Scope& listening() {
+[[nodiscard]] Scope& listening() {
     static Scope one{io()};
 
     return one;
