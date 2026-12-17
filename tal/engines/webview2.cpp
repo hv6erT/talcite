@@ -172,7 +172,7 @@ std::set<std::uint32_t> asked;
 
 // The frame of `sort` with `id` and `payload` written; a program that hears no more ends us. An
 // answer goes only to a question still open, once: WebView2 may complete what was cancelled.
-void said(Sort sort, std::uint32_t id, Bytes payload = {}) {
+void send(Sort sort, std::uint32_t id, Bytes payload = {}) {
     if ((sort == Sort::done || sort == Sort::failed) && id != 0 && asked.erase(id) == 0) {
         std::fprintf(stderr, "tal-render-webview2: a second answer to %u let go\n", static_cast<unsigned>(id));
 
@@ -191,11 +191,11 @@ void said(Sort sort, std::uint32_t id, Bytes payload = {}) {
 }
 
 // The question `id` failed with `trouble`.
-void failed(std::uint32_t id, const Trouble& trouble) { said(Sort::failed, id, rendering::failed_with(trouble)); }
+void answer_failure(std::uint32_t id, const Trouble& trouble) { send(Sort::failed, id, rendering::failed_with(trouble)); }
 
 // Said before any hello: the engine cannot work here, for `why`; then the end.
 [[noreturn]] void unavailable(const std::string& why) {
-    failed(0, Trouble{Kind::unsupported, why});
+    answer_failure(0, Trouble{Kind::unsupported, why});
     gone(0);
 }
 
@@ -271,12 +271,12 @@ bool allowed(const View& view, std::string_view uri) {
 }
 
 // What `view` refused for `reason` (the protocol's number), at `uri`, told.
-void refused(const View& view, std::uint8_t reason, std::string uri) {
-    said(Sort::refused, 0, rendering::refused_with(rendering::Refused{view.number, reason, std::move(uri)}));
+void tell_refusal(const View& view, std::uint8_t reason, std::string uri) {
+    send(Sort::refused, 0, rendering::refused_with(rendering::Refused{view.number, reason, std::move(uri)}));
 }
 
 // The state of `view` told: its title, address, loading and ways back and forward.
-void told(const View& view, bool loading) {
+void tell_state(const View& view, bool loading) {
     if (view.closed) return;
 
     rendering::Changed made;
@@ -295,7 +295,7 @@ void told(const View& view, bool loading) {
     made.loading = loading;
     made.back = back != FALSE;
     made.forward = forward != FALSE;
-    said(Sort::changed, 0, rendering::changed_with(made));
+    send(Sort::changed, 0, rendering::changed_with(made));
 }
 
 // A copy of `text` for WebView2 to free, at `out`.
@@ -389,7 +389,7 @@ struct Environment {
 Environment environments[2];
 
 // `then` called once the environment of `network` is made (or could not be).
-void with_environment(bool network, std::function<void()> then) {
+void make_environment(bool network, std::function<void()> then) {
     Environment& one = environments[network ? 1 : 0];
 
     if (one.made || one.failure) return then();
@@ -437,28 +437,28 @@ void with_environment(bool network, std::function<void()> then) {
 }
 
 // A page of `view` that did not load, or loaded: told, and its opening answered.
-void navigated(View& view, ICoreWebView2NavigationCompletedEventArgs* args) {
+void finish_navigation(View& view, ICoreWebView2NavigationCompletedEventArgs* args) {
     BOOL success = FALSE;
 
     args->get_IsSuccess(&success);
-    told(view, false);
+    tell_state(view, false);
 
     if (!view.loading) return;
 
     if (success != FALSE) {
-        said(Sort::done, *view.loading);
+        send(Sort::done, *view.loading);
     } else {
         COREWEBVIEW2_WEB_ERROR_STATUS status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
 
         args->get_WebErrorStatus(&status);
-        failed(*view.loading, Trouble{Kind::broken, "The page did not load (error " + std::to_string(static_cast<int>(status)) + ")."});
+        answer_failure(*view.loading, Trouble{Kind::broken, "The page did not load (error " + std::to_string(static_cast<int>(status)) + ")."});
     }
 
     view.loading.reset();
 }
 
 // The events of `view` taken: where it goes, what it refuses, what it tells.
-void listened(const std::shared_ptr<View>& view) {
+void listen_to(const std::shared_ptr<View>& view) {
     EventRegistrationToken token{};
     ICoreWebView2* web = view->web.get();
     const std::weak_ptr<View> weak = view;
@@ -474,13 +474,13 @@ void listened(const std::shared_ptr<View>& view) {
                                         const std::string address = taken(uri);
 
                                         if (!view || allowed(*view, address)) {
-                                            if (view) told(*view, true);
+                                            if (view) tell_state(*view, true);
 
                                             return S_OK;
                                         }
 
                                         args->put_Cancel(TRUE);
-                                        refused(*view, 1, address);
+                                        tell_refusal(*view, 1, address);
 
                                         return S_OK;
                                     }),
@@ -488,7 +488,7 @@ void listened(const std::shared_ptr<View>& view) {
     web->add_NavigationCompleted(handler<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>(
                                      IID_ICoreWebView2NavigationCompletedEventHandler,
                                      [weak](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) {
-                                         if (const auto view = weak.lock()) navigated(*view, args);
+                                         if (const auto view = weak.lock()) finish_navigation(*view, args);
 
                                          return S_OK;
                                      }),
@@ -496,14 +496,14 @@ void listened(const std::shared_ptr<View>& view) {
     web->add_DocumentTitleChanged(handler<ICoreWebView2DocumentTitleChangedEventHandler, ICoreWebView2*, IUnknown*>(
                                       IID_ICoreWebView2DocumentTitleChangedEventHandler,
                                       [weak](ICoreWebView2*, IUnknown*) {
-                                          if (const auto view = weak.lock()) told(*view, view->loading.has_value());
+                                          if (const auto view = weak.lock()) tell_state(*view, view->loading.has_value());
 
                                           return S_OK;
                                       }),
                                   &token);
     web->add_HistoryChanged(handler<ICoreWebView2HistoryChangedEventHandler, ICoreWebView2*, IUnknown*>(IID_ICoreWebView2HistoryChangedEventHandler,
                                                                                                          [weak](ICoreWebView2*, IUnknown*) {
-                                                                                                             if (const auto view = weak.lock()) told(*view, false);
+                                                                                                             if (const auto view = weak.lock()) tell_state(*view, false);
 
                                                                                                              return S_OK;
                                                                                                          }),
@@ -516,7 +516,7 @@ void listened(const std::shared_ptr<View>& view) {
                                         args->get_Uri(&uri);
                                         args->put_Handled(TRUE);
 
-                                        if (const auto view = weak.lock()) refused(*view, 0, taken(uri));
+                                        if (const auto view = weak.lock()) tell_refusal(*view, 0, taken(uri));
                                         else CoTaskMemFree(uri);
 
                                         return S_OK;
@@ -529,7 +529,7 @@ void listened(const std::shared_ptr<View>& view) {
 
                                          args->get_Uri(&uri);
 
-                                         if (const auto view = weak.lock()) refused(*view, 3, taken(uri));
+                                         if (const auto view = weak.lock()) tell_refusal(*view, 3, taken(uri));
                                          else CoTaskMemFree(uri);
 
                                          return S_OK;
@@ -543,7 +543,7 @@ void listened(const std::shared_ptr<View>& view) {
                                          args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
                                          args->get_Uri(&uri);
 
-                                         if (const auto view = weak.lock()) refused(*view, 4, taken(uri));
+                                         if (const auto view = weak.lock()) tell_refusal(*view, 4, taken(uri));
                                          else CoTaskMemFree(uri);
 
                                          return S_OK;
@@ -556,10 +556,10 @@ void listened(const std::shared_ptr<View>& view) {
 
                                    if (!view || view->closed) return S_OK;
 
-                                   if (view->loading) failed(*view->loading, Trouble{Kind::broken, "The process of the page ended."});
+                                   if (view->loading) answer_failure(*view->loading, Trouble{Kind::broken, "The process of the page ended."});
 
                                    view->loading.reset();
-                                   said(Sort::lost, 0, rendering::Writing().u32(view->number).done());
+                                   send(Sort::lost, 0, rendering::Writing().u32(view->number).done());
 
                                    return S_OK;
                                }),
@@ -579,7 +579,7 @@ void listened(const std::shared_ptr<View>& view) {
 
                                              if (download) download->get_Uri(&uri);
 
-                                             if (const auto view = weak.lock()) refused(*view, 2, taken(uri));
+                                             if (const auto view = weak.lock()) tell_refusal(*view, 2, taken(uri));
                                              else CoTaskMemFree(uri);
 
                                              return S_OK;
@@ -628,20 +628,20 @@ void navigate(const Frame& frame) {
     view->height = from.u32();
     from.ended();
 
-    if (views.contains(view->number)) return failed(frame.id, Trouble{Kind::other, "A view of that number is open."});
+    if (views.contains(view->number)) return answer_failure(frame.id, Trouble{Kind::other, "A view of that number is open."});
 
-    if (!allowed(*view, address)) return failed(frame.id, Trouble{Kind::refused, "The view may not go there."});
+    if (!allowed(*view, address)) return answer_failure(frame.id, Trouble{Kind::refused, "The view may not go there."});
 
     views[view->number] = view;
     view->loading = frame.id;
 
-    with_environment(view->network, [view, address] {
+    make_environment(view->network, [view, address] {
         Environment& environment = environments[view->network ? 1 : 0];
 
         if (view->closed) return;
 
         if (!environment.made) {
-            failed(*view->loading, trouble_of("Making the environment of WebView2", environment.failure.value_or(E_FAIL)));
+            answer_failure(*view->loading, trouble_of("Making the environment of WebView2", environment.failure.value_or(E_FAIL)));
             views.erase(view->number);
 
             return;
@@ -657,7 +657,7 @@ void navigate(const Frame& frame) {
                             }
 
                             if (FAILED(result) || controller == nullptr) {
-                                failed(*view->loading, trouble_of("Making a view of WebView2", FAILED(result) ? result : E_FAIL));
+                                answer_failure(*view->loading, trouble_of("Making a view of WebView2", FAILED(result) ? result : E_FAIL));
                                 views.erase(view->number);
 
                                 return S_OK;
@@ -687,7 +687,7 @@ void navigate(const Frame& frame) {
 
                             controller->put_Bounds(bounds);
                             controller->put_IsVisible(TRUE);
-                            listened(view);
+                            listen_to(view);
                             view->web->AddScriptToExecuteOnDocumentCreated(widened(helper_of::helper).c_str(), nullptr);
                             view->web->Navigate(widened(address).c_str());
 
@@ -702,20 +702,20 @@ View* found(std::uint32_t id, std::uint32_t number) {
 
     if (at != views.end() && at->second->web) return at->second.get();
 
-    failed(id, Trouble{Kind::missing, "No such view."});
+    answer_failure(id, Trouble{Kind::missing, "No such view."});
 
     return nullptr;
 }
 
 // `script` run in `view` by the helper, answering `id` when done; a file to send refused and
 // told.
-void helped(View& view, std::uint32_t id, const std::string& script) {
+void run_helper(View& view, std::uint32_t id, const std::string& script) {
     const std::uint32_t number = view.number;
 
     view.web->ExecuteScript(widened(script).c_str(), handler<ICoreWebView2ExecuteScriptCompletedHandler, HRESULT, LPCWSTR>(
                                                        IID_ICoreWebView2ExecuteScriptCompletedHandler, [id, number](HRESULT result, LPCWSTR json) {
                                                            if (FAILED(result)) {
-                                                               failed(id, trouble_of("The input", result));
+                                                               answer_failure(id, trouble_of("The input", result));
 
                                                                return S_OK;
                                                            }
@@ -726,10 +726,10 @@ void helped(View& view, std::uint32_t id, const std::string& script) {
                                                                LPWSTR uri = nullptr;
 
                                                                at->second->web->get_Source(&uri);
-                                                               refused(*at->second, 5, taken(uri));
+                                                               tell_refusal(*at->second, 5, taken(uri));
                                                            }
 
-                                                           said(Sort::done, id);
+                                                           send(Sort::done, id);
 
                                                            return S_OK;
                                                        }));
@@ -780,7 +780,7 @@ void shoot(View& view, std::uint32_t id) {
     IStream* stream = SHCreateMemStream(nullptr, 0);
     const std::uint32_t number = view.number;
 
-    if (stream == nullptr) return failed(id, Trouble{Kind::full, "No memory for the picture of the page."});
+    if (stream == nullptr) return answer_failure(id, Trouble{Kind::full, "No memory for the picture of the page."});
 
     view.web->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream,
                              handler<ICoreWebView2CapturePreviewCompletedHandler, HRESULT>(
@@ -789,7 +789,7 @@ void shoot(View& view, std::uint32_t id) {
 
                                      if (FAILED(result) || at == views.end()) {
                                          stream->Release();
-                                         failed(id, trouble_of("The picture of the page", FAILED(result) ? result : E_FAIL));
+                                         answer_failure(id, trouble_of("The picture of the page", FAILED(result) ? result : E_FAIL));
 
                                          return S_OK;
                                      }
@@ -816,13 +816,13 @@ void shoot(View& view, std::uint32_t id) {
                                              return false;
                                          });
                                      } catch (const Trouble& why) {
-                                         failed(id, why);
+                                         answer_failure(id, why);
 
                                          return S_OK;
                                      }
 
                                      if (!rgba) {
-                                         failed(id, Trouble{Kind::other, "The picture of the page is not of the view's size."});
+                                         answer_failure(id, Trouble{Kind::other, "The picture of the page is not of the view's size."});
 
                                          return S_OK;
                                      }
@@ -832,7 +832,7 @@ void shoot(View& view, std::uint32_t id) {
 
                                      view.web->get_DocumentTitle(&title);
                                      view.web->get_Source(&source);
-                                     said(Sort::done, id,
+                                     send(Sort::done, id,
                                           rendering::Writing().text(taken(title)).text(taken(source)).u32(view.width).u32(view.height).bytes(*rgba).done());
 
                                      return S_OK;
@@ -840,7 +840,7 @@ void shoot(View& view, std::uint32_t id) {
 }
 
 // A frame of the program done: answered, or failed with what went wrong.
-void handled(const Frame& frame) {
+void handle_frame(const Frame& frame) {
     asked.insert(frame.id);
 
     try {
@@ -865,7 +865,7 @@ void handled(const Frame& frame) {
                 from.ended();
                 view->controller->put_Bounds(RECT{0, 0, static_cast<LONG>(view->width), static_cast<LONG>(view->height)});
 
-                return said(Sort::done, frame.id);
+                return send(Sort::done, frame.id);
             }
             case Sort::dismiss: {
                 const auto at = views.find(from.u32());
@@ -873,7 +873,7 @@ void handled(const Frame& frame) {
                 if (at != views.end()) {
                     at->second->closed = true;
 
-                    if (at->second->loading) failed(*at->second->loading, Trouble{Kind::broken, "The view was closed."});
+                    if (at->second->loading) answer_failure(*at->second->loading, Trouble{Kind::broken, "The view was closed."});
 
                     at->second->loading.reset();
 
@@ -881,7 +881,7 @@ void handled(const Frame& frame) {
                     views.erase(at);
                 }
 
-                return said(Sort::done, frame.id);
+                return send(Sort::done, frame.id);
             }
             case Sort::go: {
                 View* view = found(frame.id, from.u32());
@@ -895,7 +895,7 @@ void handled(const Frame& frame) {
 
                     from.ended();
 
-                    if (!allowed(*view, address)) return failed(frame.id, Trouble{Kind::refused, "The view may not go there."});
+                    if (!allowed(*view, address)) return answer_failure(frame.id, Trouble{Kind::refused, "The view may not go there."});
 
                     view->web->Navigate(widened(address).c_str());
                 } else {
@@ -905,10 +905,10 @@ void handled(const Frame& frame) {
                     else if (how == rendering::Going::forward) view->web->GoForward();
                     else if (how == rendering::Going::reload) view->web->Reload();
                     else if (how == rendering::Going::stop) view->web->Stop();
-                    else return failed(frame.id, Trouble{Kind::other, "No such way."});
+                    else return answer_failure(frame.id, Trouble{Kind::other, "No such way."});
                 }
 
-                return said(Sort::done, frame.id);
+                return send(Sort::done, frame.id);
             }
             case Sort::click:
             case Sort::wheel: {
@@ -925,7 +925,7 @@ void handled(const Frame& frame) {
 
                 const std::string call = frame.sort == Sort::click ? "tal.click(" : "tal.wheel(";
 
-                return helped(*view, frame.id, call + number(x / zoom) + "," + number(y / zoom) + ")");
+                return run_helper(*view, frame.id, call + number(x / zoom) + "," + number(y / zoom) + ")");
             }
             case Sort::key: {
                 View* view = found(frame.id, from.u32());
@@ -938,7 +938,7 @@ void handled(const Frame& frame) {
 
                 from.ended();
 
-                return helped(*view, frame.id, "tal.key(" + literal(key_name(named)) + "," + std::to_string(letter) + "," + std::to_string(mods) + ")");
+                return run_helper(*view, frame.id, "tal.key(" + literal(key_name(named)) + "," + std::to_string(letter) + "," + std::to_string(mods) + ")");
             }
             case Sort::type: {
                 View* view = found(frame.id, from.u32());
@@ -949,7 +949,7 @@ void handled(const Frame& frame) {
 
                 from.ended();
 
-                return helped(*view, frame.id, "tal.type(" + literal(text) + ")");
+                return run_helper(*view, frame.id, "tal.type(" + literal(text) + ")");
             }
             case Sort::zoom: {
                 View* view = found(frame.id, from.u32());
@@ -960,19 +960,19 @@ void handled(const Frame& frame) {
 
                 from.ended();
 
-                if (!(factor >= 0.25 && factor <= 5)) return failed(frame.id, Trouble{Kind::other, "A zoom out of range."});
+                if (!(factor >= 0.25 && factor <= 5)) return answer_failure(frame.id, Trouble{Kind::other, "A zoom out of range."});
 
                 view->controller->put_ZoomFactor(factor);
 
-                return said(Sort::done, frame.id);
+                return send(Sort::done, frame.id);
             }
             case Sort::open:
             case Sort::render:
-            case Sort::close: return failed(frame.id, Trouble{Kind::unsupported, "WebView2 renders no documents."});
-            default: return failed(frame.id, Trouble{Kind::unsupported, "A question this engine does not know."});
+            case Sort::close: return answer_failure(frame.id, Trouble{Kind::unsupported, "WebView2 renders no documents."});
+            default: return answer_failure(frame.id, Trouble{Kind::unsupported, "A question this engine does not know."});
         }
     } catch (const Trouble& why) {
-        failed(frame.id, why);
+        answer_failure(frame.id, why);
     }
 }
 
@@ -981,7 +981,7 @@ LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM given)
     if (message == heard_frame) {
         const std::unique_ptr<Frame> frame{reinterpret_cast<Frame*>(given)};
 
-        handled(*frame);
+        handle_frame(*frame);
 
         return 0;
     }
@@ -1001,7 +1001,7 @@ LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM given)
 
 // The program's words read on a thread of their own and handed to our window frame by frame;
 // their end, or words that break the protocol, end us.
-void reading() {
+void read_frames() {
     rendering::Unframing unframing;
     std::byte buffer[65536];
 
@@ -1023,7 +1023,7 @@ void reading() {
 }
 
 // The folders of our runs that ended swept away: those whose file of life nobody holds open.
-void swept(const std::filesystem::path& base) {
+void sweep_runs(const std::filesystem::path& base) {
     std::error_code wrong;
 
     for (const auto& entry : std::filesystem::directory_iterator{base, wrong}) {
@@ -1069,7 +1069,7 @@ int main() {
 
     const std::filesystem::path base{temporary};
 
-    swept(base);
+    sweep_runs(base);
     folder = base / (std::wstring{prefix} + std::to_wstring(GetCurrentProcessId()));
 
     std::error_code made;
@@ -1098,9 +1098,9 @@ int main() {
     hello.version = rendering::version;
     hello.engine = "WebView2 " + runtime;
     hello.abilities = rendering::pages | rendering::scripts | rendering::network;
-    said(Sort::hello, 0, rendering::greeted(hello));
+    send(Sort::hello, 0, rendering::greeted(hello));
 
-    std::thread{reading}.detach();
+    std::thread{read_frames}.detach();
 
     MSG message{};
 

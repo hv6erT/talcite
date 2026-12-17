@@ -165,7 +165,7 @@ Frame next() {
 }
 
 // Writes the frame of `sort` for `id` with `payload`.
-void said(Sort sort, std::uint32_t id, Bytes payload = {}) {
+void send(Sort sort, std::uint32_t id, Bytes payload = {}) {
     Frame frame;
 
     frame.sort = sort;
@@ -186,7 +186,7 @@ struct Forgotten {
 };
 
 // Answers the question `id` with `trouble`.
-void failed(std::uint32_t id, const Trouble& trouble) { said(Sort::failed, id, rendering::failed_with(trouble)); }
+void answer_failure(std::uint32_t id, const Trouble& trouble) { send(Sort::failed, id, rendering::failed_with(trouble)); }
 
 // A document open in PDFium: its number and size as the program gave them, how PDFium reads it,
 // and what the program said when it refused a block of it, since PDFium only says that reading
@@ -219,7 +219,7 @@ int block(void* param, unsigned long at, unsigned char* into, unsigned long much
         const std::uint32_t part = static_cast<std::uint32_t>(std::min<unsigned long>(much, rendering::widest_block));
         const std::uint32_t id = ++wire.asked;
 
-        said(Sort::read, id, rendering::Writing().u32(opened.number).u64(at).u32(part).done());
+        send(Sort::read, id, rendering::Writing().u32(opened.number).u64(at).u32(part).done());
 
         for (;;) {
             Frame got = heard();
@@ -292,10 +292,10 @@ void open(Frame& frame) {
     from.ended();
     tal::crypto::wipe(frame.payload);
 
-    if (documents.contains(opened->number)) return failed(frame.id, Trouble{Kind::other, "A document of that number is open."});
+    if (documents.contains(opened->number)) return answer_failure(frame.id, Trouble{Kind::other, "A document of that number is open."});
 
     if (opened->size > std::numeric_limits<unsigned long>::max()) {
-        return failed(frame.id, Trouble{Kind::unsupported, "The document is too large for PDFium on this system."});
+        return answer_failure(frame.id, Trouble{Kind::unsupported, "The document is too large for PDFium on this system."});
     }
 
     opened->access.m_FileLen = static_cast<unsigned long>(opened->size);
@@ -303,14 +303,14 @@ void open(Frame& frame) {
     opened->access.m_Param = opened.get();
     opened->document = pdfium.FPDF_LoadCustomDocument(&opened->access, password.empty() ? nullptr : password.c_str());
 
-    if (opened->document == nullptr) return failed(frame.id, unopened(*opened, password));
+    if (opened->document == nullptr) return answer_failure(frame.id, unopened(*opened, password));
 
     tal::crypto::wipe(password);
 
     const int count = pdfium.FPDF_GetPageCount(opened->document);
 
     if (count < 0 || 4 + std::uint64_t(count) * 16 > rendering::widest - rendering::head) {
-        return failed(frame.id, Trouble{Kind::unsupported, "The document has more pages than tal can take."});
+        return answer_failure(frame.id, Trouble{Kind::unsupported, "The document has more pages than tal can take."});
     }
 
     rendering::Writing pages;
@@ -324,7 +324,7 @@ void open(Frame& frame) {
         const bool told = pdfium.FPDF_GetPageSizeByIndexF(opened->document, one, &size) && size.width > 0 && size.height > 0 && std::isfinite(size.width) &&
                           std::isfinite(size.height);
 
-        if (!told && opened->refused) return failed(frame.id, unopened(*opened, {}));
+        if (!told && opened->refused) return answer_failure(frame.id, unopened(*opened, {}));
 
         if (!told) size = before;
 
@@ -335,7 +335,7 @@ void open(Frame& frame) {
     const std::uint32_t number = opened->number;
 
     documents.emplace(number, std::move(opened));
-    said(Sort::done, frame.id, pages.done());
+    send(Sort::done, frame.id, pages.done());
 }
 
 // A page of PDFium, closed when it goes out of scope.
@@ -397,7 +397,7 @@ tal::docs::Region joined(const tal::docs::Region& one, const tal::docs::Region& 
 // a character of the page's text as PDFium reads it, with its loose box (the whole height of its
 // font) on the page as it is shown; a pair of UTF-16 halves, as PDFium gives a character beyond
 // them on Windows, is one letter over both boxes, and a half alone is U+FFFD.
-void letters(const Frame& frame) {
+void answer_letters(const Frame& frame) {
     rendering::Reading from{frame.payload};
     const std::uint32_t number = from.u32();
     const std::uint32_t index = from.u32();
@@ -406,23 +406,23 @@ void letters(const Frame& frame) {
 
     const auto found = documents.find(number);
 
-    if (found == documents.end()) return failed(frame.id, Trouble{Kind::missing, "No such document."});
+    if (found == documents.end()) return answer_failure(frame.id, Trouble{Kind::missing, "No such document."});
 
     Opened& opened = *found->second;
 
-    if (index >= static_cast<std::uint32_t>(pdfium.FPDF_GetPageCount(opened.document))) return failed(frame.id, Trouble{Kind::other, "No such page."});
+    if (index >= static_cast<std::uint32_t>(pdfium.FPDF_GetPageCount(opened.document))) return answer_failure(frame.id, Trouble{Kind::other, "No such page."});
 
     opened.refused.reset();
 
     const Loaded loaded{pdfium.FPDF_LoadPage(opened.document, static_cast<int>(index))};
 
     if (loaded.page == nullptr) {
-        return failed(frame.id, opened.refused ? unopened(opened, {}) : Trouble{Kind::malformed, "The page could not be read."});
+        return answer_failure(frame.id, opened.refused ? unopened(opened, {}) : Trouble{Kind::malformed, "The page could not be read."});
     }
 
     const Lettering lettering{pdfium.FPDFText_LoadPage(loaded.page)};
 
-    if (lettering.text == nullptr) return failed(frame.id, opened.refused ? unopened(opened, {}) : Trouble{Kind::malformed, "The text of the page could not be read."});
+    if (lettering.text == nullptr) return answer_failure(frame.id, opened.refused ? unopened(opened, {}) : Trouble{Kind::malformed, "The text of the page could not be read."});
 
     const int count = pdfium.FPDFText_CountChars(lettering.text);
     std::vector<tal::docs::Letter> made;
@@ -454,9 +454,9 @@ void letters(const Frame& frame) {
 
     if (!made.empty() && made.back().code >= 0xD800 && made.back().code <= 0xDBFF) made.back().code = U'\uFFFD';
 
-    if (opened.refused) return failed(frame.id, unopened(opened, {}));
+    if (opened.refused) return answer_failure(frame.id, unopened(opened, {}));
 
-    said(Sort::done, frame.id, rendering::letters_with(made));
+    send(Sort::done, frame.id, rendering::letters_with(made));
 }
 
 // Renders the page the question `frame` asks for: the document, the page, the size of the picture
@@ -476,18 +476,18 @@ void render(const Frame& frame) {
 
     const auto found = documents.find(number);
 
-    if (found == documents.end()) return failed(frame.id, Trouble{Kind::missing, "No such document."});
+    if (found == documents.end()) return answer_failure(frame.id, Trouble{Kind::missing, "No such document."});
 
     Opened& opened = *found->second;
 
-    if (index >= static_cast<std::uint32_t>(pdfium.FPDF_GetPageCount(opened.document))) return failed(frame.id, Trouble{Kind::other, "No such page."});
+    if (index >= static_cast<std::uint32_t>(pdfium.FPDF_GetPageCount(opened.document))) return answer_failure(frame.id, Trouble{Kind::other, "No such page."});
 
     const std::uint64_t pixels = std::uint64_t{width} * height;
 
-    if (pixels == 0 || pixels > tal::media::ceiling) return failed(frame.id, Trouble{Kind::other, "A size of no pixels or over the ceiling."});
+    if (pixels == 0 || pixels > tal::media::ceiling) return answer_failure(frame.id, Trouble{Kind::other, "A size of no pixels or over the ceiling."});
 
     if (!(left >= 0 && top >= 0 && wide > 0 && high > 0 && left + wide <= 1 && top + high <= 1)) {
-        return failed(frame.id, Trouble{Kind::other, "A region not within the page."});
+        return answer_failure(frame.id, Trouble{Kind::other, "A region not within the page."});
     }
 
     opened.refused.reset();
@@ -495,14 +495,14 @@ void render(const Frame& frame) {
     const Loaded loaded{pdfium.FPDF_LoadPage(opened.document, static_cast<int>(index))};
 
     if (loaded.page == nullptr) {
-        return failed(frame.id, opened.refused ? unopened(opened, {}) : Trouble{Kind::malformed, "The page could not be read."});
+        return answer_failure(frame.id, opened.refused ? unopened(opened, {}) : Trouble{Kind::malformed, "The page could not be read."});
     }
 
     const double page_width = pdfium.FPDF_GetPageWidthF(loaded.page);
     const double page_height = pdfium.FPDF_GetPageHeightF(loaded.page);
     const Drawn drawn{pdfium.FPDFBitmap_Create(static_cast<int>(width), static_cast<int>(height), 1)};
 
-    if (drawn.bitmap == nullptr) return failed(frame.id, Trouble{Kind::full, "No memory for the picture."});
+    if (drawn.bitmap == nullptr) return answer_failure(frame.id, Trouble{Kind::full, "No memory for the picture."});
 
     pdfium.FPDFBitmap_FillRect(drawn.bitmap, 0, 0, static_cast<int>(width), static_cast<int>(height), 0xFFFFFFFF);
 
@@ -514,7 +514,7 @@ void render(const Frame& frame) {
 
     pdfium.FPDF_RenderPageBitmapWithMatrix(drawn.bitmap, loaded.page, &matrix, &clip, FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER);
 
-    if (opened.refused) return failed(frame.id, unopened(opened, {}));
+    if (opened.refused) return answer_failure(frame.id, unopened(opened, {}));
 
     const auto* rows = static_cast<const std::byte*>(pdfium.FPDFBitmap_GetBuffer(drawn.bitmap));
     const std::size_t stride = static_cast<std::size_t>(pdfium.FPDFBitmap_GetStride(drawn.bitmap));
@@ -524,7 +524,7 @@ void render(const Frame& frame) {
 
     for (std::uint32_t row = 0; row < height; ++row) picture.bytes(std::span<const std::byte>{rows + row * stride, std::size_t{width} * 4});
 
-    said(Sort::done, frame.id, picture.done());
+    send(Sort::done, frame.id, picture.done());
 }
 
 // Closes the document the question `frame` names, if it is open.
@@ -532,26 +532,26 @@ void close(const Frame& frame) {
     rendering::Reading from{frame.payload};
 
     documents.erase(from.u32());
-    said(Sort::done, frame.id);
+    send(Sort::done, frame.id);
 }
 
 // Handles one question of the program. A question of a shape it should not have fails as
 // malformed; pages PDFium does not show.
-void handled(Frame& frame) {
+void handle_frame(Frame& frame) {
     try {
         switch (frame.sort) {
             case Sort::open: return open(frame);
             case Sort::render: return render(frame);
-            case Sort::letters: return letters(frame);
+            case Sort::letters: return answer_letters(frame);
             case Sort::close: return close(frame);
             case Sort::navigate:
             case Sort::shot:
             case Sort::resize:
-            case Sort::dismiss: return failed(frame.id, Trouble{Kind::unsupported, "PDFium shows no pages."});
+            case Sort::dismiss: return answer_failure(frame.id, Trouble{Kind::unsupported, "PDFium shows no pages."});
             default: return;
         }
     } catch (const Trouble& why) {
-        failed(frame.id, why);
+        answer_failure(frame.id, why);
     }
 }
 
@@ -651,7 +651,7 @@ struct Handle {
 // Writes `library` as the file `file`: into a file of its own beside it first, which then takes
 // the name, over a file there when `over`, so that no one ever sees half of it. A file another
 // start put there meanwhile is left as it is.
-void unpacked(const std::wstring& file, std::span<const std::byte> library, bool over) {
+void unpack_library(const std::wstring& file, std::span<const std::byte> library, bool over) {
     const std::wstring part = file + L"." + std::to_wstring(GetCurrentProcessId()) + L".part";
 
     {
@@ -683,7 +683,7 @@ std::pair<HANDLE, std::string> read_back(const std::wstring& file) {
 }
 
 // Clears from `folder` the builds of PDFium other than `kept`; one still in use stays.
-void cleared(const std::wstring& folder, const std::wstring& kept) {
+void clear_builds(const std::wstring& folder, const std::wstring& kept) {
     WIN32_FIND_DATAW found{};
     HANDLE const walking = FindFirstFileW((folder + L"\\*").c_str(), &found);
 
@@ -727,7 +727,7 @@ Library taken() {
     const std::wstring build = folder + L"\\" + wide;
     const std::wstring file = build + L"\\pdfium.dll";
 
-    cleared(folder, wide);
+    clear_builds(folder, wide);
 
     const int made_folder = SHCreateDirectoryExW(nullptr, build.c_str(), nullptr);
 
@@ -750,7 +750,7 @@ Library taken() {
             const bool there = checked.held != INVALID_HANDLE_VALUE;
 
             checked.close();
-            unpacked(file, library, there);
+            unpack_library(file, library, there);
         }
     }
 
@@ -820,11 +820,11 @@ int main(int count, char** given) {
     hello.version = rendering::version;
     hello.engine = "PDFium " TAL_PDFIUM_VERSION;
     hello.abilities = static_cast<std::uint8_t>(rendering::documents | rendering::letters);
-    said(Sort::hello, 0, rendering::greeted(hello));
+    send(Sort::hello, 0, rendering::greeted(hello));
 
     for (;;) {
         Frame frame = next();
 
-        handled(frame);
+        handle_frame(frame);
     }
 }

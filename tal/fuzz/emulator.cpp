@@ -15,7 +15,7 @@ namespace {
 // Stops the run unless the screen holds together: its size and cursor within bounds, every row as
 // wide as the screen, no half of a wide character alone, no cluster past its bound or not UTF-8,
 // every link of a cell with its address, the history within `kept`, the prompt on the screen.
-void whole(const tal::Emulator& one, std::size_t kept) {
+void check_whole(const tal::Emulator& one, std::size_t kept) {
     const tal::Size size = one.size();
     const tal::Spot cursor = one.cursor();
 
@@ -101,7 +101,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             at += much;
         }
 
-        whole(one, kept);
+        check_whole(one, kept);
     }
 
     return 0;

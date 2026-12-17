@@ -162,10 +162,10 @@ bool tuned(Reactor& held, Handle one) {
 }
 
 // Takes `one` out of the set.
-void untuned(Reactor& held, Handle one) { (void)::epoll_ctl(held.rings, EPOLL_CTL_DEL, one, nullptr); }
+void unwatch(Reactor& held, Handle one) { (void)::epoll_ctl(held.rings, EPOLL_CTL_DEL, one, nullptr); }
 
 // Opens the set with the wake-up in it.
-void founded(Reactor& held) {
+void open_set(Reactor& held) {
     held.rings = ::epoll_create1(EPOLL_CLOEXEC);
 
     epoll_event what{};
@@ -223,7 +223,7 @@ bool tuned(Reactor& held, Handle one) {
 
 // Takes both filters of `one` out, on the reactor's thread too; a filter that already reported is
 // gone, and so is one of a socket closed meanwhile, and their refusals say nothing.
-void untuned(Reactor& held, Handle one) {
+void unwatch(Reactor& held, Handle one) {
     held.changes.push_back(Reactor::Change{one, true, false});
     held.changes.push_back(Reactor::Change{one, false, false});
 }
@@ -233,7 +233,7 @@ void untuned(Reactor& held, Handle one) {
 // every queue, which `kevent` holds while it waits: a program started while the reactor waits
 // would wait with it, for good. A child of ours runs another program at once and uses no queue, so
 // the clean-up is turned off.
-void founded(Reactor& held) {
+void open_set(Reactor& held) {
     held.rings = ::kqueue();
 
     if (held.rings >= 0) (void)::fcntl(held.rings, F_SETFD, FD_CLOEXEC);
@@ -312,13 +312,13 @@ bool tuned(Reactor& held, Handle one) {
 }
 
 // Nor anything to take out.
-void untuned(Reactor& held, Handle one) {
+void unwatch(Reactor& held, Handle one) {
     (void)held;
     (void)one;
 }
 
 // Nor a set to open.
-void founded(Reactor& held) { (void)held; }
+void open_set(Reactor& held) { (void)held; }
 
 // Waits for the sockets that are ready, building the set out of the requests; the wake-up is
 // drained here and not reported. A hangup or an error wakes both directions and marks the report
@@ -364,8 +364,8 @@ std::vector<Stirred> awaited(Reactor& held) {
 #endif
 
 // Takes the socket at `found` out of the reactor, disarming the filters it still has armed.
-void dropped(Reactor& held, std::unordered_map<Handle, Reactor::Watching>::iterator found) {
-    if (found->second.reads || found->second.writes) untuned(held, found->first);
+void drop_socket(Reactor& held, std::unordered_map<Handle, Reactor::Watching>::iterator found) {
+    if (found->second.reads || found->second.writes) unwatch(held, found->first);
 
     held.watching.erase(found);
 }
@@ -483,7 +483,7 @@ bool turned(Reactor& held) {
 
         if (held.closing) return false;
 
-        for (const Handle one : held.ending) ending(one);
+        for (const Handle one : held.ending) close_socket(one);
 
         held.ending.clear();
     }
@@ -524,7 +524,7 @@ bool turned(Reactor& held) {
             if (found == held.watching.end()) continue;
 
             if (!found->second.reading && !found->second.writing) {
-                dropped(held, found);
+                drop_socket(held, found);
 
                 continue;
             }
@@ -534,7 +534,7 @@ bool turned(Reactor& held) {
             for (std::shared_ptr<Doing>* one : {&found->second.reading, &found->second.writing})
                 if (*one) giving.push_back(Given{std::exchange(*one, {}), ENOSPC, false, 0});
 
-            dropped(held, found);
+            drop_socket(held, found);
         }
     }
 
@@ -556,7 +556,7 @@ bool turned(Reactor& held) {
 
 // Opens the set and starts the reactor's thread.
 Reactor::Reactor() {
-    founded(*this);
+    open_set(*this);
 
     standing.store(this);
 
@@ -582,7 +582,7 @@ Reactor::~Reactor() {
 
     standing.store(nullptr);
 
-    for (const Handle one : ending) netting::ending(one);
+    for (const Handle one : ending) netting::close_socket(one);
 
     ending.clear();
 
@@ -658,7 +658,7 @@ void submit(std::shared_ptr<Doing> one) {
             if (!tuned(*held, which)) {
                 refused = std::exchange(slot, {});
 
-                if (!pair.reading && !pair.writing) dropped(*held, held->watching.find(which));
+                if (!pair.reading && !pair.writing) drop_socket(*held, held->watching.find(which));
             }
         }
     }
@@ -699,7 +699,7 @@ bool withdraw(const std::shared_ptr<Doing>& one) {
         if (found->second.reading || found->second.writing) {
             (void)tuned(*held, which);
         } else {
-            untuned(*held, which);
+            unwatch(*held, which);
 
             held->watching.erase(found);
         }
@@ -713,13 +713,13 @@ bool withdraw(const std::shared_ptr<Doing>& one) {
 // Hands the socket `one` over to be closed by the reactor's thread, between two waits: closed
 // under a wait, its number could come back as a new socket's, and the reactor would watch the
 // wrong one. Called with the last holder of the socket, so nobody submits it any more.
-void retiring(Handle one) {
+void retire(Handle one) {
     if (one == nothing) return;
 
     Reactor* held = standing.load();
 
     if (held == nullptr) {
-        ending(one);
+        close_socket(one);
 
         return;
     }
@@ -735,12 +735,12 @@ void retiring(Handle one) {
 
 // Stops watching the socket `one` and refuses what waits on it; what comes for it later finds its
 // socket closed (`Doing::closed`). Its conversation is shut, which does not give its number back;
-// that is for `retiring`.
+// that is for `retire`.
 void forget(Handle one) {
     Reactor* held = standing.load();
 
     if (held == nullptr) {
-        shutting(one);
+        shut_down(one);
 
         return;
     }
@@ -758,10 +758,10 @@ void forget(Handle one) {
             held->watching.erase(found);
         }
 
-        untuned(*held, one);
+        unwatch(*held, one);
     }
 
-    shutting(one);
+    shut_down(one);
     held->waking.ring();
 
     if (reading) reading->done(0, aborted());

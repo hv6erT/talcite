@@ -228,9 +228,9 @@ bool marked(PCCERT_CONTEXT one) {
 }
 
 // Puts `one` in the user's store of intermediate authorities, unless it is there, with tal's mark;
-// whether this program holds it. One that was there without the mark is the user's and is not
-// held. Several programs share an authority: each holds it by a kernel object of its own name,
-// and the last to give it back takes it out (`returned`). A marked one nobody holds was left by a
+// whether this program holds it. One that was there without the mark is the user's and is not held.
+// Several programs share an authority: each holds it by a kernel object of its own name, and the
+// last to give it back takes it out (`return_authority`). A marked one nobody holds was left by a
 // program that ended without giving it back; it is held as lent.
 bool lending(PCCERT_CONTEXT one) {
     Lent& all = lent();
@@ -284,7 +284,7 @@ bool lending(PCCERT_CONTEXT one) {
 // Gives back the authority of the encoding `key` that `lending` counted. The last adapter of the
 // program lets its kernel object go, and when no other program holds one, the marked authority
 // leaves the user's store.
-void returned(const std::string& key) {
+void return_authority(const std::string& key) {
     Lent& all = lent();
     const std::lock_guard<std::mutex> kept{all.guard};
     const auto found = all.held.find(key);
@@ -447,7 +447,7 @@ PCCERT_CONTEXT keyed(HCERTSTORE from) {
 
 // Removes the key of `one` from the user's store of keys, through CNG or the old CryptoAPI,
 // wherever Windows put it when reading the bundle.
-void forgotten(PCCERT_CONTEXT one) {
+void forget_key(PCCERT_CONTEXT one) {
     DWORD size = 0;
 
     if (!CertGetCertificateContextProperty(one, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &size)) return;
@@ -602,13 +602,13 @@ std::optional<Trouble> homed(PCCERT_CONTEXT one) {
 struct Ground {
     // Sets both sides up from `given`.
     explicit Ground(Credentials given) {
-        if (!given.trusted.empty()) trusting(given.trusted);
+        if (!given.trusted.empty()) trust_only(given.trusted);
 
         if (const SECURITY_STATUS status = acquired(true, nullptr, client); status == SEC_E_OK) client_held = true;
         else if (!client_amiss) client_amiss = Trouble{Kind::broken, status_said("The client's credentials cannot be had", status), {}, static_cast<int>(status)};
 
         if (given.identity.empty()) server_amiss = Trouble{Kind::missing, "The server has no identity."};
-        else identifying(given.identity, given.password);
+        else take_identity(given.identity, given.password);
 
         crypto::wipe(given.password);
     }
@@ -622,10 +622,10 @@ struct Ground {
         if (identities.held != nullptr) {
             PCCERT_CONTEXT one = nullptr;
 
-            while ((one = CertEnumCertificatesInStore(identities.held, one)) != nullptr) forgotten(one);
+            while ((one = CertEnumCertificatesInStore(identities.held, one)) != nullptr) forget_key(one);
         }
 
-        for (const std::string& one : lending_) returned(one);
+        for (const std::string& one : lending_) return_authority(one);
 
         if (engine != nullptr) CertFreeCertificateChainEngine(engine);
     }
@@ -659,7 +659,7 @@ private:
     std::vector<std::string> lending_;
 
     // A chain engine whose roots are the certificates of `text` and only they.
-    void trusting(const std::string& text) {
+    void trust_only(const std::string& text) {
         trusted.held = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
 
         if (trusted.held == nullptr || gathered(trusted.held, text) == 0) {
@@ -688,7 +688,7 @@ private:
     // memory only, then goes to the user's store of keys under a name of this adapter's own
     // (`homed`), since Schannel runs in a process of the system and cannot reach a key kept in
     // memory alone, and leaves it with the adapter.
-    void identifying(const Bytes& given, const std::string& password) {
+    void take_identity(const Bytes& given, const std::string& password) {
         CRYPT_DATA_BLOB blob{};
 
         blob.cbData = static_cast<DWORD>(given.size());
@@ -757,7 +757,7 @@ public:
 
     // What there is to send, driving the handshake while it lasts.
     [[nodiscard]] Bytes pull() override {
-        if (!settled_ && !failed_) shaken();
+        if (!settled_ && !failed_) shake_hands();
 
         return std::exchange(outbound_, {});
     }
@@ -787,7 +787,7 @@ public:
 
         while (settled_ && !failed_ && !over_ && !inbound_.empty()) {
             if (renewing_) {
-                shaken();
+                shake_hands();
 
                 if (renewing_) break;
 
@@ -866,7 +866,7 @@ private:
     // Runs the handshake as far as what came allows: the client starts with nothing, the server
     // waits for the first bytes. Messages after the handshake (renegotiation, TLS 1.3 tickets) go
     // the same way.
-    void shaken() {
+    void shake_hands() {
         for (;;) {
             if (inbound_.empty() && (begun_ || !client_)) return;
 

@@ -38,7 +38,7 @@
 namespace tal::platform {
 
 // Closes the descriptor or the handle, if any, and forgets it.
-void Handle::released() {
+void Handle::close() {
 #ifdef _WIN32
     if (handle != nullptr && handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
 
@@ -51,7 +51,7 @@ void Handle::released() {
 }
 
 // The last holder of an open file closes it.
-Handle::~Handle() { released(); }
+Handle::~Handle() { close(); }
 
 namespace core {
 

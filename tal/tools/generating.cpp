@@ -283,7 +283,7 @@ struct Kept {
 // (objects of texts), which is one setting; or "version", the version of the file (a whole number
 // from 1), which is no setting; deeper a value is a boolean, a whole number within
 // `int`, a text, a list of texts or an object of more settings.
-void kept(const Source& source, const json::Value& node, std::vector<std::string>& road, std::vector<Kept>& made, std::vector<std::string>& problems) {
+void gather_settings(const Source& source, const json::Value& node, std::vector<std::string>& road, std::vector<Kept>& made, std::vector<std::string>& problems) {
     for (std::size_t at = 0; at < node.size(); ++at) {
         const json::Value& value = node.at(at);
 
@@ -297,7 +297,7 @@ void kept(const Source& source, const json::Value& node, std::vector<std::string
             if (value.kind() != json::Kind::integer || value.integer() < 1 || value.integer() > std::numeric_limits<int>::max()) problem(" is the version of the file, a whole number from 1");
         } else if (value.kind() == json::Kind::object) {
             if (value.size() == 0) problem(" holds no settings");
-            else kept(source, value, road, made, problems);
+            else gather_settings(source, value, road, made, problems);
         } else if (top && value.kind() == json::Kind::array) {
             bool records = true;
 
@@ -439,8 +439,8 @@ std::vector<std::string> checked(const Source& english, const std::vector<Source
 
 // The header and the source of the settings of `defaults`, the built-in values, in the namespace
 // `space`, the source including the header by the name `header`: a handle with its type for each
-// setting (`kept`), named as the texts are (`named`), and the function `builtin()`, which gives the
-// built-in values, compact. With any problem nothing is made.
+// setting (`gather_settings`), named as the texts are (`named`), and the function `builtin()`,
+// which gives the built-in values, compact. With any problem nothing is made.
 Made settled(const Source& defaults, std::string_view space, std::string_view header, std::vector<std::string>& problems) {
     const std::size_t before = problems.size();
     std::vector<std::string> parts;
@@ -464,7 +464,7 @@ Made settled(const Source& defaults, std::string_view space, std::string_view he
     std::vector<Kept> settings;
     std::vector<std::string> road;
 
-    kept(defaults, document, road, settings, problems);
+    gather_settings(defaults, document, road, settings, problems);
 
     std::vector<std::vector<std::string>> roads;
 

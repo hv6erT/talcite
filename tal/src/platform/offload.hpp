@@ -42,7 +42,7 @@ namespace core {
 
 [[nodiscard]] Bell* bell();
 
-void belled(Bell* one, const std::atomic<bool>* flag);
+void set_current_work(Bell* one, const std::atomic<bool>* flag);
 
 }
 
@@ -59,7 +59,7 @@ auto offloaded(F work) -> Task<std::invoke_result_t<F&>> {
     std::exception_ptr failed;
     std::optional<std::conditional_t<std::is_void_v<Result>, bool, Result>> made;
 
-    core::belled(bell, chain->cancelling());
+    core::set_current_work(bell, chain->cancelling());
     chain->heed(bell);
 
     try {
@@ -74,7 +74,7 @@ auto offloaded(F work) -> Task<std::invoke_result_t<F&>> {
     }
 
     chain->heed(nullptr);
-    core::belled(nullptr, nullptr);
+    core::set_current_work(nullptr, nullptr);
 
     co_await to(back);
 

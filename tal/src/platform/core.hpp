@@ -108,7 +108,7 @@ struct Handle {
     Handle(const Handle&) = delete;
     Handle& operator=(const Handle&) = delete;
 
-    void released();
+    void close();
 };
 
 class Bell;
@@ -125,7 +125,7 @@ namespace core {
 
 [[nodiscard]] path own_program();
 
-void halted(const std::atomic<bool>* flag);
+void set_halting(const std::atomic<bool>* flag);
 
 [[nodiscard]] Bell* ringing();
 
@@ -135,15 +135,15 @@ void halted(const std::atomic<bool>* flag);
 
 [[nodiscard]] Attributes attributes_at(const path& where);
 
-void attributed_at(const path& where, Attributes what);
+void set_attributes_at(const path& where, Attributes what);
 
-void linking_at(const path& where, const path& onto, bool hard);
+void link_at(const path& where, const path& onto, bool hard);
 
 [[nodiscard]] Entry entry_at(const path& where);
 
 [[nodiscard]] Kind kind_at(const path& where);
 
-void unmade_at(const path& where);
+void remove_folder_at(const path& where);
 
 [[nodiscard]] std::optional<path> known_at(fs::Known which);
 
@@ -151,7 +151,7 @@ void unmade_at(const path& where);
 
 [[nodiscard]] path trashed_at(const path& where);
 
-void untrashed_at(const path& kept);
+void forget_trashed_at(const path& kept);
 
 [[nodiscard]] Bytes read_whole(const path& where);
 
@@ -217,7 +217,7 @@ inline constexpr std::size_t astray = 256 * 1024;
 
 void make_folder_at(const path& where);
 
-void unmade_at(const path& where);
+void remove_folder_at(const path& where);
 
 [[nodiscard]] std::chrono::sys_seconds modified_at(const path& where);
 
@@ -273,7 +273,7 @@ struct Facet {
 
 void sync_at(const Handle& held);
 
-void settled_folder(const path& where);
+void sync_folder(const path& where);
 
 [[nodiscard]] bool fat_at(const path& where);
 
@@ -292,7 +292,7 @@ void stamp_at(const path& where, Instant when);
 
 [[nodiscard]] bool rested();
 
-void paused_by(const Pause* one);
+void set_pausing(const Pause* one);
 
 struct Resting {
     explicit Resting(const Pause* one);

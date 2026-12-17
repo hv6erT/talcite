@@ -121,9 +121,9 @@ Bell* bell() {
 }
 
 // The bell and the cancellation flag of the work running on this thread now, or none afterwards.
-void belled(Bell* one, const std::atomic<bool>* flag) {
+void set_current_work(Bell* one, const std::atomic<bool>* flag) {
     current = one;
-    halted(flag);
+    set_halting(flag);
 }
 
 // The bell of the work running on this thread, for a call that blocks.

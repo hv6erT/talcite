@@ -252,7 +252,7 @@ path trashed_at(const path& where) {
 
 // Forgets an entry given back from the recycle bin, `kept` being its $R… there: the bin's record of
 // it, the $I… beside it of the same tail, goes. One already gone is no trouble.
-void untrashed_at(const path& kept) {
+void forget_trashed_at(const path& kept) {
     std::wstring named = kept.filename().native();
 
     if (named.size() < 2 || named.rfind(L"$R", 0) != 0) return;
@@ -323,7 +323,7 @@ path home_trash() {
 }
 
 // A folder the trash needs, made for its owner alone when it is missing.
-void made_private(const path& where) {
+void make_private(const path& where) {
     std::error_code trouble;
 
     stood::create_directories(where, trouble);
@@ -339,7 +339,7 @@ std::pair<path, path> trash_for(const path& where) {
     const path home = home_trash();
 
     if (!home.empty()) {
-        made_private(home);
+        make_private(home);
 
         if (device_of(home) == device_of(where)) return {home, {}};
     }
@@ -352,12 +352,12 @@ std::pair<path, path> trash_for(const path& where) {
     // A `.Trash` the administrator made counts only when it is a real folder with the sticky bit:
     // anything else could be a trap laid by another user.
     if (::lstat(shared.c_str(), &told) == 0 && S_ISDIR(told.st_mode) && (told.st_mode & S_ISVTX) != 0) {
-        made_private(shared / user);
+        make_private(shared / user);
 
         return {shared / user, top};
     }
 
-    made_private(top / (".Trash-" + user));
+    make_private(top / (".Trash-" + user));
 
     return {top / (".Trash-" + user), top};
 }
@@ -384,8 +384,8 @@ std::string stamped_now() {
 path trashed_at(const path& where) {
     const auto [trash, relative] = trash_for(where);
 
-    made_private(trash / "files");
-    made_private(trash / "info");
+    make_private(trash / "files");
+    make_private(trash / "info");
 
     const std::string own = where.filename().native();
     const std::string stem = where.stem().native();
@@ -439,7 +439,7 @@ path trashed_at(const path& where) {
 
 // Forgets an entry given back from the trash, `kept` being where `files` held it: its `.trashinfo`
 // goes. One already gone is no trouble.
-void untrashed_at(const path& kept) {
+void forget_trashed_at(const path& kept) {
     const path info = kept.parent_path().parent_path() / "info" / (kept.filename().native() + ".trashinfo");
 
     (void)::unlink(info.c_str());

@@ -252,7 +252,7 @@ Attributes attributes_at(const path& where) {
 
 // Sets the hidden, read-only and system attributes on Windows. On POSIX only read-only can be set:
 // it removes every write permission, and clearing it gives the owner write permission back.
-void attributed_at(const path& where, Attributes what) {
+void set_attributes_at(const path& where, Attributes what) {
 #ifdef _WIN32
 
     const std::wstring named = longly(where);
@@ -307,7 +307,7 @@ bool equivalent_at(const path& one, const path& two) {
 
 // Creates a hard link or a symlink at `where` pointing to `onto`; a symlink to a directory is
 // created as a directory symlink, which Windows distinguishes.
-void linking_at(const path& where, const path& onto, bool hard) {
+void link_at(const path& where, const path& onto, bool hard) {
     std::error_code trouble;
 
     if (hard) stood::create_hard_link(long_form(onto), long_form(where), trouble);
@@ -679,7 +679,7 @@ path present_at(const path& where) {
 
 // Makes a rename inside the directory durable on POSIX by syncing the directory; on Windows
 // MOVEFILE_WRITE_THROUGH does this.
-void settled_folder([[maybe_unused]] const path& where) {
+void sync_folder([[maybe_unused]] const path& where) {
 #ifndef _WIN32
     const int folder = ::open(where.empty() ? "." : where.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 
@@ -775,7 +775,7 @@ thread_local const std::atomic<bool>* halting = nullptr;
 
 // Lets the work on this thread see whether its task was cancelled: the flag while the work runs,
 // none afterwards.
-void halted(const std::atomic<bool>* flag) { halting = flag; }
+void set_halting(const std::atomic<bool>* flag) { halting = flag; }
 
 // The only place where work asks whether it is still needed: whether the task of the work running
 // on this thread was cancelled. Walking a tree is an operation that takes long enough for this to
@@ -786,13 +786,13 @@ bool stopped() { return halting != nullptr && halting->load(); }
 thread_local const Pause* pausing = nullptr;
 
 // Lets the work on this thread rest by `one`: the pause while the work runs, none afterwards.
-void paused_by(const Pause* one) { pausing = one; }
+void set_pausing(const Pause* one) { pausing = one; }
 
 // The pause the work on this thread rests by while it lives (`rested`), none afterwards.
-Resting::Resting(const Pause* one) { paused_by(one); }
+Resting::Resting(const Pause* one) { set_pausing(one); }
 
 // The work on this thread rests by no pause any more.
-Resting::~Resting() { paused_by(nullptr); }
+Resting::~Resting() { set_pausing(nullptr); }
 
 // A place where long work on files rests between pieces while its pause is held; false when the
 // work is stopped, also while it rests.
@@ -994,7 +994,7 @@ std::vector<Entry> found_in(const path& where, bool quiet) {
 // places, and every entry moves once at the end: an entry is two paths and more, and moving it at
 // every step of the sort cost more than the comparisons.
 template <typename Before>
-void arranged(std::vector<Entry>& among, Before before) {
+void arrange_by(std::vector<Entry>& among, Before before) {
     if (std::is_sorted(among.begin(), among.end(), before)) return;
 
     std::vector<std::size_t> order(among.size());
@@ -1014,15 +1014,15 @@ void arranged(std::vector<Entry>& among, Before before) {
 }
 
 // Sorts the entries by path, name by name, as a tree needs it (`walk_at`).
-void sorted(std::vector<Entry>& among) {
-    arranged(among, [](const Entry& one, const Entry& two) { return one.where < two.where; });
+void sort_tree(std::vector<Entry>& among) {
+    arrange_by(among, [](const Entry& one, const Entry& two) { return one.where < two.where; });
 }
 
 // Sorts the entries of one directory. They all start with the same parent, spelled the same, so
 // comparing the whole native text gives the order of the names, the order the paths would give,
 // without walking the parent element by element at every comparison.
-void sorted_in(std::vector<Entry>& among) {
-    arranged(among, [](const Entry& one, const Entry& two) { return one.where.native() < two.where.native(); });
+void sort_folder(std::vector<Entry>& among) {
+    arrange_by(among, [](const Entry& one, const Entry& two) { return one.where.native() < two.where.native(); });
 }
 
 #ifdef _WIN32
@@ -1265,7 +1265,7 @@ std::vector<Entry> list_at(const path& where) {
 
     std::vector<Entry> made = found_in(where, false);
 
-    sorted_in(made);
+    sort_folder(made);
 
     return made;
 }
@@ -1380,7 +1380,7 @@ std::vector<Entry> list_whole_at(const path& where) {
 
     std::vector<Entry> made = found_in(where, false);
 
-    sorted_in(made);
+    sort_folder(made);
 
     return made;
 }
@@ -1408,7 +1408,7 @@ std::vector<Entry> walk_at(const path& where) {
         if (stopped()) return made;
     }
 
-    sorted(made);
+    sort_tree(made);
 
     return made;
 }
@@ -1455,7 +1455,7 @@ void make_folder_at(const path& where) {
 // one to a folder) and a folder with anything inside are refused, and nothing inside is touched.
 // The emptiness is decided by the system in the removal itself, not by an earlier look, so an entry
 // that appears in between stays and the removal is refused.
-void unmade_at(const path& where) {
+void remove_folder_at(const path& where) {
     const Kind what = kind_at(where);
 
     if (what == Kind::none) return;
@@ -1703,7 +1703,7 @@ Push replaced(const path& from, const path& to) {
 #else
     if (::rename(from.c_str(), to.c_str()) != 0) return errno == EXDEV ? Push::away : Push::refused;
 
-    settled_folder(to.parent_path());
+    sync_folder(to.parent_path());
 
     return Push::done;
 #endif

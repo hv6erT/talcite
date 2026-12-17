@@ -106,7 +106,7 @@ void submit(std::shared_ptr<Doing> one);
 
 void forget(Handle one);
 
-void retiring(Handle one);
+void retire(Handle one);
 
 [[nodiscard]] std::size_t watching();
 
@@ -138,7 +138,7 @@ private:
     bool finished_ = false;
 };
 
-void starting();
+void start_sockets();
 
 [[nodiscard]] int amiss();
 
@@ -150,7 +150,7 @@ void starting();
 
 [[nodiscard]] int aborted();
 
-void ending(Handle one);
+void close_socket(Handle one);
 
 [[nodiscard]] Handle opened(Family family, bool stream);
 
@@ -160,9 +160,9 @@ void ending(Handle one);
 
 [[nodiscard]] Address named(Handle one, bool peer);
 
-void sharing(Handle one);
+void allow_reuse(Handle one);
 
-void broadcasting(Handle one, bool given);
+void set_broadcast(Handle one, bool given);
 
 [[nodiscard]] std::optional<bool> kindred(Handle one);
 
@@ -184,7 +184,7 @@ void broadcasting(Handle one, bool given);
 
 [[nodiscard]] bool underway();
 
-void shutting(Handle one);
+void shut_down(Handle one);
 
 [[nodiscard]] int filling(const Address& from, void* into);
 
@@ -192,7 +192,7 @@ void shutting(Handle one);
 
 [[nodiscard]] std::string pathed(const Path& where);
 
-void removed(const Address& where);
+void remove_socket_file(const Address& where);
 
 #ifdef _WIN32
 [[nodiscard]] int refusal(const Address& where);

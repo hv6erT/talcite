@@ -153,7 +153,7 @@ struct Command {
 class Ending {
 public:
     // The program has ended; whoever waits is woken.
-    void settled(Exit exit) {
+    void settle(Exit exit) {
         std::vector<Pending<Exit>> woken;
 
         {
@@ -327,7 +327,7 @@ struct Grave {
     void* console = nullptr;
 
     // Takes the pseudoconsole out under the lock and closes it; whoever comes second finds nothing.
-    void unconsoled() {
+    void close_pseudoconsole() {
         void* one = nullptr;
 
         {
@@ -342,7 +342,7 @@ struct Grave {
 
     // Closes the pseudoconsole, the process and the job handles.
     ~Grave() {
-        unconsoled();
+        close_pseudoconsole();
 
         if (process != nullptr) CloseHandle(process);
         if (job != nullptr) CloseHandle(job);
@@ -403,7 +403,7 @@ namespace {
 #ifdef _WIN32
 
 // Closes the handle once and marks it closed.
-void closed(HANDLE& one) {
+void close_once(HANDLE& one) {
     if (one == nullptr || one == INVALID_HANDLE_VALUE) return;
 
     CloseHandle(one);
@@ -413,7 +413,7 @@ void closed(HANDLE& one) {
 #else
 
 // Closes the descriptor once and marks it closed.
-void closed(int& one) {
+void close_once(int& one) {
     if (one < 0) return;
 
     ::close(one);
@@ -426,9 +426,9 @@ void closed(int& one) {
 
 // Closes whatever pipes are still open.
 Living::~Living() {
-    closed(into);
-    closed(from);
-    closed(wrong);
+    close_once(into);
+    close_once(from);
+    close_once(wrong);
 
 #ifdef _WIN32
 
@@ -436,8 +436,8 @@ Living::~Living() {
 
 #else
 
-    closed(rouse[0]);
-    closed(rouse[1]);
+    close_once(rouse[0]);
+    close_once(rouse[1]);
 
 #endif
 }
@@ -672,7 +672,7 @@ public:
     ~Writing() {
         const std::lock_guard<std::mutex> kept{held_.guard};
 
-        if (--held_.writers == 0 && held_.sealing) closed(held_.into);
+        if (--held_.writers == 0 && held_.sealing) close_once(held_.into);
     }
 
     Writing(const Writing&) = delete;
@@ -986,7 +986,7 @@ Exit buried(const std::shared_ptr<Grave>& grave, const path& program) {
 // escape character only before a quotation mark and before another backslash standing before a
 // quotation mark. We do it ourselves, because `CreateProcessW` takes one string, while the caller
 // gave us the arguments separately and has no reason to know this rule.
-void quoted(const std::wstring& one, std::wstring& into) {
+void append_quoted(const std::wstring& one, std::wstring& into) {
     if (!one.empty() && one.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
         into += one;
 
@@ -1110,7 +1110,7 @@ bool batched(const std::wstring& program) {
 // What remains are the characters quotes do not protect: the quotation mark, the percent sign and
 // the line end. Such an argument is not passed at all; refusing is better than guessing what cmd
 // would make of it.
-void batch_quoted(const std::wstring& one, std::wstring& into, const path& program) {
+void append_batch_quoted(const std::wstring& one, std::wstring& into, const path& program) {
     if (one.find_first_of(L"\"%\r\n") != std::wstring::npos || one.find(L'\0') != std::wstring::npos)
         throw ::tal::Trouble{core::last_error(), "This argument cannot be passed to a batch file.", core::told(program).text()};
 
@@ -1142,12 +1142,12 @@ Launch commanded(const Command& what) {
 
         made.line = L"cmd.exe /d /v:off /s /c \"";
 
-        batch_quoted(made.application, made.line, what.program);
+        append_batch_quoted(made.application, made.line, what.program);
 
         for (const std::string& one : what.arguments) {
             made.line += L' ';
 
-            batch_quoted(::tal::text::wide(one), made.line, what.program);
+            append_batch_quoted(::tal::text::wide(one), made.line, what.program);
         }
 
         made.line += L'"';
@@ -1156,12 +1156,12 @@ Launch commanded(const Command& what) {
         return made;
     }
 
-    quoted(what.program.wstring(), made.line);
+    append_quoted(what.program.wstring(), made.line);
 
     for (const std::string& one : what.arguments) {
         made.line += L' ';
 
-        quoted(::tal::text::wide(one), made.line);
+        append_quoted(::tal::text::wide(one), made.line);
     }
 
     return made;
@@ -1353,17 +1353,17 @@ struct Plumbing {
     void* console = nullptr;
 
     // Closes every pipe end still open, after a failed start.
-    void undone() {
-        closed(in_read);
-        closed(in_write);
-        closed(out_read);
-        closed(out_write);
-        closed(err_read);
-        closed(err_write);
+    void close_ends() {
+        close_once(in_read);
+        close_once(in_write);
+        close_once(out_read);
+        close_once(out_write);
+        close_once(err_read);
+        close_once(err_write);
     }
 
     // Closes the pseudoconsole, when there is one, after a failed start.
-    void unconsoled() {
+    void close_pseudoconsole() {
         if (console != nullptr) consoles().close(console);
 
         console = nullptr;
@@ -1373,7 +1373,7 @@ struct Plumbing {
 // The pipes of a start, and for a program in a pseudoconsole (`terminal`) the pseudoconsole between
 // them. A program that gets our terminal (`ahead`) needs neither. The child's wake-up event for
 // `close_input()` comes along (`Living::rouse`). A failure closes what was made and refuses.
-void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optional<Size>& terminal, Living& held) {
+void make_plumbing(Plumbing& ends, const Command& what, bool ahead, const std::optional<Size>& terminal, Living& held) {
     SECURITY_ATTRIBUTES how{};
     how.nLength = sizeof(how);
     how.bInheritHandle = TRUE;
@@ -1388,23 +1388,23 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
         how.bInheritHandle = FALSE;
 
         if (!paired(false, how, ends.in_write, ends.in_read)) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the input pipe.", core::told(what.program).text()};
         }
 
         if (!paired(true, how, ends.out_read, ends.out_write)) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the output pipe.", core::told(what.program).text()};
         }
 
         if (FAILED(consoles().open(measured(*terminal), ends.in_read, ends.out_write, 0, &ends.console))) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the pseudoconsole.", core::told(what.program).text()};
         }
 
         // The pseudoconsole holds its own copies of its two ends.
-        closed(ends.in_read);
-        closed(ends.out_write);
+        close_once(ends.in_read);
+        close_once(ends.out_write);
 
         held.rouse = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     } else if (!ahead) {
@@ -1413,17 +1413,17 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
         // and for the worker's bell, so both a sealed input and a cancelled read or write wake at
         // once instead of waiting for the child.
         if (!paired(false, how, ends.in_write, ends.in_read)) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the input pipe.", core::told(what.program).text()};
         }
 
         if (!paired(true, how, ends.out_read, ends.out_write)) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the output pipe.", core::told(what.program).text()};
         }
 
         if (!what.merge && !paired(true, how, ends.err_read, ends.err_write)) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the error pipe.", core::told(what.program).text()};
         }
 
@@ -1446,7 +1446,7 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
 // it inherits (`passed`, which must outlive the start, since the list points at it). The attribute
 // list lives in `room`. A program that gets our terminal (`ahead`) gets the plain form. A failure
 // closes what the start holds and refuses.
-void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passed)[3], Plumbing& ends,
+void fill_start_info(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passed)[3], Plumbing& ends,
                 const Command& what, bool ahead, bool terminal) {
     // The size has to match what we really pass: the extended form only when we add the handle
     // list. Given without that flag, it would be a lie about the size of the structure.
@@ -1464,16 +1464,16 @@ void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passe
         setting.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(room.data());
 
         if (InitializeProcThreadAttributeList(setting.lpAttributeList, 1, 0, &much) == 0) {
-            ends.undone();
-            ends.unconsoled();
+            ends.close_ends();
+            ends.close_pseudoconsole();
             throw ::tal::Trouble{core::last_error(), "Cannot prepare the pseudoconsole.", core::told(what.program).text()};
         }
 
         if (UpdateProcThreadAttribute(setting.lpAttributeList, 0, given_console, ends.console, sizeof(ends.console),
                                       nullptr, nullptr) == 0) {
             DeleteProcThreadAttributeList(setting.lpAttributeList);
-            ends.undone();
-            ends.unconsoled();
+            ends.close_ends();
+            ends.close_pseudoconsole();
             throw ::tal::Trouble{core::last_error(), "Cannot pass the pseudoconsole.", core::told(what.program).text()};
         }
 
@@ -1506,7 +1506,7 @@ void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passe
         setting.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(room.data());
 
         if (InitializeProcThreadAttributeList(setting.lpAttributeList, 1, 0, &much) == 0) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot prepare the handle list.", core::told(what.program).text()};
         }
 
@@ -1514,7 +1514,7 @@ void attributed(STARTUPINFOEXW& setting, std::vector<char>& room, HANDLE (&passe
                                       passed, sizeof(HANDLE) * (what.merge ? 2 : 3), nullptr,
                                       nullptr) == 0) {
             DeleteProcThreadAttributeList(setting.lpAttributeList);
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot pass the handle list.", core::told(what.program).text()};
         }
     }
@@ -1560,17 +1560,17 @@ struct Plumbing {
     int slave = -1;
 
     // Closes every descriptor still open, after a failed start.
-    void undone() {
+    void close_ends() {
         for (int* one : {&in_pipe[0], &in_pipe[1], &out_pipe[0], &out_pipe[1], &err_pipe[0],
                          &err_pipe[1], &starting[0], &starting[1], &master, &slave})
-            closed(*one);
+            close_once(*one);
     }
 };
 
 // The descriptors of a start: a pseudoterminal for a program that gets one (`terminal`), the three
 // pipes for a program that gets neither it nor our terminal (`ahead`), and the start pipe for every
 // program. A failure closes what was made and refuses.
-void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optional<Size>& terminal) {
+void make_plumbing(Plumbing& ends, const Command& what, bool ahead, const std::optional<Size>& terminal) {
     // A pseudoterminal instead of pipes: both sides closed on exec, the slave opened here, before
     // the fork, so that the child needs no `ptsname`, which is not safe between `fork` and `exec`.
     // The size is set before the program starts, so its first look at the terminal is right.
@@ -1582,7 +1582,7 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
         ends.slave = slaved(ends.master);
 
         if (ends.slave < 0) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot open a pseudoterminal.", core::told(what.program).text()};
         }
 
@@ -1598,12 +1598,12 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
         if (!sealed::piped(ends.in_pipe, false)) throw ::tal::Trouble{core::last_error(), "Cannot create the input pipe.", core::told(what.program).text()};
 
         if (!sealed::piped(ends.out_pipe, false)) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the output pipe.", core::told(what.program).text()};
         }
 
         if (!what.merge && !sealed::piped(ends.err_pipe, false)) {
-            ends.undone();
+            ends.close_ends();
             throw ::tal::Trouble{core::last_error(), "Cannot create the error pipe.", core::told(what.program).text()};
         }
     }
@@ -1614,7 +1614,7 @@ void plumbed(Plumbing& ends, const Command& what, bool ahead, const std::optiona
     // while on Windows the same command is a refusal; this way both systems refuse alike, and with
     // the reason.
     if (!sealed::piped(ends.starting, false)) {
-        ends.undone();
+        ends.close_ends();
         throw ::tal::Trouble{core::last_error(), "Cannot create the start pipe.", core::told(what.program).text()};
     }
 }
@@ -1750,7 +1750,7 @@ struct Startup {
 
 // Gives the terminal's foreground to the process group. `tcsetpgrp` from outside the foreground
 // sends us SIGTTOU, so the signal is ignored for that moment.
-void foregrounded(pid_t group) {
+void give_foreground(pid_t group) {
     void (*was)(int) = std::signal(SIGTTOU, SIG_IGN);
 
     (void)::tcsetpgrp(STDIN_FILENO, group);
@@ -1791,7 +1791,7 @@ std::optional<int> heard_from(int from) {
 // dies. The setting applies only to our ends. A pipe has two separate open file descriptions (we
 // hold the input for writing and the two outputs for reading, the child holds the other ends), so
 // the child gets its ends blocking, as every program expects.
-void unblocked(std::initializer_list<int> ours) {
+void make_nonblocking(std::initializer_list<int> ours) {
     for (const int one : ours) {
         if (one < 0) continue;
 
@@ -1810,15 +1810,15 @@ void unblocked(std::initializer_list<int> ours) {
 void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> terminal) {
     Plumbing ends;
 
-    plumbed(ends, what, ahead, terminal, held);
+    make_plumbing(ends, what, ahead, terminal, held);
 
     Launch launch;
 
     try {
         launch = commanded(what);
     } catch (...) {
-        ends.undone();
-        ends.unconsoled();
+        ends.close_ends();
+        ends.close_pseudoconsole();
         throw;
     }
 
@@ -1829,7 +1829,7 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
     std::vector<char> room;
     HANDLE passed[3] = {nullptr, nullptr, nullptr};
 
-    attributed(setting, room, passed, ends, what, ahead, terminal.has_value());
+    fill_start_info(setting, room, passed, ends, what, ahead, terminal.has_value());
 
     PROCESS_INFORMATION told{};
 
@@ -1852,8 +1852,8 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
     if (!ahead) DeleteProcThreadAttributeList(setting.lpAttributeList);
 
     if (done == 0) {
-        ends.undone();
-        ends.unconsoled();
+        ends.close_ends();
+        ends.close_pseudoconsole();
         throw ::tal::Trouble{core::last_error(), "Cannot start the program.", core::told(what.program).text()};
     }
 
@@ -1868,17 +1868,17 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 
         if (job != nullptr) CloseHandle(job);
 
-        ends.undone();
-        ends.unconsoled();
+        ends.close_ends();
+        ends.close_pseudoconsole();
         throw ::tal::Trouble{core::last_error(), "Cannot limit the memory of the program.", core::told(what.program).text()};
     }
 
     ResumeThread(told.hThread);
     CloseHandle(told.hThread);
 
-    closed(ends.in_read);
-    closed(ends.out_write);
-    closed(ends.err_write);
+    close_once(ends.in_read);
+    close_once(ends.out_write);
+    close_once(ends.err_write);
 
     held.into = ends.in_write;
     held.from = ends.out_read;
@@ -1899,12 +1899,12 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 
     Plumbing ends;
 
-    plumbed(ends, what, ahead, terminal);
+    make_plumbing(ends, what, ahead, terminal);
 
     const pid_t which = ::fork();
 
     if (which < 0) {
-        ends.undone();
+        ends.close_ends();
         throw ::tal::Trouble{core::last_error(), "Cannot start the program.", core::told(what.program).text()};
     }
 
@@ -1917,14 +1917,14 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
     // a group, so a parent who came first would leave it without a terminal.
     if (!terminal) ::setpgid(which, which);
 
-    if (ahead) foregrounded(which);
+    if (ahead) give_foreground(which);
 
     // Waits for the child to either execute the program or say why it could not.
-    closed(ends.starting[1]);
+    close_once(ends.starting[1]);
 
     const std::optional<int> why = heard_from(ends.starting[0]);
 
-    closed(ends.starting[0]);
+    close_once(ends.starting[0]);
 
     if (why) {
         // The child ends at once; it is buried here, since no wait for it exists yet. The terminal
@@ -1934,18 +1934,18 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
         while (::waitpid(which, &status, 0) < 0 && errno == EINTR) {
         }
 
-        if (ahead) foregrounded(::getpgrp());
+        if (ahead) give_foreground(::getpgrp());
 
-        ends.undone();
+        ends.close_ends();
 
         throw ::tal::Trouble{core::kind_of(std::error_code{*why, std::generic_category()}),
                              "Cannot start the program: " + std::string{std::strerror(*why)} + ".", core::told(what.program).text(), *why};
     }
 
-    closed(ends.in_pipe[0]);
-    closed(ends.out_pipe[1]);
-    closed(ends.err_pipe[1]);
-    closed(ends.slave);
+    close_once(ends.in_pipe[0]);
+    close_once(ends.out_pipe[1]);
+    close_once(ends.err_pipe[1]);
+    close_once(ends.slave);
 
     held.into = ends.in_pipe[1];
     held.from = ends.out_pipe[0];
@@ -1960,7 +1960,7 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
         ends.master = -1;
     }
 
-    unblocked({held.into, held.from, held.wrong});
+    make_nonblocking({held.into, held.from, held.wrong});
 
     // The wake-up pipe for `close_input()`. If it cannot be created, only the deferred close
     // remains: the writer learns about the sealing on the next turn of the loop instead of at once.
@@ -2003,13 +2003,13 @@ std::shared_ptr<Living> reared(const Command& what, bool ahead, std::optional<Si
     // left of the output has been read, and the end must not wait for a reader.
     std::thread{[grave, program_named, ending] {
         try {
-            ending->settled(buried(grave, program_named));
+            ending->settle(buried(grave, program_named));
         } catch (...) {
-            ending->settled(Exit{Exit::Ended::lost, 0, 0});
+            ending->settle(Exit{Exit::Ended::lost, 0, 0});
         }
 
 #ifdef _WIN32
-        grave->unconsoled();
+        grave->close_pseudoconsole();
 #endif
     }}.detach();
 
@@ -2223,7 +2223,7 @@ std::shared_ptr<Living> teletype(const Command& what, Size size) { return reared
 // Tells the pseudoterminal of a program its new size. On POSIX the line discipline then sends
 // SIGWINCH to the program in its foreground; on Windows the pseudoconsole tells the program itself.
 // Does nothing for a program without one or once it is gone.
-void resized(const std::shared_ptr<Living>& held, Size size) {
+void resize_terminal(const std::shared_ptr<Living>& held, Size size) {
     if (held == nullptr || !held->terminal) return;
 
 #ifdef _WIN32
@@ -2253,7 +2253,7 @@ constexpr std::chrono::seconds patience{3};
 
 // Asks the program to end: SIGTERM to its whole group on POSIX, Ctrl-Break on Windows. Does
 // nothing once the program is buried.
-void stopped(const std::shared_ptr<Grave>& grave) {
+void stop_program(const std::shared_ptr<Grave>& grave) {
     const std::lock_guard<std::mutex> kept{grave->guard};
 
     if (grave->gone) return;
@@ -2273,9 +2273,9 @@ void stopped(const std::shared_ptr<Grave>& grave) {
 // group on POSIX, and SIGCONT after it, so that a shell stopped meanwhile hears it too, hands it to
 // its jobs and ends; on Windows the pseudoconsole closes, which tells its programs the console is
 // gone. Does nothing once the program is buried.
-void hung(const std::shared_ptr<Grave>& grave) {
+void hang_up_program(const std::shared_ptr<Grave>& grave) {
 #ifdef _WIN32
-    grave->unconsoled();
+    grave->close_pseudoconsole();
 #else
     const std::lock_guard<std::mutex> kept{grave->guard};
 
@@ -2288,7 +2288,7 @@ void hung(const std::shared_ptr<Grave>& grave) {
 
 // Kills the program at once: SIGKILL to its whole group on POSIX, the whole job (or the process
 // alone) on Windows. Does nothing once the program is buried.
-void killed(const std::shared_ptr<Grave>& grave) {
+void kill_program(const std::shared_ptr<Grave>& grave) {
     const std::lock_guard<std::mutex> kept{grave->guard};
 
     if (grave->gone) return;
@@ -2312,7 +2312,7 @@ void seal_input(Living& held) {
     held.sealing = true;
 
     if (held.writers == 0) {
-        closed(held.into);
+        close_once(held.into);
 
         return;
     }
@@ -2399,25 +2399,25 @@ public:
 
     // Asks it to end, and kills it when it has not ended `patience` later.
     void stop() override {
-        stopped(grave_);
+        stop_program(grave_);
 
         std::thread{[grave = std::weak_ptr<Grave>{grave_}] {
             std::this_thread::sleep_for(patience);
 
-            if (const auto held = grave.lock()) killed(held);
+            if (const auto held = grave.lock()) kill_program(held);
         }}.detach();
     }
 
     // Kills it at once, with all it started.
-    void kill() override { killed(grave_); }
+    void kill() override { kill_program(grave_); }
 
     // Hangs up its terminal; a program on pipes has none.
     void hang_up() override {
-        if (held_->terminal) hung(grave_);
+        if (held_->terminal) hang_up_program(grave_);
     }
 
     // Tells a program in a terminal its new size.
-    void resize(int columns, int rows) override { resized(held_, Size{columns, rows}); }
+    void resize(int columns, int rows) override { resize_terminal(held_, Size{columns, rows}); }
 
 private:
     std::shared_ptr<Living> held_;

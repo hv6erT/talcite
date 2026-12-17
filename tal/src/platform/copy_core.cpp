@@ -62,7 +62,7 @@ inline constexpr std::uintmax_t fat_limit = 0xFFFFFFFFull;
 
 // Throws `Trouble` when the largest file does not fit on a FAT target or the total does not fit in
 // the free space.
-inline void fits_at(const path& to, std::uintmax_t whole, std::uintmax_t largest) {
+inline void check_fits_at(const path& to, std::uintmax_t whole, std::uintmax_t largest) {
     if (largest > fat_limit && fat_at(to)) throw ::tal::Trouble{::tal::Kind::full, "The file is too large for this disk.", core::told(to).text()};
 
     if (const std::optional<std::uintmax_t> room = room_at(to); room && *room < whole)
@@ -76,28 +76,28 @@ struct Counted {
     explicit Counted(Progress* given = nullptr) : work(given) {}
 
     // Sets how much there is in all.
-    void total(std::uintmax_t much) {
+    void set_total(std::uintmax_t much) {
         whole.store(much);
 
-        told();
+        report();
     }
 
     // Sets how much is done.
-    void reached(std::uintmax_t much) {
+    void set_done(std::uintmax_t much) {
         done.store(much);
 
-        told();
+        report();
     }
 
     // Adds to what is done.
-    void added(std::uintmax_t much) {
+    void add_done(std::uintmax_t much) {
         done.fetch_add(much);
 
-        told();
+        report();
     }
 
     // Reports the state to the caller's progress.
-    void told() const {
+    void report() const {
         if (work == nullptr) return;
 
         work->expect(whole.load());
@@ -167,7 +167,7 @@ public:
     Undoing& operator=(Undoing&&) = delete;
 
     // Notes a file written or a folder created by the copy.
-    void made(path where) { made_.push_back(std::move(where)); }
+    void note_made(path where) { made_.push_back(std::move(where)); }
 
     // Marks the copy as complete, so that everything stays.
     void keep() { kept_ = true; }
@@ -364,7 +364,7 @@ DWORD CALLBACK copied(LARGE_INTEGER, LARGE_INTEGER done, LARGE_INTEGER, LARGE_IN
                       LPVOID given) {
     const Tally& tally = *static_cast<const Tally*>(given);
 
-    tally.held.reached(tally.base + static_cast<std::uintmax_t>(done.QuadPart));
+    tally.held.set_done(tally.base + static_cast<std::uintmax_t>(done.QuadPart));
 
     return rested() ? PROGRESS_CONTINUE : PROGRESS_CANCEL;
 }
@@ -412,10 +412,10 @@ bool copied_at(const path& from, const path& to, Tally tally, Placing placing) {
     const Facet before = facet_of(*mine);
     const std::uintmax_t whole = before.size;
 
-    if (tally.owning) tally.held.total(whole);
+    if (tally.owning) tally.held.set_total(whole);
 
     // How much of this file is done, as the counter sees it.
-    const auto at_byte = [&tally](std::uintmax_t at) { tally.held.reached(tally.base + at); };
+    const auto at_byte = [&tally](std::uintmax_t at) { tally.held.set_done(tally.base + at); };
 
     // Whether, after `much` bytes, the source is still what it was when the copy began.
     const auto unchanged = [&](std::uintmax_t much) {
@@ -702,18 +702,18 @@ bool tree_at(const path& from, const path& to, Counted& held, Conflict how, Seen
         largest = std::max(largest, one.size);
     }
 
-    if (fitting) fits_at(to, bytes, largest);
+    if (fitting) check_fits_at(to, bytes, largest);
 
-    held.total(bytes + laid.size() + 1);
+    held.set_total(bytes + laid.size() + 1);
 
     const bool standing = kind_at(to) != Kind::none;
 
     Undoing undoing{!standing};
 
     make_folder_at(to);
-    held.added(1);
+    held.add_done(1);
 
-    if (!standing) undoing.made(to);
+    if (!standing) undoing.note_made(to);
 
     const std::size_t rata = rated(from, to);
 
@@ -732,7 +732,7 @@ bool tree_at(const path& from, const path& to, Counted& held, Conflict how, Seen
 
             folders.emplace_back(one.to, instant_or(one.from, one.modified));
 
-            if (anew) undoing.made(one.to);
+            if (anew) undoing.note_made(one.to);
         } else {
             Counted apart;
 
@@ -741,13 +741,13 @@ bool tree_at(const path& from, const path& to, Counted& held, Conflict how, Seen
 
             if (!went) return false;
 
-            if (!went->empty()) undoing.made(*went);
+            if (!went->empty()) undoing.note_made(*went);
         }
 
         // The listed size, not the copied one: the total was made from the listing.
-        if (one.kind == Kind::file && one.counted) held.reached(base + one.size);
+        if (one.kind == Kind::file && one.counted) held.set_done(base + one.size);
 
-        held.added(1);
+        held.add_done(1);
     }
 
     undoing.keep();
@@ -763,7 +763,7 @@ bool tree_at(const path& from, const path& to, Counted& held, Conflict how, Seen
 }
 
 // How much a move takes: the files only.
-void measured(const std::vector<Entry>& among, std::uintmax_t& whole, std::uintmax_t& largest) {
+void measure(const std::vector<Entry>& among, std::uintmax_t& whole, std::uintmax_t& largest) {
     for (const Entry& one : among) {
         if (one.kind != Kind::file) continue;
 
@@ -822,7 +822,7 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
 
         const std::uintmax_t much = stood::file_size(long_form(onto), ignored);
 
-        if (!ignored) fits_at(where, much, much);
+        if (!ignored) check_fits_at(where, much, much);
     }
 
     return file_at(onto, where, Tally{held});
@@ -912,7 +912,7 @@ bool carried(const path& from, const path& to, Conflict how, Tally tally, bool f
     // The copy is on the medium; its entry in the folder must be too, before the source goes, or a
     // power loss right after the removal could leave neither (POSIX; NTFS keeps the entry with the
     // file).
-    settled_folder(where.parent_path());
+    sync_folder(where.parent_path());
 
     std::error_code trouble;
 
@@ -936,14 +936,14 @@ bool relocated(const path& from, const path& to, Counted& held, Conflict how) {
             much = stood::file_size(long_form(from), ignored);
 
             if (ignored) much = 0;
-            else fits_at(to, much, much);
+            else check_fits_at(to, much, much);
         }
 
-        held.total(much > 0 ? much : 1);
+        held.set_total(much > 0 ? much : 1);
 
         if (!carried(from, to, how, Tally{held, 0, false}, false)) return false;
 
-        held.reached(held.whole.load());
+        held.set_done(held.whole.load());
 
         return true;
     }
@@ -953,18 +953,18 @@ bool relocated(const path& from, const path& to, Counted& held, Conflict how) {
     std::uintmax_t bytes = 0;
     std::uintmax_t largest = 0;
 
-    measured(among, bytes, largest);
+    measure(among, bytes, largest);
 
-    if (!together_at(from, to)) fits_at(to, bytes, largest);
+    if (!together_at(from, to)) check_fits_at(to, bytes, largest);
 
     // As in a folder copy: the bytes of the files plus one for every entry.
-    held.total(bytes + among.size() + 1);
+    held.set_total(bytes + among.size() + 1);
 
     const Instant stamp = instant_at(from);
     const bool standing = kind_at(to) != Kind::none;
 
     make_folder_at(to);
-    held.added(1);
+    held.add_done(1);
 
     // The installment of the two media, asked once for the tree, as a folder copy does: per file it
     // would be two `statfs` and, on FUSE and GVfs, two readings of the mount table.
@@ -995,9 +995,9 @@ bool relocated(const path& from, const path& to, Counted& held, Conflict how) {
 
         // A rename within one medium reports nothing, and the copied size may differ from the
         // listed one; the listed size keeps the count in step with the total.
-        if (one.kind == Kind::file) held.reached(base + one.size);
+        if (one.kind == Kind::file) held.set_done(base + one.size);
 
-        held.added(1);
+        held.add_done(1);
     }
 
     // From the deepest: a folder goes only when empty, and its modification time passes to the

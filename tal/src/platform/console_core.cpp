@@ -117,7 +117,7 @@ FILE* traced() {
 }
 
 // Writes one line of the trace, if there is one.
-void noted(const std::string& line) {
+void trace(const std::string& line) {
     FILE* const into = traced();
 
     if (into == nullptr) return;
@@ -198,7 +198,7 @@ bool speaking(HANDLE input) {
         const DWORD asked = many < 64 ? many : 64;
 
         if (PeekConsoleInputW(input, seen, asked, &given) == 0 || given == 0) {
-            noted("speaking: " + std::to_string(many) + " waiting, peek gave none");
+            trace("speaking: " + std::to_string(many) + " waiting, peek gave none");
 
             return true;
         }
@@ -208,7 +208,7 @@ bool speaking(HANDLE input) {
 
             for (DWORD at = 0; at < given; ++at) line += ' ' + recorded(seen[at]);
 
-            noted(line);
+            trace(line);
         }
 
         // Mouse records are left for reading, even when they need not produce anything: ReadFile
@@ -290,8 +290,8 @@ public:
 
     // Returns to the main buffer and gives back the original font.
     ~Legacy() {
-        parted();
-        unfonted();
+        leave_alternate();
+        restore_font();
     }
 
     Legacy(const Legacy&) = delete;
@@ -300,10 +300,10 @@ public:
     Legacy& operator=(Legacy&&) = delete;
 
     // Feeds what `Term` writes into the grid and copies the changes to the console.
-    void written(std::string_view bytes) {
+    void feed(std::string_view bytes) {
         screen_.fed(bytes);
 
-        flushed();
+        flush_grid();
     }
 
     // The grid's replies to the probe's questions, waiting to be read as input.
@@ -356,10 +356,10 @@ public:
     // The window has a new size. The own buffer follows it, so that no scroll bars appear. Zooming
     // with Ctrl and the wheel changes the font and with it the size, so the cell in pixels is read
     // again.
-    void resized(Size size) {
+    void follow_resize(Size size) {
         if (size == screen_.size()) return;
 
-        celled();
+        read_cell_size();
 
         if (own_ != nullptr)
             SetConsoleScreenBufferSize(own_, COORD{static_cast<SHORT>(size.wide), static_cast<SHORT>(size.high)});
@@ -372,7 +372,7 @@ public:
     // height is taken (Consolas, or Lucida Console where it is missing), and the old one is given
     // back at exit. When neither is accepted, the raster font stays; the program's help says what
     // to choose in the window properties then.
-    void fonted() {
+    void take_truetype_font() {
         CONSOLE_FONT_INFOEX now{};
         now.cbSize = sizeof now;
 
@@ -395,14 +395,14 @@ public:
 
             // Neither one took, and a failed attempt may have left another raster font: the one
             // from before comes back.
-            if (!truetyped(original_)) unfonted();
+            if (!truetyped(original_)) restore_font();
         }
 
-        celled();
+        read_cell_size();
     }
 
     // The cell in pixels, from the console's font, for the answer to `CSI 16 t`.
-    void celled() {
+    void read_cell_size() {
         CONSOLE_FONT_INFO font{};
 
         if (GetCurrentConsoleFont(original_, FALSE, &font) != 0 && font.dwFontSize.X > 0 && font.dwFontSize.Y > 0)
@@ -411,7 +411,7 @@ public:
 
     // The old font comes back, at program exit and before the console is handed to a child
     // program.
-    void unfonted() {
+    void restore_font() {
         if (!was_.has_value()) return;
 
         SetCurrentConsoleFontEx(original_, FALSE, &*was_);
@@ -420,7 +420,7 @@ public:
     }
 
     // Back to the main buffer, in case the application did not leave the alternate screen itself.
-    void parted() {
+    void leave_alternate() {
         if (own_ == nullptr) return;
 
         SetConsoleActiveScreenBuffer(original_);
@@ -479,7 +479,7 @@ private:
 
     // Switches buffers when the grid entered or left the alternate screen, copies the changed rows,
     // and carries over the cursor, its visibility and shape, and the window title.
-    void flushed() {
+    void flush_grid() {
         if (screen_.apart() && own_ == nullptr) {
             own_ = CreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                              nullptr, CONSOLE_TEXTMODE_BUFFER, nullptr);
@@ -503,7 +503,7 @@ private:
                 SetConsoleActiveScreenBuffer(own_);
             }
         } else if (!screen_.apart()) {
-            parted();
+            leave_alternate();
         }
 
         const HANDLE target = active();
@@ -597,7 +597,7 @@ volatile std::sig_atomic_t stirred = -1;
 
 // The SIGWINCH handler: one byte into the pipe, with errno preserved. Also called directly to wake
 // listening after a resume.
-void widened(int) {
+void note_resize(int) {
     if (stirred < 0) return;
 
     const int saved = errno;
@@ -622,7 +622,7 @@ volatile std::sig_atomic_t rawly = 0;
 volatile std::sig_atomic_t returned = 0;
 
 // Gives the terminal back: the mode from before and the farewell string. Safe in a signal handler.
-void restored() {
+void restore_terminal() {
     (void)::tcsetattr(STDIN_FILENO, TCSANOW, &cooked_kept);
 
     const ssize_t wrote = ::write(STDOUT_FILENO, detail::farewell.data(), detail::farewell.size());
@@ -630,7 +630,7 @@ void restored() {
 }
 
 // Unblocks the signal in this thread, so that raising it from its own handler takes effect.
-void unblocked(int which) {
+void unblock_signal(int which) {
     sigset_t one;
 
     sigemptyset(&one);
@@ -640,7 +640,7 @@ void unblocked(int which) {
 }
 
 // Installs `how` for the signal, with SA_RESTART; `was` receives the previous action if given.
-void handled(int which, void (*how)(int), struct sigaction* was) {
+void install_handler(int which, void (*how)(int), struct sigaction* was) {
     struct sigaction made {};
 
     made.sa_handler = how;
@@ -652,11 +652,11 @@ void handled(int which, void (*how)(int), struct sigaction* was) {
 
 // SIGQUIT, SIGINT: the terminal comes back, and the signal arrives once more, now with the default
 // action, so the exit code and the reason for the end are what the sender expects.
-void parted(int which) {
-    restored();
+void end_by_signal(int which) {
+    restore_terminal();
 
-    handled(which, SIG_DFL, nullptr);
-    unblocked(which);
+    install_handler(which, SIG_DFL, nullptr);
+    unblock_signal(which);
 
     (void)::raise(which);
 }
@@ -670,24 +670,24 @@ constexpr unsigned grace = 5;
 
 // The end as it was before an `Ending`: the terminal comes back while it is raw, and the signal
 // arrives once more with the default action. Safe in a signal handler.
-void finished(int which) {
-    if (rawly != 0) restored();
+void end_as_before(int which) {
+    if (rawly != 0) restore_terminal();
 
-    handled(which, SIG_DFL, nullptr);
-    unblocked(which);
+    install_handler(which, SIG_DFL, nullptr);
+    unblock_signal(which);
 
     (void)::raise(which);
 }
 
 // SIGALRM once the grace is over: the program did not end by itself, and ends as before.
-void expired(int) { finished(ending_signal); }
+void end_after_grace(int) { end_as_before(ending_signal); }
 
 // SIGHUP or SIGTERM: kept as the end for the console to tell (`Real::ending`), listening woken
 // through the signal pipe, and the grace begins, after which SIGALRM ends the program as before
 // (when the program left SIGALRM its default action). The same end coming again ends at once.
-void hung(int which) {
+void begin_grace(int which) {
     if (ending_signal != 0) {
-        finished(which);
+        end_as_before(which);
 
         return;
     }
@@ -698,11 +698,11 @@ void hung(int which) {
     ending_signal = which;
 
     if (::sigaction(SIGALRM, nullptr, &was) == 0 && was.sa_handler == SIG_DFL) {
-        handled(SIGALRM, expired, nullptr);
+        install_handler(SIGALRM, end_after_grace, nullptr);
         (void)::alarm(grace);
     }
 
-    widened(0);
+    note_resize(0);
 
     errno = saved;
 }
@@ -710,29 +710,29 @@ void hung(int which) {
 // SIGTSTP: the terminal goes back to the shell, and the program really stops, through the default
 // action raised from here. Resuming returns to the same place: raw mode again and a sign for
 // listening that the terminal has to be set up and everything drawn once more.
-void paused(int which) {
+void suspend(int which) {
     const int saved = errno;
 
-    restored();
+    restore_terminal();
 
-    handled(which, SIG_DFL, nullptr);
-    unblocked(which);
+    install_handler(which, SIG_DFL, nullptr);
+    unblock_signal(which);
 
     (void)::raise(which);
 
-    handled(which, paused, nullptr);
+    install_handler(which, suspend, nullptr);
 
     (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw_kept);
 
     returned = 1;
-    widened(0);
+    note_resize(0);
 
     errno = saved;
 }
 
 // SIGCONT after a stop that could not be caught (SIGSTOP): in the meantime the shell may have
 // changed the terminal settings and written over the screen.
-void continued(int) {
+void resume(int) {
     if (rawly == 0) return;
 
     const int saved = errno;
@@ -740,13 +740,13 @@ void continued(int) {
     (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw_kept);
 
     returned = 1;
-    widened(0);
+    note_resize(0);
 
     errno = saved;
 }
 
 // Reads the pipe empty, so that the next poll() waits again.
-void drained(int from) {
+void drain_pipe(int from) {
     unsigned char room[64];
 
     while (::read(from, room, sizeof(room)) > 0) {
@@ -884,7 +884,7 @@ public:
 
 #ifdef _WIN32
 
-        if (legacy_ != nullptr && made.has_value()) legacy_->resized(*made);
+        if (legacy_ != nullptr && made.has_value()) legacy_->follow_resize(*made);
 
 #endif
 
@@ -917,14 +917,14 @@ public:
     // together with the mode; while nothing is drawn, a size change does not matter.
     void set_raw(bool on) override {
         if (on) {
-            if (depth_++ == 0) entered();
+            if (depth_++ == 0) enter_raw();
 
             return;
         }
 
         if (depth_ == 0) return;
 
-        if (--depth_ == 0) left();
+        if (--depth_ == 0) leave_raw();
     }
 
     // Whether the program was stopped and resumed since the last question; then the terminal has
@@ -948,7 +948,7 @@ public:
 #ifdef _WIN32
 
         if (legacy_ != nullptr) {
-            legacy_->written(bytes);
+            legacy_->feed(bytes);
 
             return;
         }
@@ -1042,13 +1042,13 @@ public:
             const DWORD ready = WaitForMultipleObjects(2, watched, FALSE, static_cast<DWORD>(slice.count()));
 
             if (ready == WAIT_OBJECT_0 + 1) {
-                noted("hear: interrupted");
+                trace("hear: interrupted");
                 bell_.clear();
 
                 return made;
             }
 
-            if (ready == WAIT_OBJECT_0) noted("hear: input is waiting");
+            if (ready == WAIT_OBJECT_0) trace("hear: input is waiting");
 
             if (ready == WAIT_OBJECT_0 && legacy_ != nullptr) {
                 bool stirred = false;
@@ -1067,13 +1067,13 @@ public:
                     wchar_t room[512];
                     DWORD given = 0;
 
-                    noted("hear: ReadConsoleW begins");
+                    trace("hear: ReadConsoleW begins");
 
                     const auto asked_at = std::chrono::steady_clock::now();
 
                     const BOOL read = ReadConsoleW(input, room, sizeof(room) / sizeof(room[0]), &given, nullptr);
 
-                    noted("hear: ReadConsoleW gave " + std::to_string(read != 0 ? given : 0) + " after " +
+                    trace("hear: ReadConsoleW gave " + std::to_string(read != 0 ? given : 0) + " after " +
                           std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
                                              std::chrono::steady_clock::now() - asked_at)
                                              .count()) +
@@ -1117,7 +1117,7 @@ public:
 
 #else
 
-        prepared();
+        prepare_pipe();
 
         pollfd watched[3] = {{STDIN_FILENO, POLLIN, 0}, {heard_, POLLIN, 0}, {bell_.waited(), POLLIN, 0}};
 
@@ -1132,7 +1132,7 @@ public:
         }
 
         if ((watched[1].revents & POLLIN) != 0) {
-            drained(heard_);
+            drain_pipe(heard_);
 
             return made;
         }
@@ -1155,7 +1155,7 @@ public:
 private:
     // Enters raw mode: on Windows the UTF-8 code pages and console modes, choosing VT or the
     // translation; elsewhere termios, SIGWINCH and the signals that give the terminal back.
-    void entered() {
+    void enter_raw() {
 #ifdef _WIN32
 
         input_ = GetStdHandle(STD_INPUT_HANDLE);
@@ -1199,7 +1199,7 @@ private:
         if (legacy_ != nullptr) {
             SetConsoleMode(input_, raw | ENABLE_MOUSE_INPUT);
 
-            legacy_->fonted();
+            legacy_->take_truetype_font();
         } else {
             SetConsoleMode(input_, raw | ENABLE_VIRTUAL_TERMINAL_INPUT);
             SetConsoleMode(output_, vt);
@@ -1214,9 +1214,9 @@ private:
 
 #else
 
-        prepared();
+        prepare_pipe();
 
-        was_winch_ = std::signal(SIGWINCH, widened);
+        was_winch_ = std::signal(SIGWINCH, note_resize);
 
         if (tcgetattr(STDIN_FILENO, &was_) != 0) return;
 
@@ -1250,7 +1250,7 @@ private:
             for (std::size_t at = 0; at < ends.size(); ++at) {
                 ended_[at] = ::sigaction(ends[at], nullptr, &ended_before_[at]) == 0 && ended_before_[at].sa_handler == SIG_DFL;
 
-                if (ended_[at]) handled(ends[at], hung, nullptr);
+                if (ended_[at]) install_handler(ends[at], begin_grace, nullptr);
             }
         }
 
@@ -1261,7 +1261,7 @@ private:
 
     // Leaves raw mode: restores SIGWINCH, the signal handlers, the console modes and code pages or
     // the termios state from before.
-    void left() {
+    void leave_raw() {
 #ifndef _WIN32
 
         std::signal(SIGWINCH, was_winch_ == SIG_ERR || was_winch_ == nullptr ? SIG_DFL : was_winch_);
@@ -1284,8 +1284,8 @@ private:
 #ifdef _WIN32
 
         if (legacy_ != nullptr) {
-            legacy_->parted();
-            legacy_->unfonted();
+            legacy_->leave_alternate();
+            legacy_->restore_font();
         }
 
         SetConsoleMode(input_, was_in_ | ENABLE_EXTENDED_FLAGS);
@@ -1305,7 +1305,7 @@ private:
 
     // The signal pipe is created at first need and lives as long as the console, that is, until
     // the process ends. It does not leak into child programs.
-    void prepared() {
+    void prepare_pipe() {
         if (heard_ >= 0) return;
 
         int both[2] = {-1, -1};
@@ -1341,12 +1341,12 @@ private:
     static constexpr std::array<int, 2> ends{SIGHUP, SIGTERM};
 
     // Installs the handler for a signal from `parting`, but only over the default action: ending
-    // signals get `parted`, the stop gets `paused`, the resume gets `continued`. False when the
-    // signal had a handler of its own; `was` keeps the previous action.
+    // signals get `end_by_signal`, the stop gets `suspend`, the resume gets `resume`. False when
+    // the signal had a handler of its own; `was` keeps the previous action.
     static bool defaulted(int which, struct sigaction& was) {
         if (::sigaction(which, nullptr, &was) != 0 || was.sa_handler != SIG_DFL) return false;
 
-        handled(which, which == SIGTSTP ? paused : which == SIGCONT ? continued : parted, nullptr);
+        install_handler(which, which == SIGTSTP ? suspend : which == SIGCONT ? resume : end_by_signal, nullptr);
 
         return true;
     }
@@ -1375,7 +1375,7 @@ private:
 void detail::ended_again() {
 #ifndef _WIN32
 
-    if (ending_signal != 0) finished(ending_signal);
+    if (ending_signal != 0) end_as_before(ending_signal);
 
 #endif
 }

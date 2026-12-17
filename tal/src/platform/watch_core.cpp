@@ -54,11 +54,11 @@ namespace {
 constexpr std::chrono::milliseconds settling{200};
 
 // The common outlet of every path: changes heard for the watch `which`.
-void reached(std::uint64_t which, std::vector<Change> among);
+void take_changes(std::uint64_t which, std::vector<Change> among);
 
 // The event backend has lost hearing for this watch (no descriptors left, a broken share, the
 // root gone) and hands it over to polling.
-void forsaken(std::uint64_t which);
+void hand_to_polling(std::uint64_t which);
 
 }
 
@@ -178,7 +178,7 @@ public:
                 if (more >= 0) {
                     made.emplace_back(more, one);
                 } else if (spent()) {
-                    unwatched(made);
+                    roll_back(made);
 
                     return false;
                 }
@@ -246,7 +246,7 @@ private:
     }
 
     // Rolls back a failed addition: removes the descriptors that no other watch shares.
-    void unwatched(const std::vector<std::pair<int, path>>& made) {
+    void roll_back(const std::vector<std::pair<int, path>>& made) {
         std::vector<int> spare;
 
         {
@@ -321,11 +321,11 @@ private:
         return at != posts_.end() && at->second->where == where;
     }
 
-    // Turns a batch of `much` bytes of inotify events into changes for each watch, pairs moves
-    // into renames, follows directories that appear and leave, and hands watches that went deaf
-    // over to polling. After an overflow of the kernel's queue every watch hears it (`spilled`),
-    // and a deep watch adds again every directory of its tree: one that came while events were
-    // lost would otherwise stay unwatched for good.
+    // Turns a batch of `much` bytes of inotify events into changes for each watch, pairs moves into
+    // renames, follows directories that appear and leave, and hands watches that went deaf over to
+    // polling. After an overflow of the kernel's queue every watch hears it (`report_overflow`),
+    // and a deep watch adds again every directory of its tree: one that came while events were lost
+    // would otherwise stay unwatched for good.
     void take(const char* room, std::size_t much) {
         bool spill = false;
         std::unordered_map<std::uint64_t, std::vector<Change>> among;
@@ -447,7 +447,7 @@ private:
             }
         }
 
-        for (const auto& [which, where] : gone) pruned(which, where);
+        for (const auto& [which, where] : gone) prune(which, where);
 
         for (const auto& [which, where] : fresh)
             if (!sprout(which, where)) blind.push_back(which);
@@ -456,15 +456,15 @@ private:
             for (const auto& [which, root] : trees())
                 if (std::find(blind.begin(), blind.end(), which) == blind.end() && !sprout(which, root)) blind.push_back(which);
 
-            spilled();
+            report_overflow();
         } else {
             for (auto& [which, mine] : among)
-                if (!mine.empty()) reached(which, std::move(mine));
+                if (!mine.empty()) take_changes(which, std::move(mine));
         }
 
         for (const std::uint64_t which : blind) {
             drop(which);
-            forsaken(which);
+            hand_to_polling(which);
         }
     }
 
@@ -526,7 +526,7 @@ private:
 
     // A directory moved out of the watched tree still has our descriptors, since its inode lives
     // on elsewhere. Left in place, they would report changes there under a path in our tree.
-    void pruned(std::uint64_t which, const path& where) {
+    void prune(std::uint64_t which, const path& where) {
         std::vector<int> spare;
 
         {
@@ -579,7 +579,7 @@ private:
 
     // The kernel's event queue overflowed: every watch gets an overflow change, since anything
     // may have been lost.
-    void spilled() {
+    void report_overflow() {
         std::vector<std::pair<std::uint64_t, path>> among;
 
         {
@@ -589,7 +589,7 @@ private:
         }
 
         for (const auto& [which, where] : among)
-            reached(which, std::vector<Change>{Change{where, path{}, Change::Kind::overflow}});
+            take_changes(which, std::vector<Change>{Change{where, path{}, Change::Kind::overflow}});
     }
 
     std::mutex guard_;
@@ -742,7 +742,7 @@ private:
             // (ERROR_NETNAME_DELETED), the directory disappeared. The watch must not simply fall
             // silent; it switches to polling and says that it lost count.
             if (ended) {
-                if (!post->going) forsaken(post->which);
+                if (!post->going) hand_to_polling(post->which);
 
                 continue;
             }
@@ -750,9 +750,9 @@ private:
             // A read of zero bytes means the system ran out of room for events. There is nothing
             // to recover; what remains is to admit it and ask for the directory to be read again.
             if (given == 0)
-                reached(post->which,
+                take_changes(post->which,
                         std::vector<Change>{Change{post->where, path{}, Change::Kind::overflow}});
-            else reached(post->which, take(*post, given));
+            else take_changes(post->which, take(*post, given));
 
             // Re-arming was refused: nothing is in flight, so the handle is closed here, without
             // waiting for a completion that will not come.
@@ -765,7 +765,7 @@ private:
 
                 CloseHandle(post->handle);
 
-                forsaken(post->which);
+                hand_to_polling(post->which);
             }
         }
     }
@@ -1090,7 +1090,7 @@ private:
 
                 post->seen = std::move(now);
 
-                if (!mine.empty()) reached(which, std::move(mine));
+                if (!mine.empty()) take_changes(which, std::move(mine));
             }
 
             const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1137,13 +1137,13 @@ Watching& watching();
 class Ripening {
 public:
     // Starts the thread; it lives as long as the program.
-    Ripening() : keeper_{[this] { served(); }} { keeper_.detach(); }
+    Ripening() : keeper_{[this] { serve_due(); }} { keeper_.detach(); }
 
     Ripening(const Ripening&) = delete;
     Ripening& operator=(const Ripening&) = delete;
 
     // Looks at the watch again once `when` has come.
-    void due(const std::shared_ptr<Heard>& heard, std::chrono::steady_clock::time_point when) {
+    void look_when_due(const std::shared_ptr<Heard>& heard, std::chrono::steady_clock::time_point when) {
         {
             const std::lock_guard<std::mutex> kept{guard_};
 
@@ -1155,7 +1155,7 @@ public:
 
 private:
     // Waits for the next watch that is due and hands over what has ripened.
-    void served();
+    void serve_due();
 
     std::mutex guard_;
     std::condition_variable stirred_;
@@ -1189,7 +1189,7 @@ fs::Change told_change(const Change& one) {
 
 // Repeated "modified" for the same path are merged: the file system produces bursts, and the
 // reader looks once anyway. The first change to wait marks the moment the waiting began.
-void noting(Heard& heard, Change made) {
+void note_change(Heard& heard, Change made) {
     if (heard.pending.empty()) heard.since = std::chrono::steady_clock::now();
 
     if (made.kind == Change::Kind::modified) {
@@ -1219,7 +1219,7 @@ bool ripe(const Heard& heard) {
 }
 
 // Hands what is ripe to the port's queue, or asks the ripener to look again when it will be.
-void delivered(const std::shared_ptr<Heard>& heard) {
+void deliver_ripe(const std::shared_ptr<Heard>& heard) {
     std::vector<Change> going;
     std::optional<std::chrono::steady_clock::time_point> later;
 
@@ -1240,11 +1240,11 @@ void delivered(const std::shared_ptr<Heard>& heard) {
 
     heard->add(std::move(told));
 
-    if (later) ripening().due(heard, *later);
+    if (later) ripening().look_when_due(heard, *later);
 }
 
 // Waits for the next watch that is due and hands over what has ripened.
-void Ripening::served() {
+void Ripening::serve_due() {
     std::unique_lock<std::mutex> kept{guard_};
 
     for (;;) {
@@ -1267,7 +1267,7 @@ void Ripening::served() {
         waiting_.erase(waiting_.begin());
         kept.unlock();
 
-        if (heard) delivered(heard);
+        if (heard) deliver_ripe(heard);
 
         kept.lock();
     }
@@ -1313,7 +1313,7 @@ public:
     }
 
     // Removes the watch `which` from both paths: it may have started on events and switched to
-    // polling (`forsaken`), and removing it from a path it is not on does nothing.
+    // polling (`hand_to_polling`), and removing it from a path it is not on does nothing.
     void drop(std::uint64_t which) {
         {
             const std::lock_guard<std::mutex> kept{guard_};
@@ -1330,7 +1330,7 @@ public:
 
     // The event backend gave up the watch: from now on it is polled. An overflow tells the reader
     // that something may have been lost while switching paths and it is worth reading again.
-    void forsaken(std::uint64_t which) {
+    void hand_to_polling(std::uint64_t which) {
         path where;
         bool deep = false;
 
@@ -1361,11 +1361,11 @@ public:
             return;
         }
 
-        reached(which, std::vector<Change>{Change{where, path{}, Change::Kind::overflow}});
+        take_changes(which, std::vector<Change>{Change{where, path{}, Change::Kind::overflow}});
     }
 
     // Gives what was heard to the watch `which`, which hands on what is ripe.
-    void reached(std::uint64_t which, std::vector<Change> among) {
+    void take_changes(std::uint64_t which, std::vector<Change> among) {
         std::shared_ptr<Heard> heard;
 
         {
@@ -1383,10 +1383,10 @@ public:
         {
             const std::lock_guard<std::mutex> kept{heard->held};
 
-            for (Change& one : among) noting(*heard, std::move(one));
+            for (Change& one : among) note_change(*heard, std::move(one));
         }
 
-        delivered(heard);
+        deliver_ripe(heard);
     }
 
 private:
@@ -1443,10 +1443,10 @@ Watching& watching() {
 }
 
 // Passes changes from a backend to the dispatcher.
-void reached(std::uint64_t which, std::vector<Change> among) { watching().reached(which, std::move(among)); }
+void take_changes(std::uint64_t which, std::vector<Change> among) { watching().take_changes(which, std::move(among)); }
 
 // Passes a watch that a backend gave up to the dispatcher, which moves it to polling.
-void forsaken(std::uint64_t which) { watching().forsaken(which); }
+void hand_to_polling(std::uint64_t which) { watching().hand_to_polling(which); }
 
 // Unregisters the watch when the last holder lets it go.
 Heard::~Heard() {

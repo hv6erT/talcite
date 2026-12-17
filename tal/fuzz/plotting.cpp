@@ -111,7 +111,7 @@ Field field(Reading& reading) {
 
 // The ticks of `one` checked: no more than `most` (two at least), within the scale, labelled one
 // by one; then its minor ticks within it too.
-void ticked(const Scale& one, std::size_t most) {
+void check_ticks(const Scale& one, std::size_t most) {
     const std::vector<double> ticks = one.ticks(most);
     const double slack = 1e-6 * std::max(std::abs(one.low()), std::abs(one.high()));
 
@@ -143,7 +143,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             case 0: {
                 const std::optional<Scale> one = scale(reading);
 
-                if (one) ticked(*one, reading.byte() % 40);
+                if (one) check_ticks(*one, reading.byte() % 40);
 
                 break;
             }
@@ -151,7 +151,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             case 2: {
                 const Spacing spacing = reading.byte() % 2 == 0 ? Spacing::linear : Spacing::logarithmic;
 
-                ticked(Scale::fitted(values, spacing), reading.byte() % 40);
+                check_ticks(Scale::fitted(values, spacing), reading.byte() % 40);
                 break;
             }
             case 3: {

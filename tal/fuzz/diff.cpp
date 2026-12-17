@@ -50,13 +50,13 @@ std::string kept(const tal::Side& side, std::string_view part) {
 }
 
 // Stops the run unless the two sides of a row keep the same text outside their marks.
-void paired(const tal::Side& left, const tal::Side& right) {
+void check_pair(const tal::Side& left, const tal::Side& right) {
     if (kept(left, "gone") != kept(right, "came")) std::terminate();
 }
 
 
 // Stops the run unless a side standing alone is marked whole as `part`, when it has any text.
-void alone(const tal::Side& side, std::string_view part) {
+void check_alone(const tal::Side& side, std::string_view part) {
     if (side.text.empty() ? !side.marks.empty() : side.marks != std::vector<tal::Mark>{{0, side.text.size(), std::string{part}, {}}})
         std::terminate();
 }
@@ -81,7 +81,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     if (one.text != left || two.text != right) std::terminate();
 
-    paired(one, two);
+    check_pair(one, two);
 
     const std::vector<tal::Hunk> made = tal::compared(left, right, context);
     const std::vector<std::string> ones = lines(left);
@@ -112,9 +112,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
             if (row.right && (row.right->number != at_two + 1 || twos.at(at_two) != row.right->text)) std::terminate();
 
-            if (row.left && row.right) paired(*row.left, *row.right);
-            else if (row.left) alone(*row.left, "gone");
-            else alone(*row.right, "came");
+            if (row.left && row.right) check_pair(*row.left, *row.right);
+            else if (row.left) check_alone(*row.left, "gone");
+            else check_alone(*row.right, "came");
 
             if (row.left) ++at_one;
             if (row.right) ++at_two;

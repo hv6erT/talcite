@@ -763,8 +763,8 @@ TRIAL("Listener: a connection accepted for nobody is closed, whichever comes fir
     OUGHT(taken->made != netting::nothing);
     OUGHT(refused(loop, tal::within(30ms, near.stream.read(10))) == tal::Kind::overdue);
 
-    netting::ending(taken->made);
-    netting::ending(gate);
+    netting::close_socket(taken->made);
+    netting::close_socket(gate);
 }
 
 TRIAL("UDP: a datagram goes and comes with its sender; a longer one is cut and says so") {
@@ -878,7 +878,7 @@ TRIAL("Local socket: the file a program that is gone left behind is taken away")
     const netting::Handle stale = netting::opened(Family::local, true);
 
     OUGHT(netting::listening(stale, here, 1));
-    netting::ending(stale);
+    netting::close_socket(stale);
     OUGHT(standing(where));
 
     const Listener listener = tal::wait(loop, Listener::opened(here));
@@ -1091,7 +1091,7 @@ TRIAL("Reactor: a socket the system says is over, whose step cannot go on, fails
 
     QUIETED(loop);
 
-    netting::shutting(raw->now());
+    netting::shut_down(raw->now());
 
     UNTIL(loop, code != -1);
     SAME(code, EPIPE);

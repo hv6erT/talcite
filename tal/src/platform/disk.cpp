@@ -102,7 +102,7 @@ path folder_there(const path& where) {
 #ifndef _WIN32
 
 // Gives the right to run to whoever may read the entry, or takes it from all.
-void runnable(const path& where, bool given) {
+void set_runnable(const path& where, bool given) {
     using std::filesystem::perms;
 
     std::error_code trouble;
@@ -150,13 +150,13 @@ std::pair<std::optional<path>, Conflict> settled(const path& source, const path&
 }
 
 // A root, which no operation takes away, moves or changes.
-void not_root(const Path& given, std::string_view what) {
+void check_not_root(const Path& given, std::string_view what) {
     if (given.root()) throw Trouble{::tal::Kind::denied, given.text() + " cannot be " + std::string{what} + ".", given.text()};
 }
 
 // Appends the entries below the folder, each folder before what it holds, links not followed. A
 // folder is gone into by a copy of its path: what it holds goes into `found` too and may move it.
-void walked(const Path& shown, const path& folder, std::vector<fs::Entry>& found) {
+void append_below(const Path& shown, const path& folder, std::vector<fs::Entry>& found) {
     for (const Entry& one : listed(folder)) {
         if (core::stopped()) throw Cancelled{};
 
@@ -166,7 +166,7 @@ void walked(const Path& shown, const path& folder, std::vector<fs::Entry>& found
 
         const Path inside = found.back().where;
 
-        walked(inside, one.where, found);
+        append_below(inside, one.where, found);
     }
 }
 
@@ -284,7 +284,7 @@ public:
 
             std::vector<fs::Entry> found;
 
-            walked(folder, where, found);
+            append_below(folder, where, found);
 
             return found;
         });
@@ -377,7 +377,7 @@ public:
             const path source = absolute(from);
             const path target = absolute(to);
 
-            not_root(from, "moved");
+            check_not_root(from, "moved");
 
             if (core::kind_at(source) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "Nothing to move.", core::told(source).text()};
 
@@ -404,7 +404,7 @@ public:
             const path source = absolute(from);
             const path target = absolute(to);
 
-            not_root(from, "copied whole");
+            check_not_root(from, "copied whole");
 
             if (core::kind_at(source) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "Nothing to copy.", core::told(source).text()};
 
@@ -429,7 +429,7 @@ public:
             const path where = absolute(what);
             const platform::Kind found = core::kind_at(where);
 
-            not_root(what, "removed");
+            check_not_root(what, "removed");
 
             if (found == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such entry.", core::told(where).text()};
 
@@ -450,7 +450,7 @@ public:
         return offloaded([what] {
             const path where = absolute(what);
 
-            not_root(what, "removed");
+            check_not_root(what, "removed");
 
             if (core::kind_at(where) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such entry.", core::told(where).text()};
 
@@ -479,7 +479,7 @@ public:
             if (!into) return;
 
             core::move_whole(source, *into, left);
-            core::untrashed_at(source);
+            core::forget_trashed_at(source);
         });
     }
 
@@ -488,7 +488,7 @@ public:
         return offloaded([what, how] {
             const path where = absolute(what);
 
-            not_root(what, "changed");
+            check_not_root(what, "changed");
 
             if (core::kind_at(where) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "There is no such entry.", core::told(where).text()};
 
@@ -499,12 +499,12 @@ public:
                 given.readonly = how.attributes->readonly;
                 given.system = how.attributes->system;
                 given.executable = how.attributes->executable;
-                core::attributed_at(where, given);
+                core::set_attributes_at(where, given);
 
 #ifndef _WIN32
                 // POSIX keeps the right to run in the rights: given to whoever may read, or taken
                 // from all. Windows tells a program by its extension and has nothing to set.
-                runnable(where, how.attributes->executable);
+                set_runnable(where, how.attributes->executable);
 #endif
             }
 
@@ -533,7 +533,7 @@ public:
 
             if (core::kind_at(at) != platform::Kind::none) throw ::tal::Trouble{::tal::Kind::exists, "The entry exists already.", core::told(at).text()};
 
-            core::linking_at(at, core::native(onto), false);
+            core::link_at(at, core::native(onto), false);
         });
     }
 

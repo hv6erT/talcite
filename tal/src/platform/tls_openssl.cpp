@@ -150,7 +150,7 @@ public:
         if (SSL_is_init_finished(ssl_) == 0) {
             ERR_clear_error();
 
-            if (const int made = SSL_do_handshake(ssl_); made <= 0) minded(made);
+            if (const int made = SSL_do_handshake(ssl_); made <= 0) keep_trouble(made);
         }
 
         Bytes made;
@@ -175,7 +175,7 @@ public:
             const int made = SSL_write(ssl_, given.data() + at, static_cast<int>(given.size() - at));
 
             if (made <= 0) {
-                minded(made);
+                keep_trouble(made);
 
                 return;
             }
@@ -197,7 +197,7 @@ public:
             const int came = SSL_read(ssl_, much, sizeof much);
 
             if (came <= 0) {
-                minded(came);
+                keep_trouble(came);
 
                 return made;
             }
@@ -222,7 +222,7 @@ public:
 private:
     // Keeps the trouble of the call that gave `made`; waiting for more and the other side's goodbye
     // are none.
-    void minded(int made) {
+    void keep_trouble(int made) {
         const int why = SSL_get_error(ssl_, made);
 
         if (why == SSL_ERROR_WANT_READ || why == SSL_ERROR_WANT_WRITE || why == SSL_ERROR_ZERO_RETURN || why == SSL_ERROR_NONE) return;
@@ -264,7 +264,7 @@ public:
             untrusted_ = Trouble{Kind::malformed, "No trusted certificate could be read."};
         }
 
-        if (!given.identity.empty()) taking(given.identity, given.password);
+        if (!given.identity.empty()) take_identity(given.identity, given.password);
 
         crypto::wipe(given.password);
     }
@@ -320,7 +320,7 @@ private:
 
     // Takes the identity of the PKCS#12 bundle `identity` opened with `password`: the certificate,
     // its key, and the authorities in the bundle as the chain shown.
-    void taking(const Bytes& identity, const std::string& password) {
+    void take_identity(const Bytes& identity, const std::string& password) {
         const auto* at = reinterpret_cast<const unsigned char*>(identity.data());
         PKCS12* bundle = d2i_PKCS12(nullptr, &at, static_cast<long>(identity.size()));
 

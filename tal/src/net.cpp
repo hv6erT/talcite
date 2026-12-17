@@ -37,7 +37,7 @@ void Socket::close() {
     if (one == nothing) return;
 
     forget(one);
-    retiring(one);
+    retire(one);
 }
 
 // A request of the kind `step` on the socket `given`, which it holds, or on none.
@@ -107,7 +107,7 @@ bool Doing::gone() {
 bool Doing::closed() const { return socket != nullptr && socket->now() != held; }
 
 // Closes the connection an accept made for nobody.
-void Doing::abandoned() { ending(std::exchange(made, nothing)); }
+void Doing::abandoned() { close_socket(std::exchange(made, nothing)); }
 
 // The awaiter goes: a request that did not end is taken back from the reactor.
 Awaited::~Awaited() {
@@ -377,7 +377,7 @@ struct Listener::Held {
     void close() {
         socket->close();
 
-        if (!removed.exchange(true)) netting::removed(mine);
+        if (!removed.exchange(true)) netting::remove_socket_file(mine);
     }
 
     std::shared_ptr<Socket> socket;
@@ -401,12 +401,12 @@ Task<Listener> Listener::opened(Address where, int waiting) {
         throw Trouble{netting::kind_of(why), netting::failure_said("Cannot open a socket", why), where.spelled(), why};
     }
 
-    if (where.family() != Family::local) netting::sharing(made);
+    if (where.family() != Family::local) netting::allow_reuse(made);
 
     if (!netting::listening(made, where, waiting)) {
         const int why = netting::amiss();
 
-        netting::ending(made);
+        netting::close_socket(made);
         throw Trouble{netting::kind_of(why), netting::failure_said("Cannot listen", why), where.spelled(), why};
     }
 
@@ -474,7 +474,7 @@ Task<Udp> Udp::bound(Address where) {
     if (!netting::bound(made, where)) {
         const int why = netting::amiss();
 
-        netting::ending(made);
+        netting::close_socket(made);
         throw Trouble{netting::kind_of(why), netting::failure_said("Cannot bind", why), where.spelled(), why};
     }
 
@@ -537,7 +537,7 @@ Address Udp::mine() const { return held_ == nullptr ? Address{} : held_->mine; }
 void Udp::broadcast(bool given) {
     if (held_ == nullptr) return;
 
-    if (const Handle one = held_->socket->now(); one != nothing) netting::broadcasting(one, given);
+    if (const Handle one = held_->socket->now(); one != nothing) netting::set_broadcast(one, given);
 }
 
 // Closes it: what waits on it is refused.

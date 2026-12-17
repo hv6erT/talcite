@@ -100,7 +100,7 @@ std::pair<double, double> accelerated(double a, double b, double wa, double wb) 
 Point tip(const Pendulum& state) { return Point{length * std::sin(state.first) + length * std::sin(state.second), length * std::cos(state.first) + length * std::cos(state.second)}; }
 
 // One step of RK4 of `dt` seconds, and the path of the second body.
-void stepped(Pendulum& state, double dt) {
+void step_rk4(Pendulum& state, double dt) {
     const auto slope = [](double a, double b, double wa, double wb) {
         const auto [aa, ab] = accelerated(a, b, wa, wb);
 
@@ -285,7 +285,7 @@ std::optional<tal::plotting::Scale> latest(const std::vector<Point>& points, dou
 }
 
 // The samples of `state` into `traces`, every so many steps.
-void sampled(const Pendulum& state, Traces& traces) {
+void sample(const Pendulum& state, Traces& traces) {
     if (state.steps % every != 0) return;
 
     traces.drift.add(state.time, energy(state) - state.reference);
@@ -300,7 +300,7 @@ void sampled(const Pendulum& state, Traces& traces) {
 // bin of the angle now marked), or the map of the potential energy with its contours, the path of
 // both angles, where they are now and the contour of the whole energy `total` (J); the layouts and
 // the time shown kept in `view`.
-void plotted(Pen& pen, const tal::drawing::Font& font, const Areas& areas, const Traces& traces, double letters, double total, View& view) {
+void draw_plots(Pen& pen, const tal::drawing::Font& font, const Areas& areas, const Traces& traces, double letters, double total, View& view) {
     using tal::plotting::Plot;
     using tal::plotting::Scale;
     using tal::plotting::Series;
@@ -486,7 +486,7 @@ std::string stamped() {
 // The SVG `vector` and the PNG `pixels` of a picture written as `name` .svg and .png in the folder
 // of pictures, or in `fallback` without one; `told` says where, or why not, and `shown` is drawn
 // again to show it.
-tal::Task<void> pictured(std::string vector, tal::Bytes pixels, std::string name, tal::Path fallback, std::string& told, tal::Drawing& shown) {
+tal::Task<void> save_picture(std::string vector, tal::Bytes pixels, std::string name, tal::Path fallback, std::string& told, tal::Drawing& shown) {
     try {
         std::optional<tal::Path> folder;
 
@@ -560,8 +560,8 @@ int main(int count, char** given) {
 
     tal::Simulation<Pendulum> pendulum{start,
                                        [&traces](Pendulum& state, double dt) {
-                                           stepped(state, dt);
-                                           sampled(state, traces);
+                                           step_rk4(state, dt);
+                                           sample(state, traces);
                                        },
                                        0.001};
     std::optional<std::chrono::nanoseconds> last;
@@ -631,7 +631,7 @@ int main(int count, char** given) {
         const double letters = std::max(10.0, std::min(areas.swing.high / 24, areas.swing.wide * 0.95 / std::max(1.0, font.measured(said, 1).wide)));
 
         pen.fill(font.outlined(said, letters, Point{letters / 2, letters / 2}, tal::drawing::Align::left, tal::drawing::Baseline::top), Color{0.9F, 0.9F, 0.9F, 1});
-        plotted(pen, font, areas, traces, std::clamp(size.height / 48.0, 10.0, 16.0), energy(state), view);
+        draw_plots(pen, font, areas, traces, std::clamp(size.height / 48.0, 10.0, 16.0), energy(state), view);
     });
 
     const auto hold = [&](bool on) {
@@ -788,7 +788,7 @@ int main(int count, char** given) {
                 pen.place(Matrix::scaled(2, 2));
                 shot.play(pen);
                 told = "saving";
-                saving.run(pictured(tal::drawing::svg(shot), tal::media::encoded(twice.pixels()), "tal-pendulum-" + stamped(), working, told, drawing));
+                saving.run(save_picture(tal::drawing::svg(shot), tal::media::encoded(twice.pixels()), "tal-pendulum-" + stamped(), working, told, drawing));
             } catch (const tal::Trouble& why) {
                 told = std::string{"not saved: "} + why.what();
             }

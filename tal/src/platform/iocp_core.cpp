@@ -18,12 +18,12 @@
 
 #include "tal/executor.hpp"
 
-// The reactor of Windows, ported from talcite's iocp.cpp: one thread for the whole program waits
-// on a completion port. Windows says not that a socket is ready but that an operation is over, so
-// every request starts its operation at once (`began`), and the thread finishes it when the
-// system reports it (`ended`): a write goes on until all of it is out, an accept and a connect
-// tell the system what the socket became. `Doing::done` wakes the task on its own executor; no
-// code of a task runs on this thread.
+// The reactor of Windows, ported from talcite's iocp.cpp: one thread for the whole program waits on
+// a completion port. Windows says not that a socket is ready but that an operation is over, so
+// every request starts its operation at once (`began`), and the thread finishes it when the system
+// reports it (`finish_operation`): a write goes on until all of it is out, an accept and a connect
+// tell the system what the socket became. `Doing::done` wakes the task on its own executor; no code
+// of a task runs on this thread.
 namespace tal::net::netting {
 
 namespace {
@@ -74,11 +74,11 @@ LPFN_ACCEPTEX accepting = nullptr;
 LPFN_CONNECTEX connecting = nullptr;
 
 // Asks Winsock once for AcceptEx and ConnectEx, which have no entry of their own in the library.
-void asking() {
+void load_extensions() {
     static std::once_flag once;
 
     std::call_once(once, [] {
-        starting();
+        start_sockets();
 
         const SOCKET one = ::socket(AF_INET, SOCK_STREAM, 0);
 
@@ -111,7 +111,7 @@ int tying(Reactor& held, Handle one) {
 
 // Closes the socket `one` once it was handed over and nothing of its is in flight: the system
 // still writes into what an operation cancelled but not yet ended holds.
-void sweeping(Reactor& held, Handle one) {
+void close_when_idle(Reactor& held, Handle one) {
     if (const auto found = held.counted.find(one); found != held.counted.end() && found->second > 0) return;
 
     if (!held.leaving.contains(one)) return;
@@ -119,13 +119,13 @@ void sweeping(Reactor& held, Handle one) {
     held.leaving.erase(one);
     held.tied.erase(one);
     held.counted.erase(one);
-    ending(one);
+    close_socket(one);
 }
 
 // Waits, on the io pool, for the connect of the local socket `one` that Windows does not end at
 // once, nor through the port, since ConnectEx is not for local sockets: a failed connect shows in
 // the set of exceptions, `SO_ERROR` says why, and a refusal may be a missing file (`refusal`).
-void awaited_locally(std::shared_ptr<Doing> one) {
+void await_local_connect(std::shared_ptr<Doing> one) {
     io().post([one = std::move(one)] {
         fd_set writing;
         fd_set failing;
@@ -168,12 +168,12 @@ bool began(const std::shared_ptr<Flying>& fly) {
                     return false;
                 }
 
-                awaited_locally(fly->one);
+                await_local_connect(fly->one);
 
                 return false;
             }
 
-            asking();
+            load_extensions();
 
             if (connecting == nullptr) {
                 one.done(0, WSAEOPNOTSUPP);
@@ -200,7 +200,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
         }
 
         case Step::meeting: {
-            asking();
+            load_extensions();
 
             if (accepting == nullptr) {
                 one.done(0, WSAEOPNOTSUPP);
@@ -223,7 +223,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
                 ::WSAGetLastError() != ERROR_IO_PENDING) {
                 const int why = ::WSAGetLastError();
 
-                ending(std::exchange(one.made, nothing));
+                close_socket(std::exchange(one.made, nothing));
                 one.done(0, why);
 
                 return false;
@@ -291,7 +291,7 @@ bool began(const std::shared_ptr<Flying>& fly) {
 // Puts the operation `fly` in flight on the reactor `held` and starts it, under the reactor's
 // lock: a close then either refuses it here or cancels it after it started. A request on a closed
 // socket, one whose awaiter is gone, and one on a socket the port refused are refused.
-void launched(Reactor& held, const std::shared_ptr<Flying>& fly) {
+void launch(Reactor& held, const std::shared_ptr<Flying>& fly) {
     const Handle which = fly->one->held;
     int why = 0;
 
@@ -311,7 +311,7 @@ void launched(Reactor& held, const std::shared_ptr<Flying>& fly) {
 
                 held.flying.erase(&fly->over);
                 --held.counted[which];
-                sweeping(held, which);
+                close_when_idle(held, which);
 
                 return;
             }
@@ -325,7 +325,7 @@ void launched(Reactor& held, const std::shared_ptr<Flying>& fly) {
 // datagram says so; an accept that failed closes its socket; a cancelled operation was taken back
 // or its socket closed, which a request hears as a closed connection. A write not all out goes
 // on.
-void ended(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD much, int code) {
+void finish_operation(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD much, int code) {
     Doing& one = *fly->one;
 
     if (code == WSA_OPERATION_ABORTED) code = aborted();
@@ -339,7 +339,7 @@ void ended(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD much, int co
             return;
         }
 
-        if (one.kind == Step::meeting) ending(std::exchange(one.made, nothing));
+        if (one.kind == Step::meeting) close_socket(std::exchange(one.made, nothing));
 
         one.done(one.kind == Step::putting ? one.much : 0, code);
 
@@ -380,7 +380,7 @@ void ended(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD much, int co
             auto next = std::make_shared<Flying>();
 
             next->one = fly->one;
-            launched(held, next);
+            launch(held, next);
 
             return;
         }
@@ -391,7 +391,7 @@ void ended(Reactor& held, const std::shared_ptr<Flying>& fly, DWORD much, int co
 // the lock and ends it outside it; the operation stops counting only then, since the socket must
 // stay open while its end is read. Without a port there is no reactor, and requests are refused.
 Reactor::Reactor() {
-    starting();
+    start_sockets();
 
     port = ::CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 1);
 
@@ -441,13 +441,13 @@ Reactor::Reactor() {
                 if (code == 0) code = static_cast<int>(::GetLastError());
             }
 
-            ended(*this, fly, much, code);
+            finish_operation(*this, fly, much, code);
 
             const std::lock_guard<std::mutex> kept{guard};
 
             if (const auto found = counted.find(which); found != counted.end() && found->second > 0) --found->second;
 
-            sweeping(*this, which);
+            close_when_idle(*this, which);
         }
     }};
 }
@@ -481,7 +481,7 @@ Reactor::~Reactor() {
         if (over == nullptr) continue;
 
         if (const auto found = flying.find(over); found != flying.end()) {
-            if (found->second->one->kind == Step::meeting) ending(std::exchange(found->second->one->made, nothing));
+            if (found->second->one->kind == Step::meeting) close_socket(std::exchange(found->second->one->made, nothing));
 
             flying.erase(found);
         }
@@ -493,7 +493,7 @@ Reactor::~Reactor() {
 
     flying.clear();
 
-    for (const Handle one : leaving) ending(one);
+    for (const Handle one : leaving) close_socket(one);
 
     if (port != nullptr) ::CloseHandle(port);
 }
@@ -520,7 +520,7 @@ void submit(std::shared_ptr<Doing> one) {
     auto fly = std::make_shared<Flying>();
 
     fly->one = std::move(one);
-    launched(*held, fly);
+    launch(*held, fly);
 }
 
 // Asks the system to cancel the request `one`, when its awaiter goes before it ended. The system
@@ -544,13 +544,13 @@ bool withdraw(const std::shared_ptr<Doing>& one) {
 
 // Hands the socket `one` over to be closed once nothing of its is in flight. Called with its last
 // holder, so nobody starts anything on it any more.
-void retiring(Handle one) {
+void retire(Handle one) {
     if (one == nothing) return;
 
     Reactor* held = standing.load();
 
     if (held == nullptr) {
-        ending(one);
+        close_socket(one);
 
         return;
     }
@@ -558,7 +558,7 @@ void retiring(Handle one) {
     const std::lock_guard<std::mutex> kept{held->guard};
 
     held->leaving.insert(one);
-    sweeping(*held, one);
+    close_when_idle(*held, one);
 }
 
 // Cancels what is in flight on the socket `one`, whose ends come through the port, and shuts its
@@ -572,7 +572,7 @@ void forget(Handle one) {
         (void)::CancelIoEx(reinterpret_cast<HANDLE>(one), nullptr);
     }
 
-    shutting(one);
+    shut_down(one);
 }
 
 // How many sockets have something in flight now.

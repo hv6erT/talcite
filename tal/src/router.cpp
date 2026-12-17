@@ -115,7 +115,7 @@ std::optional<Address> routed(std::string_view table) {
 Task<Address> gateway() {
     co_return co_await platform::offloaded([]() -> Address {
 #ifdef _WIN32
-        netting::starting();
+        netting::start_sockets();
 
         const std::uint8_t toward[4]{8, 8, 8, 8};
         DWORD public_one = 0;
@@ -157,7 +157,7 @@ Task<Address> leaving(Address toward) {
     if (toward.port() == 0) toward.set_port(9);
 
     co_return co_await platform::offloaded([toward]() -> Address {
-        netting::starting();
+        netting::start_sockets();
 
         const netting::Handle one = netting::opened(toward.family(), false);
 
@@ -169,7 +169,7 @@ Task<Address> leaving(Address toward) {
 
         Address made = netting::joined(one, toward) ? netting::named(one, false) : Address{};
 
-        netting::ending(one);
+        netting::close_socket(one);
 
         if (!made.held()) throw Trouble{Kind::missing, "No way leads to " + toward.text() + ".", toward.spelled()};
 

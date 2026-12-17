@@ -73,7 +73,7 @@ WebKitUserContentFilter* local_only = nullptr;
 }
 
 // The frame of `sort` with `id` and `payload` written; a program that hears no more ends us.
-void said(Sort sort, std::uint32_t id, Bytes payload = {}) {
+void send(Sort sort, std::uint32_t id, Bytes payload = {}) {
     Frame frame;
 
     frame.sort = sort;
@@ -86,11 +86,11 @@ void said(Sort sort, std::uint32_t id, Bytes payload = {}) {
 }
 
 // The question `id` failed with `trouble`.
-void failed(std::uint32_t id, const Trouble& trouble) { said(Sort::failed, id, rendering::failed_with(trouble)); }
+void answer_failure(std::uint32_t id, const Trouble& trouble) { send(Sort::failed, id, rendering::failed_with(trouble)); }
 
 // Said before any hello: the engine cannot work here, for `why`; then the end.
 [[noreturn]] void unavailable(const std::string& why) {
-    failed(0, Trouble{Kind::unsupported, why});
+    answer_failure(0, Trouble{Kind::unsupported, why});
     gone(0);
 }
 
@@ -138,12 +138,12 @@ bool allowed(const View& view, std::string_view uri) {
 }
 
 // What `view` refused for `reason` (the protocol's number), at `uri`, told.
-void refused(const View& view, std::uint8_t reason, const char* uri) {
-    said(Sort::refused, 0, rendering::refused_with(rendering::Refused{view.number, reason, bounded(uri)}));
+void tell_refusal(const View& view, std::uint8_t reason, const char* uri) {
+    send(Sort::refused, 0, rendering::refused_with(rendering::Refused{view.number, reason, bounded(uri)}));
 }
 
 // The state of `view` told: its title, address, loading and ways back and forward.
-void told(const View& view) {
+void tell_state(const View& view) {
     rendering::Changed made;
 
     made.view = view.number;
@@ -152,7 +152,7 @@ void told(const View& view) {
     made.loading = webkit_web_view_is_loading(view.web) != FALSE;
     made.back = webkit_web_view_can_go_back(view.web) != FALSE;
     made.forward = webkit_web_view_can_go_forward(view.web) != FALSE;
-    said(Sort::changed, 0, rendering::changed_with(made));
+    send(Sort::changed, 0, rendering::changed_with(made));
 }
 
 constexpr gint64 patience = 8 * G_USEC_PER_SEC;
@@ -163,22 +163,22 @@ struct Shooting {
     gint64 since = g_get_monotonic_time();
 };
 
-void shot_taken(GObject* source, GAsyncResult* result, gpointer data);
+void finish_shot(GObject* source, GAsyncResult* result, gpointer data);
 
-// The picture of the view `asked` names asked for again (`shot_taken` answers), or a trouble when
+// The picture of the view `asked` names asked for again (`finish_shot` answers), or a trouble when
 // the view is gone meanwhile.
 gboolean shot_again(gpointer data) {
     auto* asked = static_cast<Shooting*>(data);
     const auto found = views.find(asked->number);
 
     if (found == views.end()) {
-        failed(asked->id, Trouble{Kind::broken, "No picture of the page: the view is gone."});
+        answer_failure(asked->id, Trouble{Kind::broken, "No picture of the page: the view is gone."});
         delete asked;
 
         return G_SOURCE_REMOVE;
     }
 
-    webkit_web_view_get_snapshot(found->second->web, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr, shot_taken, asked);
+    webkit_web_view_get_snapshot(found->second->web, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr, finish_shot, asked);
 
     return G_SOURCE_REMOVE;
 }
@@ -188,14 +188,14 @@ gboolean shot_again(gpointer data) {
 // widget has its size, the page's compositor not yet its frame): it is asked again every 20 ms,
 // for up to eight seconds from the question (a busy machine may take that long; the program waits
 // ten for the answer, so the trouble comes from here and says why), and only then is it a trouble.
-void shot_taken(GObject* source, GAsyncResult* result, gpointer data) {
+void finish_shot(GObject* source, GAsyncResult* result, gpointer data) {
     std::unique_ptr<Shooting> asked{static_cast<Shooting*>(data)};
     GError* error = nullptr;
     GdkTexture* texture = webkit_web_view_get_snapshot_finish(WEBKIT_WEB_VIEW(source), result, &error);
     const auto found = views.find(asked->number);
 
     if (texture == nullptr || found == views.end()) {
-        failed(asked->id, Trouble{Kind::broken, std::string{"No picture of the page: "} + (error != nullptr ? error->message : "the view is gone.")});
+        answer_failure(asked->id, Trouble{Kind::broken, std::string{"No picture of the page: "} + (error != nullptr ? error->message : "the view is gone.")});
 
         if (error != nullptr) g_error_free(error);
 
@@ -217,7 +217,7 @@ void shot_taken(GObject* source, GAsyncResult* result, gpointer data) {
             return;
         }
 
-        failed(asked->id, Trouble{Kind::other, "The picture of the page is not of the view's size yet."});
+        answer_failure(asked->id, Trouble{Kind::other, "The picture of the page is not of the view's size yet."});
 
         return;
     }
@@ -236,7 +236,7 @@ void shot_taken(GObject* source, GAsyncResult* result, gpointer data) {
 
     for (std::uint32_t row = 0; row < high; ++row) made.bytes(std::span<const std::byte>{pixels + std::size_t{row} * stride, std::size_t{wide} * 4});
 
-    said(Sort::done, asked->id, made.done());
+    send(Sort::done, asked->id, made.done());
     g_bytes_unref(bytes);
     gdk_texture_downloader_free(downloader);
     g_object_unref(texture);
@@ -246,10 +246,10 @@ void shot_taken(GObject* source, GAsyncResult* result, gpointer data) {
 void load_changed(WebKitWebView*, WebKitLoadEvent event, gpointer data) {
     View& view = *static_cast<View*>(data);
 
-    told(view);
+    tell_state(view);
 
     if (event == WEBKIT_LOAD_FINISHED && view.loading) {
-        said(Sort::done, *view.loading);
+        send(Sort::done, *view.loading);
         view.loading.reset();
     }
 }
@@ -259,20 +259,20 @@ gboolean load_failed(WebKitWebView*, WebKitLoadEvent, gchar* uri, GError* error,
     View& view = *static_cast<View*>(data);
 
     if (view.loading && !g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED)) {
-        failed(*view.loading, Trouble{Kind::broken, std::string{"The page "} + uri + " did not load: " + error->message});
+        answer_failure(*view.loading, Trouble{Kind::broken, std::string{"The page "} + uri + " did not load: " + error->message});
         view.loading.reset();
     } else if (view.loading && g_error_matches(error, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)) {
-        failed(*view.loading, Trouble{Kind::refused, "The view may not go there."});
+        answer_failure(*view.loading, Trouble{Kind::refused, "The view may not go there."});
         view.loading.reset();
     }
 
-    told(view);
+    tell_state(view);
 
     return TRUE;
 }
 
 // The title or the address changed: told.
-void notified(GObject*, GParamSpec*, gpointer data) { told(*static_cast<View*>(data)); }
+void follow_property(GObject*, GParamSpec*, gpointer data) { tell_state(*static_cast<View*>(data)); }
 
 // Where the view goes and what it takes: a page only where its Browsing allows, no new windows,
 // nothing it cannot show (a download); each refusal told.
@@ -282,7 +282,7 @@ gboolean deciding(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDe
     if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
         WebKitURIRequest* request = webkit_navigation_action_get_request(webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision)));
 
-        refused(view, 0, webkit_uri_request_get_uri(request));
+        tell_refusal(view, 0, webkit_uri_request_get_uri(request));
         webkit_policy_decision_ignore(decision);
 
         return TRUE;
@@ -294,7 +294,7 @@ gboolean deciding(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDe
 
         if (uri != nullptr && allowed(view, uri)) return FALSE;
 
-        refused(view, 1, uri);
+        tell_refusal(view, 1, uri);
         webkit_policy_decision_ignore(decision);
 
         return TRUE;
@@ -304,7 +304,7 @@ gboolean deciding(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDe
         WebKitResponsePolicyDecision* response = WEBKIT_RESPONSE_POLICY_DECISION(decision);
 
         if (!webkit_response_policy_decision_is_mime_type_supported(response)) {
-            refused(view, 2, webkit_uri_request_get_uri(webkit_response_policy_decision_get_request(response)));
+            tell_refusal(view, 2, webkit_uri_request_get_uri(webkit_response_policy_decision_get_request(response)));
             webkit_policy_decision_ignore(decision);
 
             return TRUE;
@@ -322,7 +322,7 @@ gboolean dialog(WebKitWebView* web, WebKitScriptDialog* script, gpointer data) {
 
     if (type == WEBKIT_SCRIPT_DIALOG_PROMPT) webkit_script_dialog_prompt_set_text(script, "");
 
-    refused(*static_cast<View*>(data), 3, webkit_web_view_get_uri(web));
+    tell_refusal(*static_cast<View*>(data), 3, webkit_web_view_get_uri(web));
 
     return TRUE;
 }
@@ -330,7 +330,7 @@ gboolean dialog(WebKitWebView* web, WebKitScriptDialog* script, gpointer data) {
 // A request for a permission (place, camera, notifications and the like) denied, and told.
 gboolean permission(WebKitWebView* web, WebKitPermissionRequest* request, gpointer data) {
     webkit_permission_request_deny(request);
-    refused(*static_cast<View*>(data), 4, webkit_web_view_get_uri(web));
+    tell_refusal(*static_cast<View*>(data), 4, webkit_web_view_get_uri(web));
 
     return TRUE;
 }
@@ -338,25 +338,25 @@ gboolean permission(WebKitWebView* web, WebKitPermissionRequest* request, gpoint
 // A choice of files to send cancelled, and told.
 gboolean choosing(WebKitWebView* web, WebKitFileChooserRequest* request, gpointer data) {
     webkit_file_chooser_request_cancel(request);
-    refused(*static_cast<View*>(data), 5, webkit_web_view_get_uri(web));
+    tell_refusal(*static_cast<View*>(data), 5, webkit_web_view_get_uri(web));
 
     return TRUE;
 }
 
 // A download that started anyway cancelled, and told.
-void downloading(WebKitNetworkSession*, WebKitDownload* download, gpointer data) {
+void cancel_download(WebKitNetworkSession*, WebKitDownload* download, gpointer data) {
     webkit_download_cancel(download);
-    refused(*static_cast<View*>(data), 2, webkit_uri_request_get_uri(webkit_download_get_request(download)));
+    tell_refusal(*static_cast<View*>(data), 2, webkit_uri_request_get_uri(webkit_download_get_request(download)));
 }
 
 // The process of the page ended (its memory, a crash): the view lost, told; its opening fails.
-void terminated(WebKitWebView*, WebKitWebProcessTerminationReason, gpointer data) {
+void lose_page(WebKitWebView*, WebKitWebProcessTerminationReason, gpointer data) {
     View& view = *static_cast<View*>(data);
 
-    if (view.loading) failed(*view.loading, Trouble{Kind::broken, "The process of the page ended."});
+    if (view.loading) answer_failure(*view.loading, Trouble{Kind::broken, "The process of the page ended."});
 
     view.loading.reset();
-    said(Sort::lost, 0, rendering::Writing().u32(view.number).done());
+    send(Sort::lost, 0, rendering::Writing().u32(view.number).done());
 }
 
 // A new web view asked by the page: none.
@@ -378,9 +378,9 @@ void navigate(const Frame& frame) {
     view->height = from.u32();
     from.ended();
 
-    if (views.contains(view->number)) return failed(frame.id, Trouble{Kind::other, "A view of that number is open."});
+    if (views.contains(view->number)) return answer_failure(frame.id, Trouble{Kind::other, "A view of that number is open."});
 
-    if (!allowed(*view, address)) return failed(frame.id, Trouble{Kind::refused, "The view may not go there."});
+    if (!allowed(*view, address)) return answer_failure(frame.id, Trouble{Kind::refused, "The view may not go there."});
 
     view->session = webkit_network_session_new_ephemeral();
 
@@ -427,15 +427,15 @@ void navigate(const Frame& frame) {
 
     g_signal_connect(view->web, "load-changed", G_CALLBACK(load_changed), held);
     g_signal_connect(view->web, "load-failed", G_CALLBACK(load_failed), held);
-    g_signal_connect(view->web, "notify::title", G_CALLBACK(notified), held);
-    g_signal_connect(view->web, "notify::uri", G_CALLBACK(notified), held);
+    g_signal_connect(view->web, "notify::title", G_CALLBACK(follow_property), held);
+    g_signal_connect(view->web, "notify::uri", G_CALLBACK(follow_property), held);
     g_signal_connect(view->web, "decide-policy", G_CALLBACK(deciding), held);
     g_signal_connect(view->web, "script-dialog", G_CALLBACK(dialog), held);
     g_signal_connect(view->web, "permission-request", G_CALLBACK(permission), held);
     g_signal_connect(view->web, "run-file-chooser", G_CALLBACK(choosing), held);
-    g_signal_connect(view->web, "web-process-terminated", G_CALLBACK(terminated), held);
+    g_signal_connect(view->web, "web-process-terminated", G_CALLBACK(lose_page), held);
     g_signal_connect(view->web, "create", G_CALLBACK(created), held);
-    g_signal_connect(view->session, "download-started", G_CALLBACK(downloading), held);
+    g_signal_connect(view->session, "download-started", G_CALLBACK(cancel_download), held);
     gtk_window_present(GTK_WINDOW(view->window));
     gtk_widget_allocate(GTK_WIDGET(view->web), static_cast<int>(view->width), static_cast<int>(view->height), -1, nullptr);
 
@@ -448,7 +448,7 @@ void navigate(const Frame& frame) {
 // which has GTK compute its size from what the page requests. Without it the toplevel keeps its
 // first size (no backend recomputes it on a request of its child), and the next layout of the
 // window puts the page back to that size, whatever was allocated to it in between.
-void presented(const View& view) {
+void present(const View& view) {
     GdkSurface* surface = gtk_native_get_surface(GTK_NATIVE(view.window));
 
     if (surface == nullptr || !GDK_IS_TOPLEVEL(surface)) return;
@@ -469,14 +469,14 @@ gboolean ticked(gpointer data) {
     const auto sized = [&view](int wide, int high) { return static_cast<std::uint32_t>(wide) == view.width && static_cast<std::uint32_t>(high) == view.height; };
 
     if (!sized(gtk_widget_get_width(widget), gtk_widget_get_height(widget)) || surface == nullptr || !sized(gdk_surface_get_width(surface), gdk_surface_get_height(surface))) {
-        if (++view.ticks % 50 == 0) presented(view);
+        if (++view.ticks % 50 == 0) present(view);
 
         return G_SOURCE_CONTINUE;
     }
 
     view.ticking = 0;
 
-    if (view.sizing) said(Sort::done, *view.sizing);
+    if (view.sizing) send(Sort::done, *view.sizing);
 
     view.sizing.reset();
 
@@ -489,13 +489,13 @@ struct Acting {
 };
 
 // An input done by the helper: answered, a file to send refused and told.
-void acted(GObject* source, GAsyncResult* result, gpointer data) {
+void finish_input(GObject* source, GAsyncResult* result, gpointer data) {
     const std::unique_ptr<Acting> asked{static_cast<Acting*>(data)};
     GError* error = nullptr;
     JSCValue* value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, &error);
 
     if (value == nullptr) {
-        failed(asked->id, Trouble{Kind::broken, std::string{"The input did not reach the page: "} + (error != nullptr ? error->message : "?")});
+        answer_failure(asked->id, Trouble{Kind::broken, std::string{"The input did not reach the page: "} + (error != nullptr ? error->message : "?")});
 
         if (error != nullptr) g_error_free(error);
 
@@ -510,14 +510,14 @@ void acted(GObject* source, GAsyncResult* result, gpointer data) {
 
     const auto found = views.find(asked->number);
 
-    if (upload && found != views.end()) refused(*found->second, 5, webkit_web_view_get_uri(found->second->web));
+    if (upload && found != views.end()) tell_refusal(*found->second, 5, webkit_web_view_get_uri(found->second->web));
 
-    said(Sort::done, asked->id);
+    send(Sort::done, asked->id);
 }
 
 // `script` run by the helper's world in `view`, answering `id` when done.
-void helped(View& view, std::uint32_t id, const std::string& script) {
-    webkit_web_view_evaluate_javascript(view.web, script.data(), static_cast<gssize>(script.size()), world, nullptr, nullptr, acted, new Acting{id, view.number});
+void run_helper(View& view, std::uint32_t id, const std::string& script) {
+    webkit_web_view_evaluate_javascript(view.web, script.data(), static_cast<gssize>(script.size()), world, nullptr, nullptr, finish_input, new Acting{id, view.number});
 }
 
 // `text` as a string of JavaScript, quoted and escaped.
@@ -558,7 +558,7 @@ View* found(std::uint32_t id, std::uint32_t number) {
 
     if (at != views.end()) return at->second.get();
 
-    failed(id, Trouble{Kind::missing, "No such view."});
+    answer_failure(id, Trouble{Kind::missing, "No such view."});
 
     return nullptr;
 }
@@ -571,7 +571,7 @@ const char* key_name(std::uint8_t named) {
 }
 
 // A frame of the program done: answered, or failed with what went wrong.
-void handled(const Frame& frame) {
+void handle_frame(const Frame& frame) {
     try {
         rendering::Reading from{frame.payload};
 
@@ -582,7 +582,7 @@ void handled(const Frame& frame) {
 
                 if (view == nullptr) return;
 
-                webkit_web_view_get_snapshot(view->web, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr, shot_taken, new Shooting{frame.id, view->number});
+                webkit_web_view_get_snapshot(view->web, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr, finish_shot, new Shooting{frame.id, view->number});
 
                 return;
             }
@@ -595,13 +595,13 @@ void handled(const Frame& frame) {
                 view->height = from.u32();
                 from.ended();
 
-                if (view->sizing) failed(*view->sizing, Trouble{Kind::other, "Another size was asked."});
+                if (view->sizing) answer_failure(*view->sizing, Trouble{Kind::other, "Another size was asked."});
 
                 view->sizing = frame.id;
                 gtk_widget_set_size_request(GTK_WIDGET(view->web), static_cast<int>(view->width), static_cast<int>(view->height));
                 gtk_window_set_default_size(GTK_WINDOW(view->window), static_cast<int>(view->width), static_cast<int>(view->height));
                 gtk_widget_allocate(GTK_WIDGET(view->web), static_cast<int>(view->width), static_cast<int>(view->height), -1, nullptr);
-                presented(*view);
+                present(*view);
                 view->ticks = 0;
 
                 if (view->ticking == 0) view->ticking = g_timeout_add(10, ticked, view);
@@ -615,7 +615,7 @@ void handled(const Frame& frame) {
                     View& view = *at->second;
 
                     for (const std::optional<std::uint32_t>& waiting : {view.loading, view.sizing})
-                        if (waiting) failed(*waiting, Trouble{Kind::broken, "The view was closed."});
+                        if (waiting) answer_failure(*waiting, Trouble{Kind::broken, "The view was closed."});
 
                     if (view.ticking != 0) g_source_remove(view.ticking);
 
@@ -626,7 +626,7 @@ void handled(const Frame& frame) {
                     views.erase(at);
                 }
 
-                return said(Sort::done, frame.id);
+                return send(Sort::done, frame.id);
             }
             case Sort::go: {
                 View* view = found(frame.id, from.u32());
@@ -640,7 +640,7 @@ void handled(const Frame& frame) {
 
                     from.ended();
 
-                    if (!allowed(*view, address)) return failed(frame.id, Trouble{Kind::refused, "The view may not go there."});
+                    if (!allowed(*view, address)) return answer_failure(frame.id, Trouble{Kind::refused, "The view may not go there."});
 
                     webkit_web_view_load_uri(view->web, address.c_str());
                 } else {
@@ -650,10 +650,10 @@ void handled(const Frame& frame) {
                     else if (how == rendering::Going::forward) webkit_web_view_go_forward(view->web);
                     else if (how == rendering::Going::reload) webkit_web_view_reload(view->web);
                     else if (how == rendering::Going::stop) webkit_web_view_stop_loading(view->web);
-                    else return failed(frame.id, Trouble{Kind::other, "No such way."});
+                    else return answer_failure(frame.id, Trouble{Kind::other, "No such way."});
                 }
 
-                return said(Sort::done, frame.id);
+                return send(Sort::done, frame.id);
             }
             case Sort::click:
             case Sort::wheel: {
@@ -669,7 +669,7 @@ void handled(const Frame& frame) {
 
                 const std::string call = frame.sort == Sort::click ? "tal.click(" : "tal.wheel(";
 
-                return helped(*view, frame.id, call + number(x / zoom) + "," + number(y / zoom) + ")");
+                return run_helper(*view, frame.id, call + number(x / zoom) + "," + number(y / zoom) + ")");
             }
             case Sort::key: {
                 View* view = found(frame.id, from.u32());
@@ -682,7 +682,7 @@ void handled(const Frame& frame) {
 
                 from.ended();
 
-                return helped(*view, frame.id, "tal.key(" + literal(key_name(named)) + "," + std::to_string(letter) + "," + std::to_string(mods) + ")");
+                return run_helper(*view, frame.id, "tal.key(" + literal(key_name(named)) + "," + std::to_string(letter) + "," + std::to_string(mods) + ")");
             }
             case Sort::type: {
                 View* view = found(frame.id, from.u32());
@@ -693,7 +693,7 @@ void handled(const Frame& frame) {
 
                 from.ended();
 
-                return helped(*view, frame.id, "tal.type(" + literal(text) + ")");
+                return run_helper(*view, frame.id, "tal.type(" + literal(text) + ")");
             }
             case Sort::zoom: {
                 View* view = found(frame.id, from.u32());
@@ -704,19 +704,19 @@ void handled(const Frame& frame) {
 
                 from.ended();
 
-                if (!(factor >= 0.25 && factor <= 5)) return failed(frame.id, Trouble{Kind::other, "A zoom out of range."});
+                if (!(factor >= 0.25 && factor <= 5)) return answer_failure(frame.id, Trouble{Kind::other, "A zoom out of range."});
 
                 webkit_web_view_set_zoom_level(view->web, factor);
 
-                return said(Sort::done, frame.id);
+                return send(Sort::done, frame.id);
             }
             case Sort::open:
             case Sort::render:
-            case Sort::close: return failed(frame.id, Trouble{Kind::unsupported, "WebKitGTK renders no documents."});
-            default: return failed(frame.id, Trouble{Kind::unsupported, "A question this engine does not know."});
+            case Sort::close: return answer_failure(frame.id, Trouble{Kind::unsupported, "WebKitGTK renders no documents."});
+            default: return answer_failure(frame.id, Trouble{Kind::unsupported, "A question this engine does not know."});
         }
     } catch (const Trouble& why) {
-        failed(frame.id, why);
+        answer_failure(frame.id, why);
     }
 }
 
@@ -731,7 +731,7 @@ gboolean heard(gint fd, GIOCondition, gpointer) {
     unframing.add(std::span<const std::byte>{buffer, static_cast<std::size_t>(got)});
 
     try {
-        while (std::optional<Frame> frame = unframing.next()) handled(*frame);
+        while (std::optional<Frame> frame = unframing.next()) handle_frame(*frame);
     } catch (const Trouble&) {
         gone(2);
     }
@@ -740,7 +740,7 @@ gboolean heard(gint fd, GIOCondition, gpointer) {
 }
 
 // The filter of the network made: the hello said, the program heard from now on.
-void filtered(GObject* source, GAsyncResult* result, gpointer) {
+void finish_filter(GObject* source, GAsyncResult* result, gpointer) {
     GError* error = nullptr;
 
     local_only = webkit_user_content_filter_store_save_finish(WEBKIT_USER_CONTENT_FILTER_STORE(source), result, &error);
@@ -753,7 +753,7 @@ void filtered(GObject* source, GAsyncResult* result, gpointer) {
     hello.engine = "WebKitGTK " + std::to_string(webkit_get_major_version()) + "." + std::to_string(webkit_get_minor_version()) + "." +
                    std::to_string(webkit_get_micro_version());
     hello.abilities = rendering::pages | rendering::scripts | rendering::network;
-    said(Sort::hello, 0, rendering::greeted(hello));
+    send(Sort::hello, 0, rendering::greeted(hello));
     g_unix_fd_add(0, G_IO_IN, heard, nullptr);
 }
 
@@ -771,7 +771,7 @@ std::filesystem::path runtime() {
 
 // The folders of our runs that ended swept away: ours, real folders (no links), whose lock
 // nobody holds.
-void swept(const std::filesystem::path& base) {
+void sweep_runs(const std::filesystem::path& base) {
     std::error_code wrong;
 
     for (const auto& entry : std::filesystem::directory_iterator{base, wrong}) {
@@ -830,7 +830,7 @@ int main() {
 
     const std::filesystem::path base = runtime();
 
-    swept(base);
+    sweep_runs(base);
 
     std::string made = (base / (std::string{prefix} + "XXXXXX")).string();
 
@@ -897,7 +897,7 @@ int main() {
     GBytes* source = g_bytes_new(rules.data(), rules.size());
     WebKitUserContentFilterStore* store = webkit_user_content_filter_store_new((folder / "filters").c_str());
 
-    webkit_user_content_filter_store_save(store, "local-only", source, nullptr, filtered, nullptr);
+    webkit_user_content_filter_store_save(store, "local-only", source, nullptr, finish_filter, nullptr);
     g_bytes_unref(source);
 
     GMainLoop* loop = g_main_loop_new(nullptr, FALSE);

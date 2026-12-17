@@ -153,7 +153,7 @@ std::wstring widened(const std::string& said) {
 
 // Starts Winsock once, before the first call of anything; it is never cleaned up, since the
 // library does not know who else uses sockets, and the system cleans up when the process ends.
-void starting() {
+void start_sockets() {
     std::call_once(once, [] {
         WSADATA data{};
 
@@ -215,7 +215,7 @@ std::string spoken(int code) {
 #else
 
 // Nothing to start outside Windows.
-void starting() {}
+void start_sockets() {}
 
 // The code of the last failed call of sockets (`errno`).
 int amiss() { return errno; }
@@ -295,7 +295,7 @@ Address facing(const void* from) { return seen(*static_cast<const sockaddr_stora
 // `nothing` on failure. A local socket is of a stream only, everywhere. On IPv6 it takes IPv4 too,
 // and writing to a socket the other side closed never kills the program with SIGPIPE.
 Handle opened(Family family, bool stream) {
-    starting();
+    start_sockets();
 
     if (family == Family::local && !stream) return nothing;
 
@@ -341,7 +341,7 @@ Handle opened(Family family, bool stream) {
 }
 
 // Closes the socket `one`; `nothing` is let be.
-void ending(Handle one) {
+void close_socket(Handle one) {
     if (one == nothing) return;
 
 #ifdef _WIN32
@@ -392,7 +392,7 @@ Address named(Handle one, bool peer) {
 
 // Lets a server bind its port again at once after a close, past TIME_WAIT; not on Windows, where
 // the option means taking over another's port.
-void sharing(Handle one) {
+void allow_reuse(Handle one) {
 #ifndef _WIN32
     const int yes = 1;
 
@@ -403,7 +403,7 @@ void sharing(Handle one) {
 }
 
 // Lets `one` send to the broadcast address, or not (`given`).
-void broadcasting(Handle one, bool given) {
+void set_broadcast(Handle one, bool given) {
     const int yes = given ? 1 : 0;
 
     (void)::setsockopt(one, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&yes), sizeof yes);
@@ -509,7 +509,7 @@ int refusal(const Address& where) {
 #endif
 
 // Removes the file of the local socket at `where`; a file already gone is let be.
-void removed(const Address& where) {
+void remove_socket_file(const Address& where) {
     if (where.family() != Family::local) return;
 
 #ifdef _WIN32
@@ -524,7 +524,7 @@ namespace {
 // Removes the file of a local socket at `where` left by a program that is gone: only when a connect
 // to it is refused, since a connect that succeeds means someone listens there, and any other answer
 // leaves the file for the bind to refuse.
-void reaped(const Address& where) {
+void reap_socket_file(const Address& where) {
     sockaddr_storage told{};
     const int much = filled(where, told);
     const Handle probe = opened(Family::local, true);
@@ -534,7 +534,7 @@ void reaped(const Address& where) {
     const int made = ::connect(probe, reinterpret_cast<sockaddr*>(&told), much);
     const int why = made == 0 ? 0 : amiss();
 
-    ending(probe);
+    close_socket(probe);
 
     if (made == 0) return;
 
@@ -544,7 +544,7 @@ void reaped(const Address& where) {
     const bool dead = why == ECONNREFUSED;
 #endif
 
-    if (dead) removed(where);
+    if (dead) remove_socket_file(where);
 }
 
 }
@@ -556,7 +556,7 @@ bool listening(Handle one, const Address& where, int waiting) {
     sockaddr_storage told{};
     const int much = filled(where, told);
 
-    if (where.family() == Family::local) reaped(where);
+    if (where.family() == Family::local) reap_socket_file(where);
 
     if (::bind(one, reinterpret_cast<sockaddr*>(&told), much) != 0) return false;
 
@@ -674,7 +674,7 @@ bool underway() {
 }
 
 // Shuts both directions of `one`, which does not give its number back to the system.
-void shutting(Handle one) {
+void shut_down(Handle one) {
     if (one == nothing) return;
 
 #ifdef _WIN32
@@ -774,7 +774,7 @@ std::string looked_amiss(int code) {
 // none), in the system's order; blocks, so it runs on the io pool. Throws `Trouble`
 // for a name nobody knows or one without addresses.
 std::vector<Address> looked(const std::string& host, std::uint16_t port, Family family) {
-    starting();
+    start_sockets();
 
     if (family == Family::local) throw Trouble{::tal::Kind::unsupported, "A name has no local address.", host};
 
@@ -824,7 +824,7 @@ namespace tal::net {
 // Throws `Trouble` for anything else, a name too: names are for `resolve`. A zero inside the text
 // is refused, since the system would read only up to it.
 Address::Address(std::string_view text, std::uint16_t port) {
-    netting::starting();
+    netting::start_sockets();
 
     std::string said{text};
 

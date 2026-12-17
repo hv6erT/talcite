@@ -248,7 +248,7 @@ Bytes exported(BCRYPT_KEY_HANDLE key) {
 }
 
 // Throws `Trouble` unless the key has 32 bytes (AES-256) and the nonce 12 (GCM).
-void checked(const Bytes& key, const Bytes& nonce) {
+void check_sizes(const Bytes& key, const Bytes& nonce) {
     if (key.size() != 32) throw Trouble{Kind::other, "An AES-256 key has 32 bytes."};
 
     if (nonce.size() != 12) throw Trouble{Kind::other, "An AES-GCM nonce has 12 bytes."};
@@ -311,7 +311,7 @@ public:
     // `plain` sealed with AES-256-GCM under `key` and `nonce`, `extra` authenticated with it: the
     // ciphertext and then the tag of 16 bytes.
     [[nodiscard]] Bytes sealed(const Bytes& key, const Bytes& nonce, const Bytes& extra, const Bytes& plain) override {
-        checked(key, nonce);
+        check_sizes(key, nonce);
 
         Key handle;
 
@@ -342,7 +342,7 @@ public:
     // What `sealed` made, opened with `key`, `nonce` and `extra`; nothing when it is shorter than
     // the tag or anything was changed, the tag included.
     [[nodiscard]] std::optional<Bytes> opened(const Bytes& key, const Bytes& nonce, const Bytes& extra, const Bytes& sealed) override {
-        checked(key, nonce);
+        check_sizes(key, nonce);
 
         if (sealed.size() < tag) return std::nullopt;
 
