@@ -481,11 +481,11 @@ TRIAL("Debug: changing the tree while it is laid out is refused, and the next fr
 
         bad.children().add<Label>("x");
 
-        THREW((void)top->frame());
+        THREW((void)top->make_frame());
 
         top->children().remove(bad);
 
-        (void)top->frame();
+        (void)top->make_frame();
         OUGHT(!top->due());
     }
 }

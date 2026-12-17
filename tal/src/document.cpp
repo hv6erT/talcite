@@ -115,7 +115,7 @@ Document::Document(Port<Clock> time, Port<Processes> processes) : time_(std::mov
             if (one.key.code() != Code::f12 || !mods.ctrl || mods.alt || mods.shift) return;
 
             one.take();
-            inspected();
+            show_inspector();
         },
         Phase::capture));
 #endif
