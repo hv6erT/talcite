@@ -118,7 +118,7 @@ protected:
     void paint(Canvas& onto) const override;
 };
 
-// A button of the strip of a menu (`Menu::strip`), in the classes "menu" and "strip": the icon of
+// A button of the strip of a menu (`Menu::set_strip`), in the classes "menu" and "strip": the icon of
 // its action alone, in its middle. It is enabled as its action is; the mouse over it gives it the
 // focus, a click, Enter or the space bar runs its action, ← and → go to the enabled buttons beside
 // it (round the ends).
@@ -488,7 +488,7 @@ void Menu::add_separator() { (void)add_above_strip(std::make_shared<Separator>()
 // Puts the buttons of `actions` at the foot of the menu, in a strip of their own under a line, each
 // its action's icon alone (the strip there was goes; none for no actions). ↓ from the last position
 // goes into the strip and ↑ out of it; the positions added later stand above it.
-void Menu::strip(std::vector<std::shared_ptr<Action>> actions) {
+void Menu::set_strip(std::vector<std::shared_ptr<Action>> actions) {
     if (strip_ != nullptr) {
         const std::shared_ptr<Node> gone = children().remove(*strip_);
 
@@ -766,7 +766,7 @@ void MenuBar::open(std::size_t which) {
     auto drop = std::make_shared<Drop>(*this);
 
     (void)drop->children().add(title.menu);
-    drop->anchor(layers->local(Spot{at.at.x, at.at.y + 1}));
+    drop->set_anchor(layers->local(Spot{at.at.x, at.at.y + 1}));
 
     root_ = which;
     drops_.push_back(drop);
@@ -847,7 +847,7 @@ void MenuBar::open_submenu(Menu& one, const Node& beside) {
     auto drop = std::make_shared<Drop>(*this);
 
     (void)drop->children().add(one.shared_from_this());
-    drop->anchor(layers->local(Spot{box.at.x + box.size.wide, screened(beside).at.y - 1}));
+    drop->set_anchor(layers->local(Spot{box.at.x + box.size.wide, screened(beside).at.y - 1}));
 
     drops_.push_back(drop);
 

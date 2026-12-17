@@ -232,8 +232,8 @@ struct Shown {
 
             terminal = &column.children().add<Terminal>(what, kept, tal::Port<tal::Processes>{hands}, tal::Port<tal::Clipboard>{board});
             other = &column.children().add<Other>();
-            terminal->share(tal::Share{1, 0});
-            other->share(tal::Share{1, 0});
+            terminal->set_share(tal::Share{1, 0});
+            other->set_share(tal::Share{1, 0});
         } else {
             terminal = &catcher->children().add<Terminal>(what, kept, tal::Port<tal::Processes>{hands}, tal::Port<tal::Clipboard>{board});
         }

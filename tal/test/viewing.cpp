@@ -898,12 +898,12 @@ TRIAL("Scroll: the thumb shows and moves the view") {
     tal::Column& column = document.children().add<tal::Column>();
     Row& row = column.children().add<Row>();
 
-    row.share(Share{1, 0});
+    row.set_share(Share{1, 0});
 
     List& list = row.children().add<List>(rows);
     tal::Button& other = column.children().add<tal::Button>(std::make_shared<tal::Action>("x"));
 
-    list.share(Share{1, 0});
+    list.set_share(Share{1, 0});
     scene.show(document);
     list.focus();
 
@@ -1059,7 +1059,7 @@ TRIAL("Scroll: a new size, then the view moving back") {
     Row& row = document.children().add<Row>();
     List& list = row.children().add<List>(rows);
 
-    list.share(Share{1, 0});
+    list.set_share(Share{1, 0});
 
     Scroll& bar = row.children().add<Scroll>(list);
 
@@ -1103,7 +1103,7 @@ TRIAL("List: what it leaves to the nodes above") {
     auto rows = std::make_shared<Rows>(10);
     List& list = catcher.children().add<List>(rows);
 
-    list.share(Share{1, 0});
+    list.set_share(Share{1, 0});
     scene.show(document);
     other.focus();
     scene.click({2, 1});
@@ -1309,8 +1309,8 @@ TRIAL("List: a new size keeps the view in the rows and the current row in the vi
     tal::Label& label = column.children().add<tal::Label>("top");
     List& other = column.children().add<List>(std::make_shared<Rows>(18));
 
-    column.share(Share{1, 0});
-    other.share(Share{1, 0});
+    column.set_share(Share{1, 0});
+    other.set_share(Share{1, 0});
     (void)row.children().add<Scroll>(other);
     scene.show(document);
 
@@ -1333,7 +1333,7 @@ TRIAL("Scroll: a new size, then rows bringing the thumb back") {
     Row& row = document.children().add<Row>();
     List& list = row.children().add<List>(rows);
 
-    list.share(Share{1, 0});
+    list.set_share(Share{1, 0});
     (void)row.children().add<Scroll>(list);
     scene.show(document);
     scene.resize(Size{8, 11});

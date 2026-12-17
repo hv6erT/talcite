@@ -54,7 +54,7 @@ public:
 
     void resize(Size size);
 
-    void pixels(Size cell) { pixels_ = cell; }
+    void set_pixels(Size cell) { pixels_ = cell; }
 
     [[nodiscard]] Size size() const { return size_; }
 

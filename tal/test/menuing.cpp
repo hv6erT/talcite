@@ -152,7 +152,7 @@ struct Program {
         bar->add("Help", U'H').add(about);
 
         button = &column.children().add<tal::Button>(press);
-        column.children().add<Node>().share(tal::Share{1, 0});
+        column.children().add<Node>().set_share(tal::Share{1, 0});
         keys = &column.children().add<KeyBar>();
 
         scene.show(document);
@@ -745,7 +745,7 @@ TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and 
     program.undo->set_icon("i.undo");
     tal::Menu& file = *program.file;
 
-    file.strip({program.cut, program.paste, program.undo});
+    file.set_strip({program.cut, program.paste, program.undo});
     file.add(program.about);
     program.opened(0);
 
@@ -800,11 +800,11 @@ TRIAL("Menu: a strip of icons at the foot, its buttons stepped through, run and 
     OUGHT(!program.bar->opened());
     SAME(program.ran, (std::vector<std::string>{"Undo", "Cut"}));
 
-    file.strip({});
+    file.set_strip({});
     program.opened(0);
 
     OUGHT(begins(program.scene.row(8), "└───────────────┘"));
-    OUGHT(throws<std::invalid_argument>([&file] { file.strip({nullptr}); }));
+    OUGHT(throws<std::invalid_argument>([&file] { file.set_strip({nullptr}); }));
 }
 
 // A menu taller than the room shows the positions that fit; the others get no row and no focus.
@@ -895,17 +895,17 @@ TRIAL("Window: an anchor, moved back to fit, after a seat; Layers: the screen co
 
     Column& inner = column.children().add<Column>();
 
-    inner.share(tal::Share{1, 0});
+    inner.set_share(tal::Share{1, 0});
     (void)inner.children().add<Label>("middle");
 
     Layers& layers = inner.children().add<Layers>();
 
-    layers.share(tal::Share{1, 0});
+    layers.set_share(tal::Share{1, 0});
 
     auto made = std::make_shared<Window>();
 
     made->children().add<Label>("abcd");
-    made->anchor(Spot{3, 2});
+    made->set_anchor(Spot{3, 2});
 
     Window& window = layers.open(made);
 
@@ -914,42 +914,42 @@ TRIAL("Window: an anchor, moved back to fit, after a seat; Layers: the screen co
     OUGHT(window.anchor() == std::optional<Spot>{Spot{3, 2}});
     OUGHT(window.area() == (Area{{3, 2}, {6, 3}}));
 
-    window.anchor(Spot{17, 9});
+    window.set_anchor(Spot{17, 9});
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{14, 5}, {6, 3}}));
     SAME(window.above(), 0);
 
-    window.anchor(Spot{17, 7});
+    window.set_anchor(Spot{17, 7});
     scene.wait(0ms);
-    window.anchor(Spot{17, 7}, 2);
+    window.set_anchor(Spot{17, 7}, 2);
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{14, 2}, {6, 3}}));
     SAME(window.above(), 2);
 
-    window.anchor(Spot{17, 7}, -4);
+    window.set_anchor(Spot{17, 7}, -4);
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{14, 5}, {6, 3}}));
     SAME(window.above(), 0);
 
-    window.anchor(Spot{17, 4}, 2);
+    window.set_anchor(Spot{17, 4}, 2);
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{14, 4}, {6, 3}}));
 
-    window.anchor(Spot{17, 7}, 6);
+    window.set_anchor(Spot{17, 7}, 6);
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{14, 5}, {6, 3}}));
 
-    window.anchor(Spot{-3, -2});
+    window.set_anchor(Spot{-3, -2});
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{0, 0}, {6, 3}}));
 
-    window.seat(Area{{1, 1}, {4, 2}});
+    window.set_seat(Area{{1, 1}, {4, 2}});
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{1, 1}, {4, 2}}));
@@ -960,8 +960,8 @@ TRIAL("Window: an anchor, moved back to fit, after a seat; Layers: the screen co
     OUGHT(window.area() == (Area{{0, 0}, {20, 8}}));
 
     window.full = false;
-    window.seat(std::nullopt);
-    window.anchor(std::nullopt);
+    window.set_seat(std::nullopt);
+    window.set_anchor(std::nullopt);
     scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{7, 2}, {6, 3}}));

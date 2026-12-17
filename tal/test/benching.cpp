@@ -313,7 +313,7 @@ struct Viewed {
 
             tal::Table& table = panel.children().add<tal::Table>(one, columns);
 
-            table.share(tal::Share{1, 0});
+            table.set_share(tal::Share{1, 0});
             (void)panel.children().add<tal::Scroll>(table);
 
             if (left == nullptr) left = &table;

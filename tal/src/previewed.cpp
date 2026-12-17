@@ -40,7 +40,7 @@ public:
         said.add_class("reason");
 
         pager_ = &children().add<Pager>(text_);
-        pager_->share(Share{1, 0});
+        pager_->set_share(Share{1, 0});
         followed_ = pager_->on<Followed>([this](Followed& what) {
             Followed again{what.address};
 

@@ -115,7 +115,7 @@ struct Written {
     Written(std::shared_ptr<Text> given, Size size, std::shared_ptr<Undo> undo) : scene({.screen = size}), text(std::move(given)) {
         catcher = &document.children().add<Catcher>();
         editor = &catcher->children().add<Editor>(text, std::move(undo), tal::Port<tal::Clipboard>{board});
-        editor->share(tal::Share{1, 0});
+        editor->set_share(tal::Share{1, 0});
         scene.show(document);
         editor->focus();
         scene.wait(0ms);
@@ -1182,8 +1182,8 @@ TRIAL("Editor: dragging out of it") {
     const auto text = std::make_shared<Text>("0\n1\n2\n3\n4\n5\n6\n7\n8\n9");
     Editor& editor = row.children().add<Editor>(text);
 
-    row.share(tal::Share{1, 0});
-    editor.share(tal::Share{1, 0});
+    row.set_share(tal::Share{1, 0});
+    editor.set_share(tal::Share{1, 0});
     scene.show(document);
     editor.set_first(3);
     scene.wait(0ms);
@@ -1516,7 +1516,7 @@ TRIAL("Editor: a press takes the focus") {
     tal::Field& field = column.children().add<tal::Field>("f");
     Editor& editor = column.children().add<Editor>(std::make_shared<Text>("abc"));
 
-    editor.share(tal::Share{1, 0});
+    editor.set_share(tal::Share{1, 0});
     scene.show(document);
     field.focus();
     scene.wait(0ms);

@@ -30,7 +30,7 @@ public:
 
     [[nodiscard]] bool running() const;
 
-    void pace(double scale);
+    void set_pace(double scale);
 
     [[nodiscard]] double pace() const;
 
@@ -66,7 +66,7 @@ public:
 
     [[nodiscard]] bool running() const { return ticking_.running(); }
 
-    void pace(double scale) { ticking_.pace(scale); }
+    void set_pace(double scale) { ticking_.set_pace(scale); }
 
     [[nodiscard]] double pace() const { return ticking_.pace(); }
 

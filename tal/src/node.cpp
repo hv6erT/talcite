@@ -289,7 +289,7 @@ bool Node::focusable() const {
 // otherwise `least` and a part of what is left in proportion to its weight; one that `yields`
 // gives up its place when the room is short, the highest first. A negative weight, least or yields
 // counts as zero. The parent lays its children out again.
-void Node::share(Share how) {
+void Node::set_share(Share how) {
     how = Share{std::max(how.weight, 0), std::max(how.least, 0), std::max(how.yields, 0)};
 
     if (how == share_) return;

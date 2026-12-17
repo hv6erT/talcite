@@ -486,7 +486,7 @@ void Reel::counting() {
 
 // Learns the count of lines from whoever read the document to its end from a known line, as a page
 // does when its last row ends the document.
-void Reel::counted(std::size_t lines) {
+void Reel::learn_count(std::size_t lines) {
     if (!counted_) counted_ = lines;
 }
 
@@ -564,7 +564,7 @@ std::optional<std::string_view> Lines::read(Offset at, std::size_t much, std::si
 }
 
 // Nothing: the text counts its lines.
-void Lines::counted(std::size_t lines) { (void)lines; }
+void Lines::learn_count(std::size_t lines) { (void)lines; }
 
 // Nothing: the text counts its lines.
 void Lines::counting() {}

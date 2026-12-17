@@ -201,7 +201,7 @@ TRIAL("Following: a click on an address in a label tells Followed, and the docum
         Catcher& catcher = shown.document.children().add<Catcher>();
         tal::Label& label = catcher.children().add<tal::Label>("see https://x.pl here");
 
-        label.share(tal::Share{1, 0});
+        label.set_share(tal::Share{1, 0});
         label.marks = std::vector<Mark>{Mark{4, 16, {}, "https://x.pl"}};
         shown.listen(label);
         shown.show();
@@ -387,8 +387,8 @@ TRIAL("Following: a new sheet on a live document restyles every window, its fram
 
     lower->children().add<tal::Label>("pod spodem");
     upper->children().add<tal::Label>("na wierzchu");
-    lower->seat(tal::Area{{0, 0}, {20, 6}});
-    upper->seat(tal::Area{{10, 4}, {20, 6}});
+    lower->set_seat(tal::Area{{0, 0}, {20, 6}});
+    upper->set_seat(tal::Area{{10, 4}, {20, 6}});
     (void)layers.open(lower);
     (void)layers.open(upper);
     shown.show();
@@ -423,7 +423,7 @@ TRIAL("Following: a node describes its tree, and in a debug build Ctrl+F12 shows
     label.set_id("name");
     label.add_class("big");
     reader.set_id("reader");
-    reader.share(tal::Share{1, 0});
+    reader.set_share(tal::Share{1, 0});
     shown.hooks.add(shown.document.on<tal::KeyEvent>([&fell](tal::KeyEvent& one) { fell.push_back(one.key.code()); }));
     shown.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [
         {"select": "label.big", "style": {"ink": "#ffff00", "paper": "#000080", "bold": true}}], "glyphs": {}})"));

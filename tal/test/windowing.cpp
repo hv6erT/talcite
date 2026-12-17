@@ -487,7 +487,7 @@ TRIAL("Form: a caption bar across its top edge, lit while it is on top") {
 
     auto upper = std::make_shared<Form>("Up");
 
-    upper->seat(Area{{0, 8}, {8, 3}});
+    upper->set_seat(Area{{0, 8}, {8, 3}});
 
     Form& above = static_cast<Form&>(program.layers->open(upper));
 
@@ -510,8 +510,8 @@ TRIAL("Form: a caption bar across its top edge, lit while it is on top") {
     auto one = std::make_shared<Window>("One");
     auto two = std::make_shared<Window>("Two");
 
-    one->seat(Area{{0, 0}, {6, 3}});
-    two->seat(Area{{8, 0}, {6, 3}});
+    one->set_seat(Area{{0, 0}, {6, 3}});
+    two->set_seat(Area{{8, 0}, {6, 3}});
 
     Window& first = program.layers->open(one);
     Window& second = program.layers->open(two);
@@ -531,7 +531,7 @@ TRIAL("Form: its shadow dims the letters under it and survives their repaint") {
     auto beneath = std::make_shared<Window>();
 
     beneath->add_class("screen");
-    beneath->seat(Area{{6, 1}, {2, 1}});
+    beneath->set_seat(Area{{6, 1}, {2, 1}});
 
     Label& letters = beneath->children().add<Label>("LL");
 
@@ -539,7 +539,7 @@ TRIAL("Form: its shadow dims the letters under it and survives their repaint") {
 
     auto made = std::make_shared<Form>("");
 
-    made->seat(Area{{0, 0}, {6, 3}});
+    made->set_seat(Area{{0, 0}, {6, 3}});
 
     (void)program.layers->open(made);
 
@@ -564,7 +564,7 @@ TRIAL("Document: a veil keeps the letters beneath it, in its look") {
     auto beneath = std::make_shared<Window>();
 
     beneath->add_class("screen");
-    beneath->seat(Area{{6, 1}, {3, 1}});
+    beneath->set_seat(Area{{6, 1}, {3, 1}});
 
     Label& letters = beneath->children().add<Label>("LLL");
 
@@ -575,11 +575,11 @@ TRIAL("Document: a veil keeps the letters beneath it, in its look") {
     auto solid = std::make_shared<Window>();
 
     veil->add_class("veil");
-    veil->seat(Area{{6, 1}, {1, 1}});
+    veil->set_seat(Area{{6, 1}, {1, 1}});
     plain->add_class("plain");
-    plain->seat(Area{{7, 1}, {1, 1}});
+    plain->set_seat(Area{{7, 1}, {1, 1}});
     solid->add_class("solid");
-    solid->seat(Area{{8, 1}, {1, 1}});
+    solid->set_seat(Area{{8, 1}, {1, 1}});
     program.document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "window.veil", "style": {"veil": true, "border": "none", "padding": 0, "under": true}},
         {"select": "window.plain", "style": {"veil": true, "border": "none", "padding": 0}}, {"select": "window.solid", "style": {"border": "none", "padding": 0}}], "glyphs": {}})"));
     (void)program.layers->open(veil);
@@ -614,7 +614,7 @@ TRIAL("Window: its size, a full one and a seated one") {
 
     OUGHT(window.measured(Limits{{0, 0}, {40, 12}}) == (Size{23, 3}));
 
-    window.seat(Area{{2, 1}, {8, 4}});
+    window.set_seat(Area{{2, 1}, {8, 4}});
     program.scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{2, 1}, {8, 4}}));
@@ -626,7 +626,7 @@ TRIAL("Window: its size, a full one and a seated one") {
     OUGHT(window.area() == (Area{{0, 0}, {40, 12}}));
 
     window.full = false;
-    window.seat(std::nullopt);
+    window.set_seat(std::nullopt);
     program.scene.wait(0ms);
 
     OUGHT(window.area() == (Area{{8, 4}, {23, 3}}));
@@ -640,8 +640,8 @@ TRIAL("Layers: modeless windows raised by a press, each keeping its focus") {
     auto a = std::make_shared<Window>("A");
     auto b = std::make_shared<Window>("B");
 
-    a->seat(Area{{0, 1}, {20, 5}});
-    b->seat(Area{{10, 3}, {20, 5}});
+    a->set_seat(Area{{0, 1}, {20, 5}});
+    b->set_seat(Area{{10, 3}, {20, 5}});
 
     tal::Column& in_a = a->children().add<tal::Column>();
     tal::Button& a1 = in_a.children().add<tal::Button>(program.action("A1"));
@@ -787,7 +787,7 @@ TRIAL("Window: no title without a frame, and the room it may take") {
     auto bare = std::make_shared<Window>("Hidden");
 
     bare->add_class("screen");
-    bare->seat(Area{{0, 2}, {20, 3}});
+    bare->set_seat(Area{{0, 2}, {20, 3}});
 
     (void)program.layers->open(bare);
 
@@ -818,7 +818,7 @@ TRIAL("Layers: seats count from the inside of the layers") {
     auto seated = std::make_shared<Window>("S");
     auto full = std::make_shared<Window>("F");
 
-    seated->seat(Area{{2, 1}, {6, 3}});
+    seated->set_seat(Area{{2, 1}, {6, 3}});
     full->full = true;
 
     Window& one = layers.open(seated);
@@ -946,8 +946,8 @@ TRIAL("Document: confining ends a capture outside, and a confinement leaving fre
     Grabber& outside = row.children().add<Grabber>();
     Grabber& inside = row.children().add<Grabber>();
 
-    outside.share(tal::Share{1, 0});
-    inside.share(tal::Share{1, 0});
+    outside.set_share(tal::Share{1, 0});
+    inside.set_share(tal::Share{1, 0});
 
     scene.show(document);
 
@@ -975,7 +975,7 @@ TRIAL("Window: a shadow comes and goes with its class and moves with the window"
 
     auto made = std::make_shared<Window>("W");
 
-    made->seat(Area{{2, 1}, {6, 3}});
+    made->set_seat(Area{{2, 1}, {6, 3}});
 
     Window& window = program.layers->open(made);
 
@@ -988,7 +988,7 @@ TRIAL("Window: a shadow comes and goes with its class and moves with the window"
 
     OUGHT(program.scene.at({8, 2}).look.faint);
 
-    window.seat(Area{{12, 1}, {6, 3}});
+    window.set_seat(Area{{12, 1}, {6, 3}});
     program.scene.wait(0ms);
 
     OUGHT(!program.scene.at({8, 2}).look.faint);

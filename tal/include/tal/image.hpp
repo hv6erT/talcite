@@ -41,9 +41,9 @@ public:
 
     [[nodiscard]] std::size_t frames() const { return frames_; }
 
-    void play(bool on);
+    void set_playing(bool on);
 
-    [[nodiscard]] bool play() const { return play_; }
+    [[nodiscard]] bool playing() const { return play_; }
 
     void show_still(std::size_t which);
 

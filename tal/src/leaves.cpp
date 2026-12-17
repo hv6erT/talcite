@@ -108,10 +108,10 @@ Leaves::Leaves(std::shared_ptr<docs::Document> document) : document_(std::move(d
                 case Code::down: set_top(top_ + 1); break;
                 case Code::left: set_left(stepped(left_, -static_cast<long long>(panned))); break;
                 case Code::right: set_left(left_ + panned); break;
-                case Code::pageup: single ? page(stepped(current_, -1)) : set_top(stepped(top_, -static_cast<long long>(page_rows))); break;
-                case Code::pagedown: single ? page(std::min(current_ + 1, last)) : set_top(top_ + page_rows); break;
-                case Code::home: page(0); break;
-                case Code::end: single ? page(last) : set_top(extent_); break;
+                case Code::pageup: single ? set_page(stepped(current_, -1)) : set_top(stepped(top_, -static_cast<long long>(page_rows))); break;
+                case Code::pagedown: single ? set_page(std::min(current_ + 1, last)) : set_top(top_ + page_rows); break;
+                case Code::home: set_page(0); break;
+                case Code::end: single ? set_page(last) : set_top(extent_); break;
                 default: return;
             }
         }
@@ -157,7 +157,7 @@ void Leaves::set_lights(std::vector<Light> given) {
 
 // Shows page `which` (the last when there are fewer) from its top, telling `Scrolled` when the
 // view moved and `Turned` when it is another page than before.
-void Leaves::page(std::size_t which) {
+void Leaves::set_page(std::size_t which) {
     if (pages_.empty()) return;
 
     which = std::min(which, pages_.size() - 1);

@@ -62,7 +62,7 @@ Window::Window(std::string named, Modal modal) : title(*this, Effect::layout, st
 
 // Stands the window at `where` in its layers, or, with nothing, at its anchor or in the middle in
 // the size of its content.
-void Window::seat(std::optional<Area> where) {
+void Window::set_seat(std::optional<Area> where) {
     if (where == seat_) return;
 
     seat_ = where;
@@ -73,8 +73,8 @@ void Window::seat(std::optional<Area> where) {
 // Stands the window with its corner at `at` in its layers, in the size of its content, moved left
 // as far as it must to fit. The `above` rows over `at` belong to the one it opens for, as a field
 // over its list: a window that does not fit under them stands over them when it fits there, and
-// otherwise moves up as far as it must. With nothing, as `seat` says.
-void Window::anchor(std::optional<Spot> at, int above) {
+// otherwise moves up as far as it must. With nothing, as `set_seat` says.
+void Window::set_anchor(std::optional<Spot> at, int above) {
     above = std::max(above, 0);
 
     if (at == anchor_ && above == above_) return;
@@ -251,7 +251,7 @@ void Layers::raise_previous() { raise_neighbour(true); }
 
 // Places every window: a full one over the whole inside, a seated one at its seat (from the
 // inside's corner), an anchored one at its anchor in the size of its content, moved back inside
-// where it would stick out or over the rows above its anchor (`Window::anchor`), the others in the
+// where it would stick out or over the rows above its anchor (`Window::set_anchor`), the others in the
 // middle in the size of their content, no larger than the inside without two columns on each side
 // and a row above and below.
 void Layers::arrange(Area inside) {
@@ -440,7 +440,7 @@ Form::Form(std::string named, Modal modal) : Window(std::move(named), modal) {
     Column& column = children().add<Column>(1);
 
     body_ = &column.children().add<Column>();
-    body_->share(Share{1, 0});
+    body_->set_share(Share{1, 0});
     answers_ = &column.children().add<Align>(Axis::horizontal, Edge::middle).children().add<Row>(1);
 }
 
@@ -589,7 +589,7 @@ Palette::Palette(std::vector<std::shared_ptr<Action>> actions, std::string named
     field_ = &column.children().add<Field>();
     table_ = &column.children().add<Table>(rows_, std::vector<Heading>{Heading{{}, Share{1, 10}, Edge::start}, Heading{{}, Share{0, keys}, Edge::end}});
     table_->heading = false;
-    table_->share(Share{1, 0});
+    table_->set_share(Share{1, 0});
 
     heard_.add(field_->on<Changed>([this](Changed& what) {
         if (what.of(field_->text)) sift();

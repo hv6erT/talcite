@@ -59,7 +59,7 @@ public:
 
     [[nodiscard]] std::size_t page() const { return current_; }
 
-    void page(std::size_t which);
+    void set_page(std::size_t which);
 
     [[nodiscard]] std::size_t left() const { return left_; }
 

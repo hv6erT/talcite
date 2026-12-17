@@ -139,7 +139,7 @@ bool Image::busy() const { return scope_.has_value() && scope_->busy(); }
 
 // Pausing freezes the frame on show, not the first one, so that the picture does not jump; playing
 // again goes on from it, its whole delay ahead of it.
-void Image::play(bool on) {
+void Image::set_playing(bool on) {
     if (play_ == on) return;
 
     play_ = on;

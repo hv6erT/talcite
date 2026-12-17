@@ -75,7 +75,7 @@ struct Laid {
     Block& block(Size want, Share how = {}) {
         Block& made = layout->children().template add<Block>(want);
 
-        made.share(how);
+        made.set_share(how);
 
         return made;
     }
@@ -231,7 +231,7 @@ TRIAL("Share: a new share lays the parent out again, negative parts count as zer
 
     OUGHT(two.area() == (Area{{2, 0}, {2, 1}}));
 
-    one.share(Share{1, 0});
+    one.set_share(Share{1, 0});
 
     OUGHT(laid.document.due());
 
@@ -240,7 +240,7 @@ TRIAL("Share: a new share lays the parent out again, negative parts count as zer
     OUGHT(one.area() == (Area{{0, 0}, {10, 1}}));
     OUGHT(two.area() == (Area{{10, 0}, {2, 1}}));
 
-    two.share(Share{-2, -5});
+    two.set_share(Share{-2, -5});
 
     OUGHT(two.share() == (Share{0, 0}));
 }

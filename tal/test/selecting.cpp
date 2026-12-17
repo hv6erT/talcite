@@ -73,7 +73,7 @@ struct Shown {
 
         (void)row.children().add<tal::Label>("> ");
         select = &row.children().add<Select>(std::move(options), chosen);
-        select->share(tal::Share{1, 0});
+        select->set_share(tal::Share{1, 0});
         hooks.add(select->on<tal::Changed>([this](tal::Changed& what) {
             if (what.of(select->chosen)) ++changes;
         }));

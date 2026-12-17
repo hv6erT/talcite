@@ -448,7 +448,7 @@ TRIAL("Image: frames step on the clock, pausing freezes, seeking sets the frame"
     SAME(shown.image.still(), std::size_t{0});
 
     shown.scene.wait(30ms);
-    shown.image.play(true);
+    shown.image.set_playing(true);
     shown.scene.wait(10ms);
 
     SAME(shown.image.still(), std::size_t{1});
@@ -467,13 +467,13 @@ TRIAL("Image: frames step on the clock, pausing freezes, seeking sets the frame"
     SAME(shown.image.still(), std::size_t{0});
 
     shown.scene.wait(40ms);
-    shown.image.play(false);
+    shown.image.set_playing(false);
     shown.scene.wait(1000ms);
 
-    OUGHT(!shown.image.play());
+    OUGHT(!shown.image.playing());
     SAME(shown.image.still(), std::size_t{1});
 
-    shown.image.play(true);
+    shown.image.set_playing(true);
     shown.scene.wait(99ms);
 
     SAME(shown.image.still(), std::size_t{1});

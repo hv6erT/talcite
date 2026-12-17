@@ -762,9 +762,9 @@ int main(int count, char** given) {
 
         if (key == tal::Key{U's'}) pendulum.step();
 
-        if (key == tal::Key{U'+'}) pendulum.pace(std::min(64.0, pendulum.pace() * 2));
+        if (key == tal::Key{U'+'}) pendulum.set_pace(std::min(64.0, pendulum.pace() * 2));
 
-        if (key == tal::Key{U'-'}) pendulum.pace(std::max(1.0 / 64, pendulum.pace() / 2));
+        if (key == tal::Key{U'-'}) pendulum.set_pace(std::max(1.0 / 64, pendulum.pace() / 2));
 
         if (key == tal::Key{U'f'}) {
             hold(false);

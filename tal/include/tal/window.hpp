@@ -27,11 +27,11 @@ public:
     Property<std::string> title;
     Property<bool> full{*this, Effect::layout, false};
 
-    void seat(std::optional<Area> where);
+    void set_seat(std::optional<Area> where);
 
     [[nodiscard]] std::optional<Area> seat() const { return seat_; }
 
-    void anchor(std::optional<Spot> at, int above = 0);
+    void set_anchor(std::optional<Spot> at, int above = 0);
 
     [[nodiscard]] std::optional<Spot> anchor() const { return anchor_; }
 

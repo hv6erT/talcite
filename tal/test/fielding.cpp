@@ -474,7 +474,7 @@ struct Remembering {
 
         (void)row.children().add<tal::Label>("> ");
         field = &row.children().add<HistoryField>(std::move(earlier));
-        field->share(tal::Share{1, 0});
+        field->set_share(tal::Share{1, 0});
         scene.show(document);
         field->focus();
         scene.wait(0ms);

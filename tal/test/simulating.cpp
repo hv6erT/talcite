@@ -44,7 +44,7 @@ TRIAL("Simulation: steps owed by real time at their pace, nothing paused, one st
     OUGHT(std::abs(falling.time() - 1.0) < 1e-12);
     OUGHT(falling.latest().height < 100);
 
-    falling.pace(2);
+    falling.set_pace(2);
     falling.advance(500ms);
     SOON(!falling.busy());
     SAME(falling.steps(), std::uint64_t{200});
@@ -64,7 +64,7 @@ TRIAL("Simulation: steps owed by real time at their pace, nothing paused, one st
     SAME(falling.latest().height, 1000.0);
     SAME(falling.steps(), std::uint64_t{201});
 
-    falling.pace(1);
+    falling.set_pace(1);
     falling.run(true);
     falling.advance(5ms);
     SOON(!falling.busy());
@@ -102,5 +102,5 @@ TRIAL("Simulation: a step slower than real time slows the simulation down; a ste
 
     THREW((tal::Simulation<int>{0, [](int&, double) {}, 0}));
     THREW((tal::Simulation<int>{0, [](int&, double) {}, std::nan("")}));
-    THREW(failing.pace(-1));
+    THREW(failing.set_pace(-1));
 }

@@ -141,7 +141,7 @@ public:
 
     [[nodiscard]] Area area() const { return area_; }
 
-    void share(Share how);
+    void set_share(Share how);
 
     [[nodiscard]] Share share() const { return share_; }
 

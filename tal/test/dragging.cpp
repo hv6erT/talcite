@@ -163,7 +163,7 @@ struct Orchard {
         left = &row.children().add<Basket>();
         right = &row.children().add<Basket>(true);
 
-        for (Node* one : {static_cast<Node*>(tree), static_cast<Node*>(left), static_cast<Node*>(right)}) one->share(tal::Share{1, 10});
+        for (Node* one : {static_cast<Node*>(tree), static_cast<Node*>(left), static_cast<Node*>(right)}) one->set_share(tal::Share{1, 10});
 
         scene.show(document);
         scene.wait(0ms);
@@ -352,11 +352,11 @@ TRIAL("Dragging: nothing outside a document, no empty load; spots of the screen 
     Document document{scene.time()};
     tal::Column& column = document.children().add<tal::Column>();
 
-    (void)column.children().add<Node>().share(tal::Share{1, 1});
+    (void)column.children().add<Node>().set_share(tal::Share{1, 1});
 
     Node& low = column.children().add<Node>();
 
-    low.share(tal::Share{1, 1});
+    low.set_share(tal::Share{1, 1});
     scene.show(document);
     scene.wait(0ms);
 
@@ -467,8 +467,8 @@ TRIAL("Dragging: a list under the load moves at its edges") {
     tal::List& list = row.children().add<tal::List>(std::make_shared<Numbers>(9));
     Tree& tree = row.children().add<Tree>("h");
 
-    list.share(tal::Share{1, 5});
-    tree.share(tal::Share{1, 5});
+    list.set_share(tal::Share{1, 5});
+    tree.set_share(tal::Share{1, 5});
     scene.show(document);
     scene.wait(0ms);
     tree.lift(std::make_shared<Apple>("h"));

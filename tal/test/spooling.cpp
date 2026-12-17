@@ -270,7 +270,7 @@ TRIAL("Spool: counting to the end") {
     SAME(tape.calls(), calls);
 
     one.counting();
-    one.counted(5);
+    one.learn_count(5);
 
     SAME(one.counted(), std::optional<std::size_t>{30000});
 }
@@ -757,7 +757,7 @@ TRIAL("Lines: the lines of a text, each with its end") {
     OUGHT(!one.stalled());
     OUGHT(!one.ordered().has_value());
 
-    one.counted(7);
+    one.learn_count(7);
     one.counting();
     one.screen(50);
     one.arrived(0, tal::bytes("x"));

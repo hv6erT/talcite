@@ -182,7 +182,7 @@ bool Ticking::running() const {
 
 // The pace: simulated seconds to a second of real time. Throws Trouble malformed for a pace that
 // is negative or not finite.
-void Ticking::pace(double scale) {
+void Ticking::set_pace(double scale) {
     if (!std::isfinite(scale) || scale < 0 || scale > 1e6) throw Trouble{Kind::malformed, "A pace that is negative, too large or not a finite number."};
 
     const std::lock_guard<std::mutex> lock{held_->mutex};

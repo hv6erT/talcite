@@ -375,7 +375,7 @@ TRIAL("Scene: frames follow while the document is due, and one never settling th
         if (++heard == 3) return;
 
         worded.text = std::string(static_cast<std::size_t>(heard), 'x');
-        worded.share(tal::Share{heard, 0});
+        worded.set_share(tal::Share{heard, 0});
     }));
 
     scene.show(document);
@@ -389,7 +389,7 @@ TRIAL("Scene: frames follow while the document is due, and one never settling th
     Worded& again = restless.children().add<Worded>();
     Hooks more;
 
-    more.add(restless.on<Arranged>([&again](Arranged&) { again.share(tal::Share{again.share().weight == 1 ? 2 : 1, 0}); }));
+    more.add(restless.on<Arranged>([&again](Arranged&) { again.set_share(tal::Share{again.share().weight == 1 ? 2 : 1, 0}); }));
 
     OUGHT(throws<std::logic_error>([&other, &restless] { other.show(restless); }));
     SAME(restless.framed(), std::uint64_t{17});

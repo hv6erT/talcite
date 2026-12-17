@@ -1552,7 +1552,7 @@ void Page::spread() {
         }
 
         if (!after) {
-            if (row.last) kept.spool->counted(next.line + 1);
+            if (row.last) kept.spool->learn_count(next.line + 1);
 
             return;
         }

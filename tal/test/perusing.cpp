@@ -394,7 +394,7 @@ TRIAL("Leaves: one page at a time, and back to the continuous layout at that pag
     SAME(shown.leaves.page(), std::size_t{498});
     OUGHT(shown.turned == (std::vector<std::size_t>{1, 499, 498}));
 
-    shown.leaves.page(1);
+    shown.leaves.set_page(1);
     shown.settled();
 
     shown.scene.press(tal::Key{U'v'});
@@ -545,7 +545,7 @@ TRIAL("Leaves: the current page, and a page asked for before the layout") {
 
     Shown early;
 
-    early.leaves.page(5);
+    early.leaves.set_page(5);
     early.settled();
 
     SAME(early.leaves.page(), std::size_t{5});
@@ -633,7 +633,7 @@ TRIAL("Leaves: a cell told late, an exception of another kind, a resize deep in 
     Shown shown;
 
     shown.settled();
-    shown.leaves.page(250);
+    shown.leaves.set_page(250);
     shown.settled();
 
     SAME(shown.leaves.top(), std::size_t{250 * 28});
@@ -748,7 +748,7 @@ TRIAL("Leaves: a lower limit, a turn that scrolls, two changes in one turn") {
     shown.scene.press(tal::Key{tal::Code::down});
     shown.settled();
     scrolled = 0;
-    shown.leaves.page(2);
+    shown.leaves.set_page(2);
     shown.settled();
 
     SAME(shown.leaves.top(), std::size_t{0});

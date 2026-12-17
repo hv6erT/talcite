@@ -28,7 +28,7 @@ public:
 
     void add_separator();
 
-    void strip(std::vector<std::shared_ptr<Action>> actions);
+    void set_strip(std::vector<std::shared_ptr<Action>> actions);
 
 protected:
     [[nodiscard]] Size measure(Limits room) const override;

@@ -1075,7 +1075,7 @@ TRIAL("App: a frame left due is followed at once, without waiting") {
     int heard = 0;
 
     rig.hooks.add(one.on<Arranged>([&one, &heard](Arranged&) {
-        if (++heard == 1) one.share(tal::Share{1, 0});
+        if (++heard == 1) one.set_share(tal::Share{1, 0});
     }));
 
     app.show(rig.document);

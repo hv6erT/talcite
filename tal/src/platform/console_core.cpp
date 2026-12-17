@@ -406,7 +406,7 @@ public:
         CONSOLE_FONT_INFO font{};
 
         if (GetCurrentConsoleFont(original_, FALSE, &font) != 0 && font.dwFontSize.X > 0 && font.dwFontSize.Y > 0)
-            screen_.pixels({font.dwFontSize.X, font.dwFontSize.Y});
+            screen_.set_pixels({font.dwFontSize.X, font.dwFontSize.Y});
     }
 
     // The old font comes back, at program exit and before the console is handed to a child

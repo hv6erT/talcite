@@ -53,7 +53,7 @@ public:
 
     [[nodiscard]] virtual std::optional<std::size_t> counted() const = 0;
 
-    virtual void counted(std::size_t lines) = 0;
+    virtual void learn_count(std::size_t lines) = 0;
 
     virtual void counting() = 0;
 
@@ -86,7 +86,7 @@ public:
 
     [[nodiscard]] std::optional<std::size_t> counted() const override { return counted_; }
 
-    void counted(std::size_t lines) override;
+    void learn_count(std::size_t lines) override;
 
     void counting() override;
 
@@ -188,7 +188,7 @@ public:
 
     [[nodiscard]] std::optional<std::size_t> counted() const override { return text_->lines(); }
 
-    void counted(std::size_t lines) override;
+    void learn_count(std::size_t lines) override;
 
     void counting() override;
 

@@ -102,7 +102,7 @@ Drop::Drop(Node& user, std::vector<std::string> rows, std::size_t current, std::
 
     holder.add_class("drop");
     holder.add_class(std::move(kind));
-    entries.share(Share{1, 0});
+    entries.set_share(Share{1, 0});
     entries.current = model->rows() == 0 ? 0 : std::min(current, model->rows() - 1);
 
     if (bar) (void)holder.children().add<Scroll>(entries);
@@ -155,7 +155,7 @@ bool Drop::dropped() {
 
     const int high = one->area().size.high;
 
-    anchor(layers->local(Spot{at.x, at.y + high}), high);
+    set_anchor(layers->local(Spot{at.x, at.y + high}), high);
     (void)layers->open(std::static_pointer_cast<Window>(shared_from_this()));
 
     return true;

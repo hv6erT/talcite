@@ -397,7 +397,7 @@ TRIAL("Console without VT: CPR, DA1, 16t and OSC 11 answer, DA2, APC and DCS sta
     SAME(one.answers(), std::string{"\x1b]11;rgb:0000/0000/8080\x1b\\\x1b[2;4R\x1b[?62;22c"});
     SAME(row(one, 0), std::u32string{});
 
-    one.pixels({8, 16});
+    one.set_pixels({8, 16});
     one.fed("\x1b[18t\x1b[16t");
 
     SAME(one.answers(), std::string{"\x1b[6;16;8t"});

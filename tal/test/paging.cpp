@@ -424,7 +424,7 @@ TRIAL("Pager: a scrollbar beside it") {
     Pager& pager = row.children().add<Pager>(std::make_shared<Text>(many(40)));
     tal::Scroll& bar = row.children().add<tal::Scroll>(pager);
 
-    pager.share(tal::Share{1, 0});
+    pager.set_share(tal::Share{1, 0});
     scene.show(document);
     scene.wait(0ms);
 
@@ -954,7 +954,7 @@ TRIAL("Pager: marks clicked, and the wheel at the edges") {
     std::vector<std::string> followed;
     Hooks hooks;
 
-    pager.share(tal::Share{1, 0});
+    pager.set_share(tal::Share{1, 0});
     pager.wrap = false;
     hooks.add(pager.on<Followed>([&followed](Followed& what) { followed.push_back(what.address); }));
     document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "pager:focus::found", "style": {"italic": true}}], "glyphs": {}})"));

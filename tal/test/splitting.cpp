@@ -458,8 +458,8 @@ TRIAL("Split: children that yield give up their place when the room is short") {
     const Hook heard = split.on<Resized>([&resized](Resized&) { ++resized; });
 
     split.least = 9;
-    one.share(Share{0, 0, 1});
-    three.share(Share{0, 0, 1});
+    one.set_share(Share{0, 0, 1});
+    three.set_share(Share{0, 0, 1});
     scene.show(document);
     scene.wait(0ms);
 
@@ -487,9 +487,9 @@ TRIAL("Split: children that yield give up their place when the room is short") {
 
     SAME(resized, std::size_t{0});
 
-    one.share(Share{0, 0, 2});
-    two.share(Share{0, 0, 1});
-    three.share(Share{});
+    one.set_share(Share{0, 0, 2});
+    two.set_share(Share{0, 0, 1});
+    three.set_share(Share{});
     scene.wait(0ms);
 
     SAME(lengths(split), (std::vector<int>{0, 0, 31}));
