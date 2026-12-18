@@ -464,8 +464,8 @@ void Decoder::set_following(bool on) { held_->following = on; }
 Decoder::~Decoder() = default;
 
 // The meanings of the bytes that came at `now`. What is unfinished waits for more bytes or for
-// `lapsed`.
-std::vector<Heard> Decoder::fed(std::string_view bytes, std::chrono::steady_clock::time_point now) {
+// `settle_lapsed`.
+std::vector<Heard> Decoder::feed(std::string_view bytes, std::chrono::steady_clock::time_point now) {
     std::vector<vt::Token> tokens;
 
     held_->reader.feed(bytes, now, tokens);
@@ -479,7 +479,7 @@ std::optional<std::chrono::steady_clock::time_point> Decoder::due() const { retu
 
 // What time has settled by `now`: Esc alone, Alt with the second byte of an unfinished escape and
 // the bytes after it, a paste closed by silence. Before `due()` it gives nothing.
-std::vector<Heard> Decoder::lapsed(std::chrono::steady_clock::time_point now) {
+std::vector<Heard> Decoder::settle_lapsed(std::chrono::steady_clock::time_point now) {
     std::vector<vt::Token> tokens;
 
     held_->reader.settle_lapsed(now, tokens);

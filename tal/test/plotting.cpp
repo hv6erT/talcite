@@ -362,7 +362,7 @@ TRIAL("Plotting: a plot on a raster, its frame sharp, its line broken where a va
     line.points = {Point{0, 5}, Point{4, 5}, Point{nan, nan}, Point{6, 5}, Point{10, 5}, Point{10, 30}};
     plot.series.push_back(line);
 
-    const Layout laid = plot.drawn(pen, font, Rect{Point{0, 0}, 240, 160});
+    const Layout laid = plot.draw(pen, font, Rect{Point{0, 0}, 240, 160});
     const tal::media::Pixels pixels = raster.pixels();
     const int left = static_cast<int>(std::round(laid.data.at.x));
     const int top = static_cast<int>(std::round(laid.data.at.y));
@@ -395,7 +395,7 @@ TRIAL("Plotting: a plot on a raster, its frame sharp, its line broken where a va
     plot.series.front().name = "wide";
     plot.legend = Corner::upper_left;
 
-    const Layout buried = plot.drawn(wide_pen, font, Rect{Point{0, 0}, 240, 160});
+    const Layout buried = plot.draw(wide_pen, font, Rect{Point{0, 0}, 240, 160});
 
     SAME(alpha(wide_raster.pixels(), static_cast<int>(buried.data.at.x + buried.data.wide / 2), static_cast<int>(buried.data.at.y + buried.data.high - 3)), 1.0);
     SAME(alpha(wide_raster.pixels(), 1, 1), 0.0);
@@ -429,7 +429,7 @@ TRIAL("Plotting: grid lines on single pixels at the ticks, marks around their po
     marks.points = {Point{3, 7}, Point{nan, 5}};
     plot.series.push_back(marks);
 
-    const Layout laid = plot.drawn(pen, font, Rect{Point{0, 0}, 300, 200});
+    const Layout laid = plot.draw(pen, font, Rect{Point{0, 0}, 300, 200});
     const tal::media::Pixels pixels = raster.pixels();
     const double bottom = laid.data.at.y + laid.data.high;
     const int row = static_cast<int>(laid.y.placed(1.5, bottom, laid.data.at.y));
@@ -485,14 +485,14 @@ TRIAL("Plotting: a dense line drawn with fewer segments looks as the line throug
 
     Raster thinned{tal::media::Size{400, 200}};
     Pen thin_pen{thinned};
-    const Layout laid = plot.drawn(thin_pen, font, Rect{Point{0, 0}, 400, 200});
+    const Layout laid = plot.draw(thin_pen, font, Rect{Point{0, 0}, 400, 200});
 
     plot.series.front().line = false;
 
     Raster whole{tal::media::Size{400, 200}};
     Pen whole_pen{whole};
 
-    (void)plot.drawn(whole_pen, font, Rect{Point{0, 0}, 400, 200});
+    (void)plot.draw(whole_pen, font, Rect{Point{0, 0}, 400, 200});
 
     tal::drawing::Path every;
     tal::drawing::Path inside;
@@ -527,7 +527,7 @@ TRIAL("Plotting: a dense line drawn with fewer segments looks as the line throug
     back.points = {Point{0.1, 0.9}, Point{0.9, 0.9}, Point{0.3, 0.9}};
     turning.series = {corner, back};
 
-    const Layout turned = turning.drawn(turns_pen, font, Rect{Point{0, 0}, 200, 200});
+    const Layout turned = turning.draw(turns_pen, font, Rect{Point{0, 0}, 200, 200});
     const tal::media::Pixels turned_pixels = turns.pixels();
     const auto inked = [&](double x, double y) { return alpha(turned_pixels, static_cast<int>(turned.x.placed(x, turned.data.at.x, turned.data.at.x + turned.data.wide)), static_cast<int>(turned.y.placed(y, turned.data.at.y + turned.data.high, turned.data.at.y))) > 0.3; };
 
@@ -741,7 +741,7 @@ TRIAL("Plotting: a cursor over the data reads the series under it in a box besid
         Raster raster{tal::media::Size{400, 240}};
         Pen pen{raster};
 
-        (void)one.drawn(pen, font, area);
+        (void)one.draw(pen, font, area);
 
         return raster.pixels();
     };
@@ -934,7 +934,7 @@ TRIAL("Plotting: bars on their feet side by side, stacked or over one another; s
         Raster raster{tal::media::Size{400, 300}};
         Pen pen{raster};
 
-        (void)made.drawn(pen, font, area);
+        (void)made.draw(pen, font, area);
 
         return raster.pixels();
     };
@@ -997,7 +997,7 @@ TRIAL("Plotting: bars on their feet side by side, stacked or over one another; s
     Raster log_raster{tal::media::Size{400, 300}};
     Pen log_pen{log_raster};
 
-    (void)logarithmic.drawn(log_pen, font, area);
+    (void)logarithmic.draw(log_pen, font, area);
     SAME(alpha(log_raster.pixels(), static_cast<int>(log_laid.x.placed(5, log_laid.data.at.x, log_laid.data.at.x + log_laid.data.wide)), static_cast<int>(log_laid.data.at.y + log_laid.data.high) - 3), 1.0);
 
     Plot stairs = plot;
@@ -1029,7 +1029,7 @@ TRIAL("Plotting: bars on their feet side by side, stacked or over one another; s
     Raster seams_raster{tal::media::Size{400, 300}};
     Pen seams_pen{seams_raster};
 
-    (void)seams.drawn(seams_pen, font, area);
+    (void)seams.draw(seams_pen, font, area);
 
     const int edge = static_cast<int>(seams_laid.x.placed(1, seams_laid.data.at.x, seams_laid.data.at.x + seams_laid.data.wide));
 
@@ -1267,7 +1267,7 @@ TRIAL("Plotting: a heat map in the colors of its field with its bar; contours ov
         Raster raster{tal::media::Size{400, 300}};
         Pen pen{raster};
 
-        (void)made.drawn(pen, font, area);
+        (void)made.draw(pen, font, area);
 
         return raster.pixels();
     };

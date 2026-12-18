@@ -70,7 +70,7 @@ struct Reader {
     bool spoiled = false;
 
     // One byte; zero past the end, which sets the flag.
-    std::uint8_t byte() {
+    std::uint8_t take_byte() {
         if (at >= what.size()) {
             spoiled = true;
 
@@ -83,9 +83,9 @@ struct Reader {
     // A little-endian 16-bit number, the byte order of every GIF field; a byte past the end counts
     // as zero.
     [[nodiscard]] unsigned word() {
-        const unsigned low = byte();
+        const unsigned low = take_byte();
 
-        return low | (static_cast<unsigned>(byte()) << 8);
+        return low | (static_cast<unsigned>(take_byte()) << 8);
     }
 
     // A view of the next `much` bytes. Past the end it returns nothing, moves to the end and sets
@@ -142,7 +142,7 @@ struct Control {
     Bytes made;
 
     while (true) {
-        const std::uint8_t much = from.byte();
+        const std::uint8_t much = from.take_byte();
 
         if (from.spoiled || much == 0) break;
 
@@ -396,10 +396,10 @@ void decode_gif(std::span<const std::byte> what, const Taking& each) {
 
     const unsigned wide = from.word();
     const unsigned high = from.word();
-    const std::uint8_t packed = from.byte();
+    const std::uint8_t packed = from.take_byte();
 
-    from.byte();
-    from.byte();
+    from.take_byte();
+    from.take_byte();
 
     if (from.spoiled || wide == 0 || high == 0) throw Trouble{Kind::malformed, "The header of the GIF is broken."};
 
@@ -428,12 +428,12 @@ void decode_gif(std::span<const std::byte> what, const Taking& each) {
     int disposal = 0;
 
     while (!from.spoiled) {
-        const std::uint8_t lead = from.byte();
+        const std::uint8_t lead = from.take_byte();
 
         if (from.spoiled || lead == ending) break;
 
         if (lead == extra) {
-            const std::uint8_t mark = from.byte();
+            const std::uint8_t mark = from.take_byte();
             const Bytes said = glued(from);
 
             if (mark == steering && said.size() >= 4) {
@@ -458,7 +458,7 @@ void decode_gif(std::span<const std::byte> what, const Taking& each) {
         const unsigned top = from.word();
         const unsigned across = from.word();
         const unsigned down = from.word();
-        const std::uint8_t flags = from.byte();
+        const std::uint8_t flags = from.take_byte();
 
         if (from.spoiled) break;
 
@@ -467,7 +467,7 @@ void decode_gif(std::span<const std::byte> what, const Taking& each) {
         if ((flags & 0x80) != 0) local = tabled(from, 2 << (flags & 7));
 
         const bool woven = (flags & 0x40) != 0;
-        const std::uint8_t least = from.byte();
+        const std::uint8_t least = from.take_byte();
         const Bytes codes = glued(from);
 
         // A truncated file is not an empty file. A file manager also looks at files being copied

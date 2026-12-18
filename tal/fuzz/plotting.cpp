@@ -185,7 +185,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 break;
             case 6: {
                 const Rect area{reading.point(), reading.number(), reading.number()};
-                const Layout laid = reading.byte() % 2 == 0 ? plot.laid(font, area) : plot.drawn(pen, font, area);
+                const Layout laid = reading.byte() % 2 == 0 ? plot.laid(font, area) : plot.draw(pen, font, area);
 
                 if (std::isfinite(area.at.x) && std::isfinite(area.wide) && laid.data.wide > std::max(0.0, area.wide) + 1e-6 * std::abs(area.wide)) std::terminate();
 

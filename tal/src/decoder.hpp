@@ -71,11 +71,11 @@ public:
     Decoder(Decoder&&) = delete;
     Decoder& operator=(Decoder&&) = delete;
 
-    [[nodiscard]] std::vector<Heard> fed(std::string_view bytes, std::chrono::steady_clock::time_point now);
+    [[nodiscard]] std::vector<Heard> feed(std::string_view bytes, std::chrono::steady_clock::time_point now);
 
     [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> due() const;
 
-    [[nodiscard]] std::vector<Heard> lapsed(std::chrono::steady_clock::time_point now);
+    [[nodiscard]] std::vector<Heard> settle_lapsed(std::chrono::steady_clock::time_point now);
 
     void set_pixel_cell(std::optional<Size> cell);
 

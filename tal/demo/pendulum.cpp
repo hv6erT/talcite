@@ -326,7 +326,7 @@ void draw_plots(Pen& pen, const tal::drawing::Font& font, const Areas& areas, co
     drifting.points = std::move(drifted);
     drift.series.push_back(std::move(drifting));
     pointing(drift, 0);
-    view.laid[0] = drift.drawn(pen, font, areas.plots[0]);
+    view.laid[0] = drift.draw(pen, font, areas.plots[0]);
 
     Plot turns;
     Series one;
@@ -346,7 +346,7 @@ void draw_plots(Pen& pen, const tal::drawing::Font& font, const Areas& areas, co
     turns.series.push_back(std::move(one));
     turns.series.push_back(std::move(two));
     pointing(turns, 1);
-    view.laid[1] = turns.drawn(pen, font, areas.plots[1]);
+    view.laid[1] = turns.draw(pen, font, areas.plots[1]);
 
     if (view.third == Third::map) {
         Plot map;
@@ -390,7 +390,7 @@ void draw_plots(Pen& pen, const tal::drawing::Font& font, const Areas& areas, co
         map.series.push_back(std::move(path));
         map.series.push_back(std::move(here));
         pointing(map, 2);
-        view.laid[2] = map.drawn(pen, font, areas.plots[2]);
+        view.laid[2] = map.draw(pen, font, areas.plots[2]);
 
         return;
     }
@@ -428,7 +428,7 @@ void draw_plots(Pen& pen, const tal::drawing::Font& font, const Areas& areas, co
         spread.series.push_back(std::move(counted));
         spread.series.push_back(std::move(here));
         pointing(spread, 2);
-        view.laid[2] = spread.drawn(pen, font, areas.plots[2]);
+        view.laid[2] = spread.draw(pen, font, areas.plots[2]);
 
         return;
     }
@@ -462,7 +462,7 @@ void draw_plots(Pen& pen, const tal::drawing::Font& font, const Areas& areas, co
     phase.series.push_back(std::move(portrait));
     phase.series.push_back(std::move(now));
     pointing(phase, 2);
-    view.laid[2] = phase.drawn(pen, font, areas.plots[2]);
+    view.laid[2] = phase.draw(pen, font, areas.plots[2]);
 }
 
 // The local time now as a part of a file's name: year, month, day, hours, minutes and seconds.

@@ -2018,7 +2018,7 @@ Layout Plot::laid(const Font& font, Rect area) const {
 // common powers, the titles (`draw_frame`), the bar of colors of the heat, the legend
 // (`draw_legend`) and the readout. Lines of one pixel stand on the middles of pixels, so that they
 // come out sharp. Returns the layout.
-Layout Plot::drawn(Pen& pen, const Font& font, Rect area) const {
+Layout Plot::draw(Pen& pen, const Font& font, Rect area) const {
     Laid laid = laying(*this, font, area);
 
     place_legend(*this, font, laid);

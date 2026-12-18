@@ -1390,7 +1390,7 @@ bool App::turn() {
 
         held.spare.clear();
 
-        held.hand_heard(held.decoder.fed(given, clock.now()));
+        held.hand_heard(held.decoder.feed(given, clock.now()));
     }
 
     // The first frame is drawn before waiting, because the wait may have no limit.
@@ -1443,7 +1443,7 @@ bool App::turn() {
 
     const auto now = clock.now();
 
-    if (!given.empty()) held.hand_heard(held.decoder.fed(given, now));
+    if (!given.empty()) held.hand_heard(held.decoder.feed(given, now));
 
     // The size is checked at every turn: the window may have changed just now, and with it the
     // cell, when the terminal zoomed.
@@ -1455,7 +1455,7 @@ bool App::turn() {
     }
 
     // The decoder's time has come: the Esc was alone, or the paste lost its end.
-    if (const auto settling = held.decoder.due(); settling && now >= *settling) held.hand_heard(held.decoder.lapsed(now));
+    if (const auto settling = held.decoder.due(); settling && now >= *settling) held.hand_heard(held.decoder.settle_lapsed(now));
 
     if (held.onto == nullptr) return held.running;
 

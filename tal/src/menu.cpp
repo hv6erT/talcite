@@ -472,7 +472,7 @@ void Menu::add(std::shared_ptr<Action> one) {
 
 // Adds a position shown as `text` with `letter` that opens a submenu beside it, and gives the
 // submenu, empty, to be filled.
-Menu& Menu::sub(std::string text, std::optional<char32_t> letter) {
+Menu& Menu::add_submenu(std::string text, std::optional<char32_t> letter) {
     auto made = std::make_shared<Menu>();
 
     made->bar_ = bar_;

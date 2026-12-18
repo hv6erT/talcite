@@ -157,7 +157,7 @@ private:
     }
 
     // Steps past white space; whether there was any.
-    bool spaced() {
+    bool skip_space() {
         const std::size_t from = at_;
 
         while (at_ < text_.size() && spacy(text_[at_])) ++at_;
@@ -291,7 +291,7 @@ private:
         std::vector<Attribute> made;
 
         while (true) {
-            const bool space = spaced();
+            const bool space = skip_space();
 
             if (at_ >= text_.size() || text_[at_] == '>' || text_[at_] == '/' || text_[at_] == '?') return made;
 
@@ -302,9 +302,9 @@ private:
             Attribute one;
 
             one.name = name();
-            spaced();
+            skip_space();
             expect("=");
-            spaced();
+            skip_space();
 
             if (at_ >= text_.size() || (text_[at_] != '"' && text_[at_] != '\'')) throw Trouble{::tal::Kind::malformed, located("an attribute's value in quotes is expected")};
 
@@ -443,7 +443,7 @@ private:
 
             if (lowered == "xml") throw Trouble{::tal::Kind::malformed, located("the declaration stands only at the start")};
 
-            if (!spaced() && !text_.substr(at_).starts_with("?>")) throw Trouble{::tal::Kind::malformed, located("white space is expected after an instruction's target")};
+            if (!skip_space() && !text_.substr(at_).starts_with("?>")) throw Trouble{::tal::Kind::malformed, located("white space is expected after an instruction's target")};
 
             append_lines(made.value, until("?>", "an instruction"));
 
@@ -479,7 +479,7 @@ private:
 
                 if (name() != made.name) throw Trouble{::tal::Kind::malformed, located("the closing tag is not of \"" + made.name + "\"")};
 
-                spaced();
+                skip_space();
                 expect(">");
 
                 return made;

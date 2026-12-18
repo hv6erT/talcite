@@ -745,7 +745,7 @@ Gunzip::Gunzip(Gunzip&& other) noexcept = default;
 Gunzip& Gunzip::operator=(Gunzip&& other) noexcept = default;
 
 // What `given`, the next bytes of the stream, unpack to.
-Bytes Gunzip::fed(std::span<const std::byte> given) { return held_->inflater.feed(given); }
+Bytes Gunzip::feed(std::span<const std::byte> given) { return held_->inflater.feed(given); }
 
 // Whether the stream fed so far ends where a member ends.
 bool Gunzip::ended() const { return held_->inflater.ended(); }

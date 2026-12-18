@@ -107,13 +107,13 @@ struct Ear {
     std::chrono::steady_clock::time_point now{};
 
     // What the bytes mean, fed at the current moment.
-    [[nodiscard]] std::string heard(std::string_view bytes) { return told(decoder.fed(bytes, now)); }
+    [[nodiscard]] std::string heard(std::string_view bytes) { return told(decoder.feed(bytes, now)); }
 
     // What time settled once `by` has passed.
     [[nodiscard]] std::string after(std::chrono::milliseconds by) {
         now += by;
 
-        return told(decoder.lapsed(now));
+        return told(decoder.settle_lapsed(now));
     }
 
     // Whether the decoder waits for time to settle something.
@@ -558,7 +558,7 @@ TRIAL("Decoder: feeding byte by byte gives the same values as feeding whole") {
     std::vector<Heard> pieces;
 
     for (const char each : said) {
-        std::vector<Heard> some = bytes.decoder.fed(std::string_view{&each, 1}, bytes.now);
+        std::vector<Heard> some = bytes.decoder.feed(std::string_view{&each, 1}, bytes.now);
 
         pieces.insert(pieces.end(), some.begin(), some.end());
     }
@@ -591,7 +591,7 @@ TRIAL("Decoder: every value reaches the document as its event") {
     hooks.add(sheet.on<tal::WindowFocused>([&among](tal::WindowFocused&) { among.push_back("window focused"); }));
     hooks.add(sheet.on<tal::WindowBlurred>([&among](tal::WindowBlurred&) { among.push_back("window blurred"); }));
 
-    const std::vector<Heard> all = ear.decoder.fed("q\x1b[1;5A\x1b[<2;4;3M\x1b[<67;1;1M\x1b[6;20;10t\x1b[200~x\x1b[201~\x1b[I\x1b[O", ear.now);
+    const std::vector<Heard> all = ear.decoder.feed("q\x1b[1;5A\x1b[<2;4;3M\x1b[<67;1;1M\x1b[6;20;10t\x1b[200~x\x1b[201~\x1b[I\x1b[O", ear.now);
 
     SAME(all.size(), std::size_t{8});
 
@@ -606,7 +606,7 @@ TRIAL("Decoder: SGR reports in pixels (1016) give the cell of the pixel and the 
 
     ear.decoder.set_pixel_cell(Size{10, 20});
 
-    const std::vector<Heard> all = ear.decoder.fed("\x1b[<0;35;41M\x1b[<64;1;1M\x1b[<0;0;5M", ear.now);
+    const std::vector<Heard> all = ear.decoder.feed("\x1b[<0;35;41M\x1b[<64;1;1M\x1b[<0;0;5M", ear.now);
 
     SAME(all.size(), std::size_t{2});
 
@@ -624,7 +624,7 @@ TRIAL("Decoder: SGR reports in pixels (1016) give the cell of the pixel and the 
 
     ear.decoder.set_pixel_cell(Size{0, 20});
 
-    const std::vector<Heard> cells = ear.decoder.fed("\x1b[<0;5;6M", ear.now);
+    const std::vector<Heard> cells = ear.decoder.feed("\x1b[<0;5;6M", ear.now);
 
     SAME(std::get<Moused>(cells.front()).where, (Spot{4, 5}));
     SAME(std::get<Moused>(cells.front()).pixel, std::optional<Spot>{});

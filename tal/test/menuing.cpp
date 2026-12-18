@@ -138,7 +138,7 @@ struct Program {
         file_menu.add(open);
         file_menu.add(save);
         file_menu.add_separator();
-        recent = &file_menu.sub("Recent", U'R');
+        recent = &file_menu.add_submenu("Recent", U'R');
         recent->add(one);
         recent->add(two);
         file_menu.add(quit);
@@ -616,7 +616,7 @@ TRIAL("Menu: standing by itself, it draws no frame it has not, and opens no subm
     auto one = std::make_shared<Action>("One");
 
     menu.add(one);
-    (void)menu.sub("More").add(one);
+    (void)menu.add_submenu("More").add(one);
     document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "menu.box", "style": {"border": "none"}}], "glyphs": {}})"));
     (void)document.children().add(menu.shared_from_this());
     scene.show(document);

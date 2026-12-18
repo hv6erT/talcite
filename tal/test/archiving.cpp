@@ -1182,7 +1182,7 @@ TRIAL("Gzip: packed and unpacked in pieces, member after member, damage refused"
     std::string out;
 
     for (std::size_t at = 0; at < packed.size(); at += 7) {
-        const Bytes part = whole.fed(std::span<const std::byte>{packed}.subspan(at, std::min<std::size_t>(7, packed.size() - at)));
+        const Bytes part = whole.feed(std::span<const std::byte>{packed}.subspan(at, std::min<std::size_t>(7, packed.size() - at)));
 
         out += tal::text::of(part);
     }
@@ -1197,7 +1197,7 @@ TRIAL("Gzip: packed and unpacked in pieces, member after member, damage refused"
 
     tal::archive::Gunzip both;
 
-    SAME(tal::text::of(both.fed(two)), std::string{"first,second"});
+    SAME(tal::text::of(both.feed(two)), std::string{"first,second"});
     OUGHT(both.ended());
 
     const std::string hex = "1f8b08000000000002ff2b49cecf2b2ee12cc92cc9490da92c48e52a293130343636b034e6cccd2fcb4ce5020070c65b6521000000";
@@ -1207,7 +1207,7 @@ TRIAL("Gzip: packed and unpacked in pieces, member after member, damage refused"
 
     tal::archive::Gunzip python;
 
-    SAME(tal::text::of(python.fed(theirs)), std::string{"tconst\ttitleType\ntt0133093\tmovie\n"});
+    SAME(tal::text::of(python.feed(theirs)), std::string{"tconst\ttitleType\ntt0133093\tmovie\n"});
 
     Bytes damaged = tal::archive::gzipped(tal::bytes("abc"));
 
@@ -1217,7 +1217,7 @@ TRIAL("Gzip: packed and unpacked in pieces, member after member, damage refused"
     bool refused = false;
 
     try {
-        (void)broken.fed(damaged);
+        (void)broken.feed(damaged);
     } catch (const tal::Trouble& why) {
         refused = why.kind() == Kind::malformed;
     }
@@ -1226,6 +1226,6 @@ TRIAL("Gzip: packed and unpacked in pieces, member after member, damage refused"
 
     tal::archive::Gunzip early;
 
-    (void)early.fed(std::span<const std::byte>{packed}.subspan(0, 20));
+    (void)early.feed(std::span<const std::byte>{packed}.subspan(0, 20));
     OUGHT(!early.ended());
 }

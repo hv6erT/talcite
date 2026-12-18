@@ -78,7 +78,7 @@ public:
     Gunzip(const Gunzip&) = delete;
     Gunzip& operator=(const Gunzip&) = delete;
 
-    [[nodiscard]] Bytes fed(std::span<const std::byte> given);
+    [[nodiscard]] Bytes feed(std::span<const std::byte> given);
 
     [[nodiscard]] bool ended() const;
 
