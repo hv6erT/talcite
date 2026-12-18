@@ -65,6 +65,15 @@ if(TAL_SECRETS_FILE)
   target_compile_definitions(tal-core PUBLIC TAL_SECRETS_FILE)
 endif()
 
+# A diagnosis, off unless asked for: a work that holds a loop 100 ms or more told to the log as a
+# warning (TAL_SLOW_TURNS), to find what keeps a program from answering. TAL_LOG puts the log on
+# the standard error.
+option(TAL_SLOW_TURNS "Works that hold a loop 100 ms or more told to the log" OFF)
+
+if(TAL_SLOW_TURNS)
+  target_compile_definitions(tal-core PRIVATE TAL_SLOW_TURNS)
+endif()
+
 # tal-texts, the generator of a program's texts, run while the program is built: out of the
 # English texts it makes C++ functions, one for each text, and it checks every other language
 # against English. A cross build cannot run what it builds, so there TAL_TEXTS names tal-texts

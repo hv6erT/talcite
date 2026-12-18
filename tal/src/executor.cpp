@@ -4,6 +4,12 @@
 #include <atomic>
 #include <utility>
 
+#ifdef TAL_SLOW_TURNS
+#include <string>
+
+#include "tal/log.hpp"
+#endif
+
 #include "tal/task.hpp"
 #include "tal/trouble.hpp"
 
@@ -18,6 +24,28 @@ std::atomic<Loop*> program_loop{nullptr};
 // Held while the program's loop changes and while a timer takes the life of that loop, so that a
 // loop going away cannot be taken halfway.
 std::mutex program_guard;
+
+#ifdef TAL_SLOW_TURNS
+// How long one work may hold a loop before the log is told (TAL_SLOW_TURNS): the loop of a program
+// that shows something answers no key meanwhile.
+constexpr std::chrono::milliseconds slow_work{100};
+#endif
+
+// Runs `one`; built with TAL_SLOW_TURNS, a work that held the loop `slow_work` or more is told to
+// the log as a warning, with how long, by the system's clock whatever the loop's clock is.
+void run_work(Work& one) {
+#ifdef TAL_SLOW_TURNS
+    const auto from = std::chrono::steady_clock::now();
+
+    one();
+
+    const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from);
+
+    if (spent >= slow_work) tal::log(Level::warning, "One work held the loop " + std::to_string(spent.count()) + " ms.");
+#else
+    one();
+#endif
+}
 
 }
 
@@ -111,8 +139,8 @@ bool Loop::turn() {
         }
     }
 
-    for (Work& one : now) one();
-    for (Work& one : fired) one();
+    for (Work& one : now) run_work(one);
+    for (Work& one : fired) run_work(one);
 
     return !now.empty() || !fired.empty();
 }

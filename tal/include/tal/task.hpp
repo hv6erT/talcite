@@ -847,6 +847,15 @@ template <typename T>
 }
 
 template <typename T>
+[[nodiscard]] Task<T> elsewhere(Executor& where, Task<T> work) {
+    Executor& back = co_await detail::Here{};
+
+    co_await to(where);
+
+    co_return co_await detail::homed(back, std::move(work));
+}
+
+template <typename T>
 T wait(Loop& on, Task<T> work) {
     const auto outcome = std::make_shared<detail::Outcome<T>>();
     const auto chain =

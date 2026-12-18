@@ -669,17 +669,17 @@ std::vector<std::size_t> Archive::within(const Path& folder) const {
     return made;
 }
 
-// The picks extracted, each member, or folder with all under it, or the root (an empty name), to
-// where its pick says, with progress in bytes. A conflict is settled by `how` as a copy settles it:
-// for a folder pick once for the folder (skipped, refused, renamed, or merged with what stands
-// there when replacing), and then for each file in it. Gives the members left out as refused; a
-// pick that names nothing (missing), a folder that cannot be made, damage and a file that cannot be
-// written are troubles, and what this extraction made goes again; an empty archive is the
-// caller's trouble (other).
+// The picks extracted on the pool, each member, or folder with all under it, or the root (an empty
+// name), to where its pick says, with progress in bytes. A conflict is settled by `how` as a copy
+// settles it: for a folder pick once for the folder (skipped, refused, renamed, or merged with what
+// stands there when replacing), and then for each file in it. Gives the members left out as
+// refused; a pick that names nothing (missing), a folder that cannot be made, damage and a file
+// that cannot be written are troubles, and what this extraction made goes again; an empty archive
+// is the caller's trouble (other).
 Task<std::vector<Member>> Archive::extracted(std::vector<Pick> picks, fs::Conflict how, Progress* progress) const {
     if (held_ == nullptr) throw Trouble{Kind::other, "The archive is empty."};
 
-    co_return co_await extracting(held_, std::move(picks), how, progress);
+    co_return co_await elsewhere(pool(), extracting(held_, std::move(picks), how, progress));
 }
 
 // The format of an archive by the end of `name`: .zip; .tar; .tar.gz and .tgz. Nothing for any
@@ -700,9 +700,11 @@ std::optional<Format> format_of(const Path& name) {
     return std::nullopt;
 }
 
+namespace {
+
 // The archive at `where` opened and its table of contents read; the format comes from the name
 // (`format_of`). Throws `Trouble`: unsupported for a name of no archive, malformed for damage.
-Task<Archive> opened(Path where) {
+[[nodiscard]] Task<Archive> archive_at(Path where) {
     const std::optional<Format> format = format_of(where);
 
     if (!format) throw Trouble{Kind::unsupported, "Not an archive tal reads.", where.text()};
@@ -727,6 +729,11 @@ Task<Archive> opened(Path where) {
 
     co_return Archive{held};
 }
+
+}
+
+// The archive at `where` opened and its table of contents read on the pool (`archive_at`).
+Task<Archive> opened(Path where) { co_return co_await elsewhere(pool(), archive_at(std::move(where))); }
 
 // What gzip files hold, unpacked as their bytes come, member after member (`feed`); the end of a
 // member's stream is `ended`. Damage, a wrong CRC-32 or size among it, throws `Trouble`

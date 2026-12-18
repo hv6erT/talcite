@@ -179,6 +179,36 @@ constexpr std::size_t copied_piece = std::size_t{1} << 20;
     return made;
 }
 
+// The description of what `from` holds (`tagging::gather`), made whole (`completed`).
+[[nodiscard]] Task<Description> description_of(Reader& from) {
+    Description made;
+    tagging::Gathered out{made};
+
+    co_await tagging::gather(from, out);
+
+    const std::string codec = out.codec;
+    Stream lone = std::move(out.lone);
+
+    co_return completed(std::move(made), codec, std::move(lone));
+}
+
+// The bytes of picture number `which` of `from`, counted as in the description's list of pictures.
+// Throws `Trouble`: missing when there is no such picture, full for a picture over the limit, and
+// the reader's own.
+[[nodiscard]] Task<Bytes> picture_of(Reader& from, std::size_t which) {
+    Description seen;
+    Bytes made;
+    tagging::Gathered out{seen, which, &made};
+
+    co_await tagging::gather(from, out);
+
+    if (!out.refused.empty()) throw Trouble{Kind::full, out.refused};
+
+    if (!out.found) throw Trouble{Kind::missing, "There is no such picture."};
+
+    co_return made;
+}
+
 }
 
 // The number of bytes.
@@ -387,35 +417,10 @@ Task<void> tagging::gather(Reader& from, Gathered& out) {
     co_await gather_mpeg(from, size, audio, tagged, out);
 }
 
-// The description of what `from` holds, read on the pool. Never refuses what it reads: an unknown
-// or damaged file still gives a description, possibly empty or marked `damaged`; the reader's own
-// trouble (a file that cannot be read) passes on.
-Task<Description> described(Reader& from) {
-    Executor& back = co_await detail::Here{};
-    Description made;
-    std::string codec;
-    Stream lone;
-    std::exception_ptr failed;
-
-    co_await to(pool());
-
-    try {
-        tagging::Gathered out{made};
-
-        co_await tagging::gather(from, out);
-
-        codec = out.codec;
-        lone = std::move(out.lone);
-    } catch (...) {
-        failed = std::current_exception();
-    }
-
-    co_await to(back);
-
-    if (failed) std::rethrow_exception(failed);
-
-    co_return completed(std::move(made), codec, std::move(lone));
-}
+// The description of what `from` holds, read on the pool (`description_of`). Never refuses what it
+// reads: an unknown or damaged file still gives a description, possibly empty or marked `damaged`;
+// the reader's own trouble (a file that cannot be read) passes on.
+Task<Description> described(Reader& from) { co_return co_await elsewhere(pool(), description_of(from)); }
 
 // The description of the file `where`, opened through `files`.
 Task<Description> described(Path where, Port<fs::Files> files) {
@@ -427,39 +432,9 @@ Task<Description> described(Path where, Port<fs::Files> files) {
 }
 
 // The bytes of picture number `which`, counted as in the description's list of pictures, read on
-// the pool. Throws `Trouble`: missing when there is no such picture, full for a picture over the
-// limit, and the reader's own.
-Task<Bytes> pictured(Reader& from, std::size_t which) {
-    Executor& back = co_await detail::Here{};
-    Description seen;
-    Bytes made;
-    std::string refused;
-    bool found = false;
-    std::exception_ptr failed;
-
-    co_await to(pool());
-
-    try {
-        tagging::Gathered out{seen, which, &made};
-
-        co_await tagging::gather(from, out);
-
-        refused = out.refused;
-        found = out.found;
-    } catch (...) {
-        failed = std::current_exception();
-    }
-
-    co_await to(back);
-
-    if (failed) std::rethrow_exception(failed);
-
-    if (!refused.empty()) throw Trouble{Kind::full, refused};
-
-    if (!found) throw Trouble{Kind::missing, "There is no such picture."};
-
-    co_return made;
-}
+// the pool (`picture_of`). Throws `Trouble`: missing when there is no such picture, full for a
+// picture over the limit, and the reader's own.
+Task<Bytes> pictured(Reader& from, std::size_t which) { co_return co_await elsewhere(pool(), picture_of(from, which)); }
 
 // The bytes of picture number `which` of the file `where`, opened through `files`.
 Task<Bytes> pictured(Path where, std::size_t which, Port<fs::Files> files) {
@@ -474,48 +449,12 @@ Task<Bytes> pictured(Path where, std::size_t which, Port<fs::Files> files) {
 // verdict, the frames and the damage, the samples, and for FLAC the MD5 and the loudness. A file
 // that is not FLAC, Ogg or MPEG audio is not supported. The reader's own trouble passes on, and so
 // does the cancellation of the task.
-Task<Check> checked(Reader& from, Progress& progress) {
-    Executor& back = co_await detail::Here{};
-    Check made;
-    std::exception_ptr failed;
-
-    co_await to(pool());
-
-    try {
-        made = co_await checking_of(from, progress);
-    } catch (...) {
-        failed = std::current_exception();
-    }
-
-    co_await to(back);
-
-    if (failed) std::rethrow_exception(failed);
-
-    co_return made;
-}
+Task<Check> checked(Reader& from, Progress& progress) { co_return co_await elsewhere(pool(), checking_of(from, progress)); }
 
 // What the sound of `from` is like in the windows `how` asks for (`spectra_of`), on the pool: the
 // power of the bins of each run of `how.size` samples in dB, and the bits the samples use. The
 // reader's own trouble passes on, and so does the cancellation of the task.
-Task<Spectra> spectra(Reader& from, Listening how) {
-    Executor& back = co_await detail::Here{};
-    Spectra made;
-    std::exception_ptr failed;
-
-    co_await to(pool());
-
-    try {
-        made = co_await spectra_of(from, std::move(how));
-    } catch (...) {
-        failed = std::current_exception();
-    }
-
-    co_await to(back);
-
-    if (failed) std::rethrow_exception(failed);
-
-    co_return made;
-}
+Task<Spectra> spectra(Reader& from, Listening how) { co_return co_await elsewhere(pool(), spectra_of(from, std::move(how))); }
 
 // What the sound of the file `where`, opened through `files`, is like (`spectra`).
 Task<Spectra> spectra(Path where, Listening how, Port<fs::Files> files) {
@@ -537,11 +476,12 @@ Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files) {
 
 // Writes the edit and the changes into the file `where` (JPEG, PNG, WebP or a sidecar of XMP, an
 // empty .xmp getting a new packet), through `files`: a link is followed to the file it leads to,
-// which is written; the new file is written beside that one under a hidden name, the pieces the
-// plan keeps copied from the file, the rest written anew; then, when the file has kept its size
-// and its time of change, the new one takes its rights and its place. What goes wrong on the way removes the new file and leaves the old one as it was.
-// Throws `Trouble`: the plan's (unsupported, malformed), unsupported for what is not a file, busy
-// when the file changed meanwhile, and the files' own.
+// which is written; the plan is made on the pool (an Ogg file's pages renumbered read whole); the
+// new file is written beside that one under a hidden name, the pieces the plan keeps copied from
+// the file, the rest written anew; then, when the file has kept its size and its time of change,
+// the new one takes its rights and its place. What goes wrong on the way removes the new file and
+// leaves the old one as it was. Throws `Trouble`: the plan's (unsupported, malformed), unsupported
+// for what is not a file, busy when the file changed meanwhile, and the files' own.
 Task<void> write_edit(Path where, Edit edit, std::vector<Change> changes, Port<fs::Files> files) {
     where = co_await files->canonical(where);
 
@@ -554,7 +494,7 @@ Task<void> write_edit(Path where, Edit edit, std::vector<Change> changes, Port<f
     fs::File source = co_await files->open(where);
     Borrowed from{source};
     const bool sidecar = before->size == 0 && text::lowered(where.extension()) == "xmp";
-    const std::vector<tagging::Piece> plan = sidecar ? co_await tagging::sidecar_plan(from, 0, edit, changes) : co_await tagging::planned(from, edit, changes);
+    const std::vector<tagging::Piece> plan = co_await elsewhere(pool(), sidecar ? tagging::sidecar_plan(from, 0, edit, changes) : tagging::planned(from, edit, changes));
     std::optional<Path> temporary;
     fs::File out;
 
