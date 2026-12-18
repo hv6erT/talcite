@@ -265,7 +265,7 @@ const Surface& Document::make_frame() {
         return met.size.wide > 0 && met.size.high > 0;
     })) {
         Canvas over = surface_.canvas(*badge_);
-        const std::vector<std::vector<std::string>> carried{{"carried"}};
+        const std::vector<std::vector<std::string>> carried{badge_classes()};
         const Look look = sheet_.style(Selection{carried, {}, {}}, display_.colors).look;
         const std::string said = carrying_->carried->said();
 
@@ -551,17 +551,17 @@ void Document::carry_over(Spot screen) {
 
     if (!carrying_) return;
 
-    repaint_badge();
-
     const std::shared_ptr<Node> was = carrying_->taker.lock();
 
-    if (was.get() == made.taker) return;
+    if (was.get() != made.taker) {
+        if (was != nullptr) was->set_state(State::drag, false);
 
-    if (was != nullptr) was->set_state(State::drag, false);
+        if (made.taker != nullptr) made.taker->set_state(State::drag, true);
 
-    if (made.taker != nullptr) made.taker->set_state(State::drag, true);
+        carrying_->taker = made.taker != nullptr ? made.taker->weak_from_this() : std::weak_ptr<Node>{};
+    }
 
-    carrying_->taker = made.taker != nullptr ? made.taker->weak_from_this() : std::weak_ptr<Node>{};
+    repaint_badge();
 }
 
 // The carrying ends: the taker loses the state `drag` and, when `dropping`, is told `Dropped`, its
@@ -604,17 +604,42 @@ std::optional<Area> Document::badge() const {
     return made.size.wide > 0 && made.size.high > 0 ? std::optional<Area>{made} : std::nullopt;
 }
 
-// The name of what is carried painted again where it went, and where it was.
+// The classes of what is written by the pointer: "carried" and the load's tone while a node takes
+// it (`Carried::tone`), "carried" and "none" over nothing that does.
+std::vector<std::string> Document::badge_classes() const {
+    std::vector<std::string> made{"carried"};
+
+    if (!carrying_) return made;
+
+    if (carrying_->taker.expired()) {
+        made.emplace_back("none");
+    } else if (std::string tone = carrying_->carried->tone(); !tone.empty()) {
+        made.push_back(std::move(tone));
+    }
+
+    return made;
+}
+
+// The name of what is carried painted again where it went, and where it was, or where it stands
+// when its words or its classes changed.
 void Document::repaint_badge() {
     const std::optional<Area> now = badge();
+    std::string told;
 
-    if (now == badge_) return;
+    if (carrying_) {
+        told = carrying_->carried->said();
+
+        for (const std::string& one : badge_classes()) told += "\n" + one;
+    }
+
+    if (now == badge_ && told == badge_told_) return;
 
     if (badge_) damage(*badge_);
 
     if (now) damage(*now);
 
     badge_ = now;
+    badge_told_ = std::move(told);
 }
 
 // Delivers pasted text to the node with the focus, or to the document; text that names files

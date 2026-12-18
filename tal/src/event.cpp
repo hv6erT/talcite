@@ -73,4 +73,9 @@ void Carried::land(bool taken) { (void)taken; }
 // What the document writes by the pointer while the load is carried; nothing by default.
 std::string Carried::said() const { return {}; }
 
+// The class the document adds to "carried" for what it writes by the pointer while a node takes the
+// load (such as "target" or "remove", as the taker says what a drop there does); none by default.
+// Over nothing that takes it, the class is "none" whatever this says.
+std::string Carried::tone() const { return {}; }
+
 }

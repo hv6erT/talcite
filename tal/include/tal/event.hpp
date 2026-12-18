@@ -133,6 +133,8 @@ public:
     virtual void land(bool taken);
 
     [[nodiscard]] virtual std::string said() const;
+
+    [[nodiscard]] virtual std::string tone() const;
 };
 
 struct DragOver : Event {

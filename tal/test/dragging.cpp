@@ -59,6 +59,19 @@ struct Sack : tal::Carried {
     std::string name;
 };
 
+// An apple with a name for the pointer and a tone, which baskets take.
+struct Toned : Apple {
+    Toned(std::string named, std::string toned) : Apple(std::move(named)), sound(std::move(toned)) {}
+
+    // Its name.
+    [[nodiscard]] std::string said() const override { return name; }
+
+    // Its tone.
+    [[nodiscard]] std::string tone() const override { return sound; }
+
+    std::string sound;
+};
+
 // `many` rows "r<number>" in one column.
 class Numbers : public tal::Model {
 public:
@@ -455,6 +468,45 @@ TRIAL("Dragging: the name of the load by the pointer") {
     OUGHT(shown.ends_with("1971).mkv"));
     OUGHT(shown.find("…") != std::string::npos);
     SAME(tal::text::width(shown), 36);
+}
+
+// The name by the pointer is in the class "carried": with the load's tone added while a node takes
+// it ("carried target"), with "none" over nothing that takes it, and plain for a load taken without
+// a tone; a tone changed while the load rests is painted at once.
+TRIAL("Dragging: the tone of the name by the pointer") {
+    Orchard here;
+    Document& document = here.document;
+
+    document.set_sheet(tal::StyleSheet::parsed(
+        R"({"rules": [{"select": "carried", "style": {"bold": true}}, {"select": "carried.target", "style": {"under": true}}, {"select": "carried.none", "style": {"italic": true}}], "glyphs": {}})"));
+
+    const auto load = std::make_shared<Toned>("pear", "target");
+
+    here.tree->lift(load);
+    document.mouse(Press::move, MouseButton::left, Spot{12, 2});
+    here.scene.wait(0ms);
+
+    const tal::Look taken = here.scene.at(Spot{15, 2}).look;
+
+    OUGHT(taken.bold && taken.under && !taken.italic);
+
+    document.mouse(Press::move, MouseButton::left, Spot{2, 2});
+    here.scene.wait(0ms);
+
+    const tal::Look nowhere = here.scene.at(Spot{5, 2}).look;
+
+    OUGHT(nowhere.bold && nowhere.italic && !nowhere.under);
+
+    document.mouse(Press::move, MouseButton::left, Spot{12, 2});
+    load->sound.clear();
+    document.mouse(Press::move, MouseButton::left, Spot{12, 2});
+    here.scene.wait(0ms);
+
+    const tal::Look plain = here.scene.at(Spot{15, 2}).look;
+
+    OUGHT(plain.bold && !plain.under && !plain.italic);
+
+    document.mouse(Press::up, MouseButton::left, Spot{12, 2});
 }
 
 // A list under a load resting on its last row shown, with rows below, moves its view a row down

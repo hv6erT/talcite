@@ -179,6 +179,8 @@ private:
 
     [[nodiscard]] std::optional<Area> badge() const;
 
+    [[nodiscard]] std::vector<std::string> badge_classes() const;
+
     void repaint_badge();
 
     void set_home(Executor* home);
@@ -227,6 +229,7 @@ private:
 
     std::optional<Carrying> carrying_;
     std::optional<Area> badge_;
+    std::string badge_told_;
     Spot pointer_;
 };
 
