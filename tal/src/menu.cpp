@@ -106,7 +106,9 @@ protected:
 private:
     [[nodiscard]] std::string hint() const;
 
-    [[nodiscard]] bool marking() const;
+    [[nodiscard]] int mark_room() const;
+
+    [[nodiscard]] int text_at() const;
 
     Hooks hooks_;
 };
@@ -199,44 +201,59 @@ std::string Menu::Item::hint() const {
     return action->key() ? to_string(*action->key()) : std::string{};
 }
 
-// Whether the menu it stands in (a position is only measured and drawn in one) has a position whose
-// action is on or off or has an icon, so that every position leaves room for the mark.
-bool Menu::Item::marking() const {
-    for (const Node& one : parent()->children())
-        if (const auto* item = dynamic_cast<const Item*>(&one); item != nullptr && item->action != nullptr && (item->action->checked() || item->action->icon())) return true;
+// How wide the widest mark of the menu it stands in is (a position is only measured and drawn in
+// one): the glyph `choice.dot` of an action that is on or off, the icon of an action that has one;
+// none without either, so that every position leaves room for the widest.
+int Menu::Item::mark_room() const {
+    int made = 0;
 
-    return false;
+    for (const Node& one : parent()->children()) {
+        const auto* item = dynamic_cast<const Item*>(&one);
+
+        if (item == nullptr || item->action == nullptr) continue;
+
+        if (item->action->checked()) made = std::max(made, text::width(glyph("choice.dot"), rendering()));
+
+        if (item->action->icon()) made = std::max(made, text::width(glyph(*item->action->icon()), rendering()));
+    }
+
+    return made;
 }
 
-// The text between two columns on each side, and the hint four columns further; in a menu with an
-// action that is on or off or has an icon, four columns more before the text: its mark and three
-// spaces (`marking`).
+// Where the text stands: two columns in, or, in a menu with marks (`mark_room`), a column in, the
+// widest mark and a column after it, so that a mark touches neither the frame nor the text.
+int Menu::Item::text_at() const {
+    const int room = mark_room();
+
+    return room > 0 ? 1 + room + 1 : 2;
+}
+
+// The text from where it stands (`text_at`) with two columns after it, and the hint four columns
+// further.
 Size Menu::Item::measure(Limits room) const {
     (void)room;
 
     const std::string aside = hint();
-    const int wide = text::width(shown(), rendering()) + 4 + (marking() ? 4 : 0);
+    const int wide = text_at() + text::width(shown(), rendering()) + 2;
 
     return Size{aside.empty() ? wide : wide + 4 + text::width(aside, rendering()), 1};
 }
 
-// The text two columns in, its letter in the look of the part "key" (none when disabled, since it
-// picks nothing), and the hint against the right edge, two columns in, in the look of the part
-// "hint" (plain while disabled). In a menu with an action that is on or off or has an icon the text
-// stands four columns further, and the first of them holds the glyph `choice.dot` for an action
-// that is on, else the action's icon, in the look of the part "icon" (of the part "danger" for a
-// destructive action; plain while disabled).
+// The text where it stands (`text_at`), its letter in the look of the part "key" (none when
+// disabled, since it picks nothing), and the hint against the right edge, two columns in, in the
+// look of the part "hint" (plain while disabled). In a menu with marks the column after the first
+// holds the glyph `choice.dot` for an action that is on, else the action's icon, in the look of the
+// part "icon" (of the part "danger" for a destructive action; plain while disabled).
 void Menu::Item::paint(Canvas& onto) const {
     const Look plain = look();
     const std::string aside = hint();
-    const bool marks = marking();
 
-    if (marks && action != nullptr) {
-        if (action->checked().value_or(false)) (void)onto.put({2, 0}, glyph("choice.dot"), plain);
-        else if (action->icon()) (void)onto.put({2, 0}, glyph(*action->icon()), enabled() ? look(action->destructive() ? "danger" : "icon") : plain);
+    if (mark_room() > 0 && action != nullptr) {
+        if (action->checked().value_or(false)) (void)onto.put({1, 0}, glyph("choice.dot"), plain);
+        else if (action->icon()) (void)onto.put({1, 0}, glyph(*action->icon()), enabled() ? look(action->destructive() ? "danger" : "icon") : plain);
     }
 
-    (void)spelled(onto, {marks ? 6 : 2, 0}, shown(), enabled() ? letter() : std::nullopt, plain, look("key"), rendering());
+    (void)spelled(onto, {text_at(), 0}, shown(), enabled() ? letter() : std::nullopt, plain, look("key"), rendering());
 
     if (!aside.empty()) (void)onto.put({onto.size().wide - 2 - text::width(aside, rendering()), 0}, aside, enabled() ? look("hint") : plain);
 }
