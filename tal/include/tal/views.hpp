@@ -102,6 +102,8 @@ public:
 
     [[nodiscard]] Model& model() const { return *model_; }
 
+    [[nodiscard]] std::optional<std::size_t> row_at(Spot screen) const;
+
     [[nodiscard]] std::size_t extent() const override;
 
     [[nodiscard]] std::size_t window() const override { return window_; }

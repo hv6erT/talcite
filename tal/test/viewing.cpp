@@ -1134,7 +1134,8 @@ TRIAL("List: what it leaves to the nodes above") {
 }
 
 // A list in a frame keeps its rows inside it: they start past the border and the padding, a click
-// on the border picks no row, and a tree's mark is found inside it too.
+// on the border picks no row, and no row is found there (`List::row_at`); a tree's mark is found
+// inside it too.
 TRIAL("List: inside a frame and padding") {
     Shown shown{20, {12, 6}};
 
@@ -1147,6 +1148,10 @@ TRIAL("List: inside a frame and padding") {
     shown.scene.click({3, 3});
 
     SAME(*shown.list->current, std::size_t{2});
+    SAME(shown.list->row_at({3, 3}), std::optional<std::size_t>{2});
+    OUGHT(!shown.list->row_at({3, 5}));
+    OUGHT(!shown.list->row_at({0, 2}));
+    OUGHT(!shown.list->row_at({11, 2}));
 
     shown.scene.wait(1s);
     shown.scene.click({3, 5});

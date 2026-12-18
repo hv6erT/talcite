@@ -538,6 +538,14 @@ void List::repaint_rows(std::size_t from, std::size_t count) {
     repaint(Area{{in.left, y}, {area().size.wide - in.left - in.right, static_cast<int>(end - start)}});
 }
 
+// The row of the model under `screen`, a spot of the screen (`under`), or none: off the list,
+// above the rows, past the last, or outside the inside.
+std::optional<std::size_t> List::row_at(Spot screen) const {
+    const std::optional<Spot> here = local(screen);
+
+    return here ? under(*here) : std::nullopt;
+}
+
 // The row under `at` (in the box), or none: above the rows, past the last, or outside the inside.
 std::optional<std::size_t> List::under(Spot at) const {
     const Sides in = inset();
