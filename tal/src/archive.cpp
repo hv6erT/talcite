@@ -416,13 +416,25 @@ private:
     std::uint64_t left_ = 0;
 };
 
-// The archives tal reads itself: zip, and tar plain or through gzip. It writes none.
+// The archives tal reads and writes itself: zip, and tar plain or through gzip.
 class Builtin final : public Archiving {
 public:
     [[nodiscard]] std::string_view name() const override { return "builtin"; }
 
     // zip, tar and tar.gz.
     [[nodiscard]] bool reads(Format format) const override { return format == Format::zip || format == Format::tar || format == Format::tar_gzip; }
+
+    // zip, tar and tar.gz.
+    [[nodiscard]] bool writes(Format format) const override { return reads(format); }
+
+    // A new archive of `format` written into `into` from what `from` gives (`zip_written`,
+    // `tar_written`).
+    Task<void> packed(fs::File into, Format format, Packing& from) override {
+        if (!writes(format)) throw Trouble{Kind::unsupported, "Not an archive tal writes."};
+
+        if (format == Format::zip) co_await archiving::zip_written(std::move(into), from);
+        else co_await archiving::tar_written(std::move(into), from, format == Format::tar_gzip);
+    }
 
     // The table of `file`, an archive at `where` of `format`; tal reads no passwords.
     Task<std::shared_ptr<const Listed>> listed(fs::File file, Path where, Format format, std::optional<std::string> password) override {
@@ -766,6 +778,257 @@ private:
     std::map<std::size_t, std::size_t> members_;
 };
 
+// What goes into an archive written anew: the members kept of an old one (`held`), in the order
+// its reader gives them, under their new names, its folders first; folders made; then the files
+// and folders added (`pieces`), read from `sources`. The bytes are counted in `progress`. What is
+// left out goes into `left`: a member of the old archive that cannot be unpacked, an entry added
+// that is no file or folder (a link is not followed).
+class Repacking final : public Packing {
+public:
+    // The members of `held` (none for a new archive) changed by `changes`, and the folders made and
+    // the pieces added that they say, from `sources`.
+    Repacking(std::shared_ptr<Archive::Held> held, const std::vector<Change>& changes, Port<fs::Files> sources, Progress* progress)
+        : held_(std::move(held)), sources_(std::move(sources)), progress_(progress) {
+        for (const Change& one : changes) {
+            if (one.kind == Change::Kind::add) pieces_.push_back(Piece{one.from, one.inner});
+            else if (one.kind == Change::Kind::make) made_.push_back(one.inner);
+        }
+
+        if (held_ == nullptr) return;
+
+        for (std::size_t at = 0; at < held_->members.size(); ++at) {
+            const Member& one = held_->members[at];
+            std::optional<Path> name = renamed(one.name, changes);
+
+            if (!name) continue;
+
+            if (one.refusal != Refusal::none) {
+                if (one.refusal == Refusal::encrypted) throw Trouble{Kind::unsupported, "The archive holds encrypted members, and they would be written without their password.", held_->where.text()};
+
+                left_.push_back(one);
+
+                continue;
+            }
+
+            names_.emplace(at, *name);
+
+            if (one.type == fs::Type::folder) folders_.push_back(at);
+            else files_.push_back(at);
+        }
+    }
+
+    // The members left out.
+    [[nodiscard]] const std::vector<Member>& left() const { return left_; }
+
+    // The next member: an old folder, a folder made, an old file, then what is added.
+    Task<std::optional<Member>> next() override {
+        if (folder_ < folders_.size()) co_return member_named(folders_[folder_++]);
+
+        if (make_ < made_.size()) {
+            Member folder;
+
+            folder.name = made_[make_++];
+            folder.stored = std::string{folder.name.stored()};
+            folder.type = fs::Type::folder;
+            folder.modified = std::chrono::system_clock::now();
+
+            co_return folder;
+        }
+
+        if (!files_.empty() && !old_ended_) {
+            if (old_ == nullptr) old_ = co_await Archive{held_}.unpacked(files_);
+
+            const std::optional<std::size_t> which = co_await old_->next();
+
+            if (which) {
+                reading_old_ = true;
+
+                co_return member_named(*which);
+            }
+
+            old_ended_ = true;
+            old_.reset();
+        }
+
+        reading_old_ = false;
+        file_.close();
+
+        for (;;) {
+            if (adding_ < adding_entries_.size()) {
+                const auto& [entry, inner] = adding_entries_[adding_++];
+                Member made;
+
+                made.name = inner;
+                made.stored = std::string{inner.stored()};
+                made.type = entry.type;
+                made.size = entry.type == fs::Type::file ? entry.size : 0;
+                made.modified = entry.modified;
+                made.rights = entry.rights;
+
+                if (entry.type == fs::Type::file) {
+                    file_ = co_await sources_->open(entry.where, fs::Mode::read);
+                    file_at_ = 0;
+                    file_left_ = entry.size;
+                }
+
+                co_return made;
+            }
+
+            if (piece_ >= pieces_.size()) co_return std::nullopt;
+
+            co_await gather(pieces_[piece_++]);
+        }
+    }
+
+    // The next bytes of the current member, or nothing at its end.
+    Task<std::optional<Bytes>> more() override {
+        std::optional<Bytes> made;
+
+        if (reading_old_) {
+            made = co_await old_->more();
+        } else if (file_.held() && file_left_ > 0) {
+            Bytes some = co_await file_.read(file_at_, static_cast<std::size_t>(std::min<std::uint64_t>(file_left_, piece)));
+
+            if (some.empty()) throw Trouble{Kind::broken, "A file to pack ended before its size."};
+
+            file_at_ += some.size();
+            file_left_ -= some.size();
+            made = std::move(some);
+        }
+
+        if (made && progress_ != nullptr) progress_->add(made->size());
+
+        co_return made;
+    }
+
+private:
+    // The new name of `name` by `changes`: removed (none), within a folder removed (none), renamed,
+    // within a folder renamed (moved with it), or replaced by a piece added under the same name
+    // (none); else as it was.
+    [[nodiscard]] static std::optional<Path> renamed(const Path& name, const std::vector<Change>& changes) {
+        Path made = name;
+
+        for (const Change& one : changes) {
+            if (one.kind == Change::Kind::remove && inside(made, one.inner)) return std::nullopt;
+
+            if (one.kind == Change::Kind::rename && inside(made, one.inner))
+                made = made.stored() == one.inner.stored() ? one.to : one.to / std::string{below(made, one.inner)};
+        }
+
+        for (const Change& one : changes)
+            if (one.kind == Change::Kind::add && made.stored() == one.inner.stored()) return std::nullopt;
+
+        return made;
+    }
+
+    // The member `at` of the old archive under its new name.
+    [[nodiscard]] Member member_named(std::size_t at) const {
+        Member made = held_->members[at];
+
+        made.name = names_.at(at);
+        made.stored = std::string{made.name.stored()};
+
+        return made;
+    }
+
+    // The entries a piece adds: a file as it is, a folder with everything under it (links and
+    // other kinds left out), each under its name inside the archive.
+    Task<void> gather(Piece one) {
+        adding_entries_.clear();
+        adding_ = 0;
+
+        const std::optional<fs::Entry> root = co_await sources_->look(one.from);
+
+        if (!root) throw Trouble{Kind::missing, "What is to be packed is not there.", one.from.text()};
+
+        const auto take = [this](const fs::Entry& entry, const Path& inner) {
+            if (entry.type == fs::Type::file || entry.type == fs::Type::folder) {
+                adding_entries_.emplace_back(entry, inner);
+
+                return;
+            }
+
+            Member skipped;
+
+            skipped.name = inner;
+            skipped.stored = std::string{inner.stored()};
+            skipped.type = entry.type;
+            skipped.refusal = Refusal::link;
+            left_.push_back(std::move(skipped));
+        };
+
+        take(*root, one.inner);
+
+        if (root->type != fs::Type::folder) co_return;
+
+        const std::string_view head = one.from.stored();
+
+        for (const fs::Entry& entry : co_await sources_->walk(one.from)) {
+            const std::string_view whole = entry.where.stored();
+
+            if (whole.size() <= head.size()) continue;
+
+            take(entry, one.inner / std::string{whole.substr(head.size() + 1)});
+        }
+    }
+
+    std::shared_ptr<Archive::Held> held_;
+    Port<fs::Files> sources_;
+    Progress* progress_ = nullptr;
+    std::vector<Piece> pieces_;
+    std::vector<Path> made_;
+    std::map<std::size_t, Path> names_;
+    std::vector<std::size_t> folders_;
+    std::vector<std::size_t> files_;
+    std::vector<Member> left_;
+    std::size_t folder_ = 0;
+    std::size_t make_ = 0;
+    std::unique_ptr<Unpacking> old_;
+    bool old_ended_ = false;
+    bool reading_old_ = false;
+    std::size_t piece_ = 0;
+    std::vector<std::pair<fs::Entry, Path>> adding_entries_;
+    std::size_t adding_ = 0;
+    fs::File file_;
+    std::uint64_t file_at_ = 0;
+    std::uint64_t file_left_ = 0;
+};
+
+// A new archive of `format` written into `into` on `files` by `archiving` from what `packing`
+// gives: into a file made beside it first, then moved into its place, so that a failure leaves
+// nothing behind and nothing half written ever stands under the name.
+[[nodiscard]] Task<void> write_whole(Port<fs::Files> files, Port<Archiving> archiving, Format format, Path into, Packing& packing) {
+    if (!archiving->writes(format)) throw Trouble{Kind::unsupported, "No archives of this kind are written here.", into.text()};
+
+    if (co_await files->look(into)) throw Trouble{Kind::exists, "There is something there already.", into.text()};
+
+    std::string mark;
+
+    for (const std::byte one : crypto::random(6)) mark += "0123456789abcdef"[std::to_integer<unsigned>(one) >> 4], mark += "0123456789abcdef"[std::to_integer<unsigned>(one) & 15];
+
+    const Path beside = into.parent() / ("." + std::string{into.name()} + "." + mark + ".part");
+    std::exception_ptr failed;
+
+    try {
+        fs::File file = co_await files->open(beside, fs::Mode::exclusive);
+
+        co_await archiving->packed(file, format, packing);
+        file.close();
+        co_await files->move(beside, into, fs::Moving{fs::Conflict::fail});
+    } catch (...) {
+        failed = std::current_exception();
+    }
+
+    if (failed) {
+        try {
+            co_await files->remove(beside);
+        } catch (const Trouble&) {
+        }
+
+        std::rethrow_exception(failed);
+    }
+}
+
 // The archive at `where` on `files` opened by `archiving` and its table read (`finish_table`); the
 // format comes from the name (`format_of`), a `password` given to its reader. Throws `Trouble`:
 // unsupported for a name of no archive or a format the reader does not read, malformed for damage.
@@ -986,6 +1249,29 @@ Task<Bytes> Archive::read(std::size_t member, fs::Range part) const {
     co_return made;
 }
 
+// Whether the archive's readers write its format, so that it can be written anew.
+bool Archive::writable() const { return held_ != nullptr && held_->by->writes(held_->format); }
+
+// The archive written anew into `into` (on the files it was read from) by `changes`, in its own
+// format: its members kept in one pass through it (unpacked and packed again) under their new
+// names, the folders made, the files and folders added read from `sources`, a member replaced by
+// one added under its name; bytes counted in `progress`. Gives the members left out (those that
+// cannot be unpacked, and links among what is added). The archive itself stays as it was. Throws
+// `Trouble`: unsupported for a format no reader writes and for an archive with encrypted members
+// (written anew, they would lose their password), exists when `into` is taken, and what reading
+// and writing meet; nothing is left at `into` then.
+Task<std::vector<Member>> Archive::rewritten(std::vector<Change> changes, Path into, Port<fs::Files> sources, Progress* progress) const {
+    if (held_ == nullptr) throw Trouble{Kind::other, "The archive is empty."};
+
+    return [](std::shared_ptr<Held> held, std::vector<Change> given, Path target, Port<fs::Files> from, Progress* counted) -> Task<std::vector<Member>> {
+        Repacking repacking{held, given, std::move(from), counted};
+
+        co_await elsewhere(pool(), write_whole(held->files, Port<Archiving>{held->by}, held->format, std::move(target), repacking));
+
+        co_return repacking.left();
+    }(held_, std::move(changes), std::move(into), std::move(sources), progress);
+}
+
 // The format of an archive by the end of `name`: .zip; .7z; .rar; .tar; .tar.gz and .tgz; .tar.xz
 // and .txz; .tar.bz2, .tbz2 and .tbz; .tar.zst and .tzst. Nothing for any other name, whatever the
 // file holds; whether a reader reads it is the reader's to say.
@@ -1013,6 +1299,23 @@ std::optional<Format> format_of(const Path& name) {
     if (ends(".tar")) return Format::tar;
 
     return std::nullopt;
+}
+
+// A new archive of `format` written into `into` on `files` by `archiving` from `pieces` (files and
+// folders with everything under them, each under its name inside the archive), the bytes counted in
+// `progress`; written beside first and moved into place. Gives what was left out (links). Throws
+// `Trouble`: unsupported for a format the readers do not write, exists when `into` is taken, and
+// what reading and writing meet; nothing is left at `into` then.
+Task<std::vector<Member>> packed(Path into, Format format, std::vector<Piece> pieces, Port<fs::Files> files, Port<Archiving> archiving, Progress* progress) {
+    std::vector<Change> changes;
+
+    for (Piece& one : pieces) changes.push_back(Change{Change::Kind::add, std::move(one.inner), std::move(one.from), {}});
+
+    Repacking repacking{nullptr, changes, files, progress};
+
+    co_await elsewhere(pool(), write_whole(files, archiving, format, std::move(into), repacking));
+
+    co_return repacking.left();
 }
 
 // The archive at `where` on `files` opened by `archiving` and its table read on the pool

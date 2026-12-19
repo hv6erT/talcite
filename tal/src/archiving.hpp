@@ -93,6 +93,10 @@ struct Kept final : Listed {
 
 [[nodiscard]] Task<void> read_tar(Kept& held, Source& source);
 
+[[nodiscard]] Task<void> zip_written(fs::File into, Packing& from);
+
+[[nodiscard]] Task<void> tar_written(fs::File into, Packing& from, bool gzip);
+
 }
 
 }

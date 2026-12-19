@@ -1313,8 +1313,8 @@ TRIAL("Archives: a zip in the memory read as folders, copied out, changes inside
 }
 
 // The readers chained: a format goes to the first link that reads it, the rest to the next; what a
-// link listed is unpacked by it; none writes unless it says so, and a format no link reads is
-// refused as unsupported.
+// link listed is unpacked by it; a format is written by the first link that writes it (tal's own
+// writes zip, the fake none), and a format no link reads is refused as unsupported.
 TRIAL("Archives: readers chained, each format to the first that reads it") {
     struct Fake final : tal::archive::Archiving {
         [[nodiscard]] std::string_view name() const override { return "fake"; }
@@ -1381,10 +1381,148 @@ TRIAL("Archives: readers chained, each format to the first that reads it") {
     tal::wait(loop, memory->write(Path{"/c.rar"}, tal::bytes("rar")));
 
     OUGHT(chain->reads(Format::sevenzip) && chain->reads(Format::zip) && !chain->reads(Format::rar));
-    OUGHT(!chain->writes(Format::zip));
+    OUGHT(chain->writes(Format::zip) && !chain->writes(Format::sevenzip));
     SAME(tal::text::of(tal::wait(loop, files.read(Path{"/a.7z/seven.txt"})).value()), std::string{"seven"});
     SAME(tal::text::of(tal::wait(loop, files.read(Path{"/b.zip/zipped.txt"})).value()), std::string{"zip"});
     OUGHT(tal::wait(loop, files.look(Path{"/c.rar"}))->type == tal::fs::Type::file);
     SAME(kind_of(loop, files.list(Path{"/c.rar"})), named(Kind::other));
     SAME(kind_of(loop, tal::archive::opened(Path{"/c.rar"}, tal::Port<tal::fs::Files>{memory}, tal::Port<tal::archive::Archiving>{chain})), named(Kind::unsupported));
+}
+
+namespace {
+
+// The names of `archive`'s members, sorted, folders with "/" after them.
+std::vector<std::string> names_of(const Archive& archive) {
+    std::vector<std::string> made;
+
+    for (const Member& one : archive.members()) made.push_back(std::string{one.name.stored()} + (one.type == tal::fs::Type::folder ? "/" : ""));
+
+    std::sort(made.begin(), made.end());
+
+    return made;
+}
+
+// The bytes of the member `inner` of `archive` as text.
+std::string member_text(tal::Loop& loop, const Archive& archive, const char* inner) { return tal::text::of(tal::wait(loop, archive.read(archive.found(Path{inner}).value()))); }
+
+}
+
+// tal writes zip, tar and tar.gz itself and reads them back: a folder with a name beyond ASCII and
+// a name over 100 bytes, an empty file, a file of 300 000 bytes that packs well and one that does
+// not, times to the second and rights; what is packed counts its bytes, the archive is written
+// beside and moved into place, a name taken is refused, and a link is left out and said so.
+TRIAL("Archive: zip, tar and tar.gz written by tal and read back") {
+    tal::Loop loop;
+    auto memory = std::make_shared<tal::fs::Memory>();
+    const std::string deep(120, 'd');
+    Bytes noise(300000);
+    Bytes text;
+
+    for (std::size_t at = 0; at < noise.size(); ++at) noise[at] = static_cast<std::byte>((at * 2654435761u) >> 13);
+
+    while (text.size() < 300000)
+        for (const char one : std::string{"Hercule Poirot and Captain Hastings. "}) text.push_back(static_cast<std::byte>(one));
+
+    text.resize(300000);
+
+    tal::wait(loop, memory->make(Path{"/home/Zażółć/" + deep}));
+    tal::wait(loop, memory->write(Path{"/home/Zażółć/gęślą.txt"}, tal::bytes("Poirot")));
+    tal::wait(loop, memory->write(Path{"/home/Zażółć/" + deep + "/empty.txt"}, Bytes{}));
+    tal::wait(loop, memory->write(Path{"/home/noise.bin"}, noise));
+    tal::wait(loop, memory->write(Path{"/home/text.txt"}, text));
+    tal::wait(loop, memory->change(Path{"/home/Zażółć/gęślą.txt"}, tal::fs::Changing{std::nullopt, std::chrono::system_clock::time_point{std::chrono::seconds{1600000000}}, 0600}));
+
+    const tal::Port<tal::fs::Files> files{memory};
+
+    for (const auto& [format, name] : std::vector<std::pair<Format, const char*>>{{Format::zip, "/home/a.zip"}, {Format::tar, "/home/a.tar"}, {Format::tar_gzip, "/home/a.tar.gz"}}) {
+        OUGHT(tal::archive::Archiving::builtin()->writes(format));
+
+        tal::Progress progress;
+        const std::vector<Member> left = tal::wait(loop, tal::archive::packed(Path{name}, format, {{Path{"/home/Zażółć"}, Path{"Zażółć"}}, {Path{"/home/noise.bin"}, Path{"bin/noise.bin"}}, {Path{"/home/text.txt"}, Path{"text.txt"}}}, files,
+                                                                              tal::Port<tal::archive::Archiving>{tal::archive::Archiving::builtin()}, &progress));
+
+        OUGHT(left.empty());
+        SAME(progress.done(), std::uint64_t{600006});
+
+        const Archive archive = tal::wait(loop, tal::archive::opened(Path{name}, files));
+
+        SAME(names_of(archive), (std::vector<std::string>{"Zażółć/", "Zażółć/" + deep + "/", "Zażółć/" + deep + "/empty.txt", "Zażółć/gęślą.txt", "bin/", "bin/noise.bin", "text.txt"}));
+        SAME(member_text(loop, archive, "Zażółć/gęślą.txt"), std::string{"Poirot"});
+        OUGHT(tal::wait(loop, archive.read(*archive.found(Path{"bin/noise.bin"}))) == noise);
+        OUGHT(tal::wait(loop, archive.read(*archive.found(Path{"text.txt"}))) == text);
+        SAME(member_text(loop, archive, ("Zażółć/" + deep + "/empty.txt").c_str()), std::string{});
+
+        const Member& poirot = archive.members()[*archive.found(Path{"Zażółć/gęślą.txt"})];
+
+        OUGHT(poirot.modified == std::chrono::system_clock::time_point{std::chrono::seconds{1600000000}});
+        SAME(poirot.rights.value_or(0), std::uint16_t{0600});
+
+        if (format != Format::tar) OUGHT(tal::wait(loop, memory->look(Path{name}))->size < 340000);
+
+        SAME(kind_of(loop, tal::archive::packed(Path{name}, format, {{Path{"/home/text.txt"}, Path{"text.txt"}}}, files, tal::Port<tal::archive::Archiving>{tal::archive::Archiving::builtin()})), named(Kind::exists));
+    }
+
+    std::vector<std::string> beside;
+
+    for (const tal::fs::Entry& one : tal::wait(loop, memory->list(Path{"/home"}))) beside.emplace_back(one.where.name());
+
+    OUGHT(std::none_of(beside.begin(), beside.end(), [](const std::string& one) { return one.ends_with(".part"); }));
+    SAME(kind_of(loop, tal::archive::packed(Path{"/home/b.zip"}, Format::zip, {{Path{"/home/none"}, Path{"none"}}}, files, tal::Port<tal::archive::Archiving>{tal::archive::Archiving::builtin()})), named(Kind::missing));
+    OUGHT(!tal::wait(loop, memory->look(Path{"/home/b.zip"})).has_value());
+    SAME(kind_of(loop, tal::archive::packed(Path{"/home/a.7z"}, Format::sevenzip, {{Path{"/home/text.txt"}, Path{"text.txt"}}}, files, tal::Port<tal::archive::Archiving>{tal::archive::Archiving::builtin()})), named(Kind::unsupported));
+}
+
+// An archive written anew by changes, in its own format: a member removed, a folder renamed with
+// what it holds, a file replaced by one added under its name, a folder added into one that stands
+// (merged), a folder made; the member that cannot be unpacked is left out and said so, the old
+// archive stays as it was, a name taken is refused, and an archive with encrypted members is not
+// written anew.
+TRIAL("Archive: written anew by changes, removed, renamed, replaced, added and made") {
+    tal::Loop loop;
+    auto memory = std::make_shared<tal::fs::Memory>();
+    const tal::Port<tal::fs::Files> files{memory};
+    const tal::Port<tal::archive::Archiving> builtin{tal::archive::Archiving::builtin()};
+
+    tal::wait(loop, memory->make(Path{"/home/new/films"}));
+    tal::wait(loop, memory->write(Path{"/home/new/notes.txt"}, tal::bytes("Lemon")));
+    tal::wait(loop, memory->write(Path{"/home/new/films/nile.txt"}, tal::bytes("Death on the Nile")));
+
+    for (const auto& [format, name] : std::vector<std::pair<Format, std::string>>{{Format::zip, "a.zip"}, {Format::tar_gzip, "a.tar.gz"}}) {
+        const Path at = Path{"/home"} / name;
+        const Path next = Path{"/home"} / ("next-" + name);
+
+        if (format == Format::zip) tal::wait(loop, memory->write(at, zipped({Entry{"films/", ""}, Entry{"films/kino.txt", "Poirot"}, Entry{"notes.txt", "Hastings"}, Entry{"old.txt", "gone"}, Entry{"../evil.txt", "e"}})));
+        else (void)tal::wait(loop, tal::archive::packed(at, format, {{Path{"/home/new/films"}, Path{"films"}}, {Path{"/home/new/notes.txt"}, Path{"notes.txt"}}, {Path{"/home/new/notes.txt"}, Path{"old.txt"}}}, files, builtin));
+
+        const Archive archive = tal::wait(loop, tal::archive::opened(at, files, builtin));
+        const std::vector<Member> left = tal::wait(loop, archive.rewritten({tal::archive::Change{tal::archive::Change::Kind::remove, Path{"old.txt"}, {}, {}},
+                                                                            tal::archive::Change{tal::archive::Change::Kind::rename, Path{"films"}, {}, Path{"kino/stare"}},
+                                                                            tal::archive::Change{tal::archive::Change::Kind::add, Path{"notes.txt"}, Path{"/home/new/notes.txt"}, {}},
+                                                                            tal::archive::Change{tal::archive::Change::Kind::add, Path{"kino/stare"}, Path{"/home/new/films"}, {}},
+                                                                            tal::archive::Change{tal::archive::Change::Kind::make, Path{"puste"}, {}, {}}},
+                                                                           next, files));
+
+        OUGHT(archive.writable());
+        SAME(left.size(), std::size_t{format == Format::zip ? 1U : 0U});
+
+        const Archive written = tal::wait(loop, tal::archive::opened(next, files, builtin));
+        const std::vector<std::string> expected = format == Format::zip ? std::vector<std::string>{"kino/", "kino/stare/", "kino/stare/kino.txt", "kino/stare/nile.txt", "notes.txt", "puste/"}
+                                                                        : std::vector<std::string>{"kino/", "kino/stare/", "kino/stare/nile.txt", "notes.txt", "puste/"};
+
+        SAME(names_of(written), expected);
+        SAME(member_text(loop, written, "notes.txt"), std::string{"Lemon"});
+        SAME(member_text(loop, written, "kino/stare/nile.txt"), std::string{"Death on the Nile"});
+
+        if (format == Format::zip) SAME(member_text(loop, written, "kino/stare/kino.txt"), std::string{"Poirot"});
+
+        OUGHT(tal::wait(loop, tal::archive::opened(at, files, builtin)).found(Path{"old.txt"}).has_value());
+        SAME(kind_of(loop, archive.rewritten({}, next, files)), named(Kind::exists));
+    }
+
+    tal::wait(loop, memory->write(Path{"/home/locked.zip"}, zipped({Entry{"secret.txt", "s"}.flagged(1), Entry{"open.txt", "o"}})));
+
+    const Archive locked = tal::wait(loop, tal::archive::opened(Path{"/home/locked.zip"}, files, builtin));
+
+    SAME(kind_of(loop, locked.rewritten({tal::archive::Change{tal::archive::Change::Kind::remove, Path{"open.txt"}, {}, {}}}, Path{"/home/unlocked.zip"}, files)), named(Kind::unsupported));
+    OUGHT(!tal::wait(loop, memory->look(Path{"/home/unlocked.zip"})).has_value());
 }

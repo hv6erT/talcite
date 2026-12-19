@@ -40,6 +40,20 @@ struct Pick {
     Path to;
 };
 
+struct Piece {
+    Path from;
+    Path inner;
+};
+
+struct Change {
+    enum class Kind { add, remove, rename, make };
+
+    Kind kind = Kind::add;
+    Path inner;
+    Path from;
+    Path to;
+};
+
 struct Listed {
     Listed() = default;
     virtual ~Listed();
@@ -145,6 +159,10 @@ public:
 
     [[nodiscard]] Task<Bytes> read(std::size_t member, fs::Range part = {}) const;
 
+    [[nodiscard]] bool writable() const;
+
+    [[nodiscard]] Task<std::vector<Member>> rewritten(std::vector<Change> changes, Path into, Port<fs::Files> sources = Port<fs::Files>{}, Progress* progress = nullptr) const;
+
 private:
     std::shared_ptr<Held> held_;
 };
@@ -152,6 +170,9 @@ private:
 [[nodiscard]] std::optional<Format> format_of(const Path& name);
 
 [[nodiscard]] Task<Archive> opened(Path where, Port<fs::Files> files = Port<fs::Files>{}, Port<Archiving> archiving = Port<Archiving>{}, std::optional<std::string> password = std::nullopt);
+
+[[nodiscard]] Task<std::vector<Member>> packed(Path into, Format format, std::vector<Piece> pieces, Port<fs::Files> files = Port<fs::Files>{}, Port<Archiving> archiving = Port<Archiving>{},
+                                               Progress* progress = nullptr);
 
 class Gunzip {
 public:
