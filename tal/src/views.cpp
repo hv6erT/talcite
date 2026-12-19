@@ -351,9 +351,10 @@ void List::set_top(std::size_t row) {
 // which would lay the screen out again at every row that comes or goes.
 Size List::measure(Limits room) const { return room.least; }
 
-// Takes the rows the inside has for the window, keeps the view inside the rows and the current row
-// in the view, and tells `Scrolled` when the window or the view moved. The field of a cell edited
-// lies over the cell while its row is in the view, and has no room while it is not.
+// Takes the rows the inside has for the window, keeps the view inside the rows and, when the window
+// changed, the current row in the view (a layout of the same height leaves the view where the wheel
+// or the bar put it), and tells `Scrolled` when the window or the view moved. The field of a cell
+// edited lies over the cell while its row is in the view, and has no room while it is not.
 void List::arrange(Area inside) {
     const std::size_t was = window_;
     const std::size_t from = top_;
@@ -363,9 +364,9 @@ void List::arrange(Area inside) {
     window_ = static_cast<std::size_t>(std::max(inside.size.high - above(), 0));
     top_ = std::min(top_, many > window_ ? many - window_ : 0);
 
-    if (window_ > 0 && here < top_) top_ = here;
+    if (window_ > 0 && window_ != was && here < top_) top_ = here;
 
-    if (window_ > 0 && here >= top_ + window_) top_ = here - window_ + 1;
+    if (window_ > 0 && window_ != was && here >= top_ + window_) top_ = here - window_ + 1;
 
     seat_field(inside);
 

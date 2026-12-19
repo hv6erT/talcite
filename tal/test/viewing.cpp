@@ -443,7 +443,8 @@ TRIAL("List: marks of rows, in order, taken away at once") {
 }
 
 // A click makes a row current and takes the focus, a double click tells `Picked`, the wheel moves
-// the view and not the current row; under the last row a click does nothing.
+// the view and not the current row, and a layout of the same height leaves the view where the wheel
+// put it; under the last row a click does nothing.
 TRIAL("List: the mouse makes current, picks and scrolls") {
     Shown shown{50};
     List& list = *shown.list;
@@ -462,6 +463,14 @@ TRIAL("List: the mouse makes current, picks and scrolls") {
 
     SAME(list.top(), std::size_t{6});
     SAME(*list.current, std::size_t{4});
+
+    shown.scene.resize({13, 5});
+    shown.scene.wait(0ms);
+
+    SAME(list.top(), std::size_t{6});
+
+    shown.scene.resize({12, 5});
+    shown.scene.wait(0ms);
 
     shown.scene.wheel({3, 1}, 1);
 
