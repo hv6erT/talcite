@@ -348,6 +348,26 @@ Task<void> Files::restore(const Trashed& one, Conflict how) {
     }(one.from);
 }
 
+// What the trash holds: nothing, unless the adapter keeps a trash that tells.
+Task<std::vector<Binned>> Files::binned() {
+    return []() -> Task<std::vector<Binned>> { co_return std::vector<Binned>{}; }();
+}
+
+// Removes an entry of the trash for good: refused as unsupported, unless the adapter keeps a trash
+// that gives entries back.
+Task<void> Files::erase(const Trashed& one) {
+    return [](Path kept) -> Task<void> {
+        throw Trouble{Kind::unsupported, "There is no trash here to remove from.", kept.text()};
+
+        co_return;
+    }(one.kept);
+}
+
+// Watches the trash: no watch (one not held), unless the adapter keeps a trash that tells.
+Task<Watch> Files::watch_trash() {
+    return []() -> Task<Watch> { co_return Watch{}; }();
+}
+
 // Lists a folder through the default adapter.
 Task<std::vector<Entry>> list(const Path& folder) {
     return through([folder](Files& files) { return files.list(folder); });
@@ -409,6 +429,21 @@ Task<Trashed> trash(const Path& what) {
 // Gives an entry back from the trash through the default adapter.
 Task<void> restore(const Trashed& one, Conflict how) {
     return through([one, how](Files& files) { return files.restore(one, how); });
+}
+
+// What the trash holds, through the default adapter.
+Task<std::vector<Binned>> binned() {
+    return through([](Files& files) { return files.binned(); });
+}
+
+// Removes an entry of the trash for good through the default adapter.
+Task<void> erase(const Trashed& one) {
+    return through([one](Files& files) { return files.erase(one); });
+}
+
+// Watches the trash through the default adapter.
+Task<Watch> watch_trash() {
+    return through([](Files& files) { return files.watch_trash(); });
 }
 
 // Changes the attributes or the time of an entry through the default adapter.

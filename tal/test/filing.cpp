@@ -1289,6 +1289,108 @@ TRIAL("Disk: remove() into the trash keeps the entry there and tells where it wa
 #endif
 }
 
+// The system's trash tells what it holds and lets it go for good: binned() lists what was thrown
+// away, with where it was and when, a folder as large as its files (or as `directorysizes` says,
+// while the line is as old as the folder's `.trashinfo`); erase() removes an entry with its record,
+// and watch_trash() hears the trash change. freedesktop.org is tried under a home of the trial's
+// own, the entries of other trashes the system has left aside; Windows only when TAL_TRASH_TRIAL is
+// set, as it puts a file into the bin of whoever runs the trials.
+TRIAL("Disk: binned() lists the system's trash, erase() removes from it, watch_trash() hears it") {
+    DiskDesk desk;
+
+#ifdef _WIN32
+    if (std::getenv("TAL_TRASH_TRIAL") == nullptr) return;
+
+    desk.put("/d.txt", "Lemon");
+
+    const std::chrono::system_clock::time_point before = std::chrono::floor<std::chrono::seconds>(desk.now());
+    const tal::fs::Trashed thrown = desk.run(desk.files.trash(desk.at("/d.txt")));
+    const std::vector<tal::fs::Binned> held = desk.run(desk.files.binned());
+    const auto found = std::find_if(held.begin(), held.end(), [&thrown](const tal::fs::Binned& one) { return one.trashed.kept.same(thrown.kept); });
+
+    OUGHT(found != held.end());
+    OUGHT(found->trashed.from.same(desk.at("/d.txt")));
+    SAME(found->entry.size, std::uint64_t{5});
+    OUGHT(found->thrown >= before);
+
+    desk.run(desk.files.erase(thrown));
+
+    OUGHT(desk.refused(desk.files.look(thrown.kept)) == tal::Kind::missing);
+    OUGHT(desk.refused(desk.files.look(thrown.kept.parent() / ("$I" + std::string{thrown.kept.name().substr(2)}))) == tal::Kind::missing);
+    OUGHT(desk.refused(desk.files.erase(thrown)) == tal::Kind::missing);
+#else
+    const std::filesystem::path home = desk.made / "home";
+    const char* was = std::getenv("XDG_DATA_HOME");
+    const std::string kept = was != nullptr ? was : "";
+
+    ::setenv("XDG_DATA_HOME", home.c_str(), 1);
+
+    desk.run(desk.files.make(desk.at("/a/inner")));
+    desk.put("/a/inner/x.txt", "xx");
+    desk.put("/a/y.txt", "yyy");
+    desk.put("/b.txt", "b");
+    desk.put("/c.txt", "c");
+
+    const std::chrono::system_clock::time_point before = std::chrono::floor<std::chrono::seconds>(desk.now());
+    const tal::fs::Trashed folder = desk.run(desk.files.trash(desk.at("/a")));
+    const tal::fs::Trashed file = desk.run(desk.files.trash(desk.at("/b.txt")));
+    const tal::fs::Watch watch = desk.run(desk.files.watch_trash());
+    const Path trash = DiskDesk::rooted(home / "Trash");
+
+    // The binned entries of this trial's trash alone, in the order of their names.
+    const auto ours = [&desk, &trash] {
+        std::vector<tal::fs::Binned> made = desk.run(desk.files.binned());
+
+        std::erase_if(made, [&trash](const tal::fs::Binned& one) { return !one.trashed.kept.within(trash); });
+        std::sort(made.begin(), made.end(), [](const tal::fs::Binned& one, const tal::fs::Binned& two) { return one.entry.where.name() < two.entry.where.name(); });
+
+        return made;
+    };
+
+    const std::vector<tal::fs::Binned> held = ours();
+
+    std::filesystem::last_write_time(home / "Trash/info/a.trashinfo", std::chrono::file_clock::from_sys(std::chrono::sys_seconds{std::chrono::seconds{1000}}));
+    {
+        std::ofstream sizes{home / "Trash/directorysizes"};
+
+        sizes << "4096 1000 a\n";
+    }
+
+    const std::vector<tal::fs::Binned> sized = ours();
+
+    desk.run(desk.files.trash(desk.at("/c.txt")));
+
+    const std::vector<Change> heard = desk.run(watch.next());
+
+    desk.run(desk.files.erase(folder));
+
+    const std::vector<tal::fs::Binned> left = ours();
+    const std::optional<tal::Kind> gone = desk.refused(desk.files.erase(folder));
+
+    if (was != nullptr) {
+        ::setenv("XDG_DATA_HOME", kept.c_str(), 1);
+    } else {
+        ::unsetenv("XDG_DATA_HOME");
+    }
+
+    SAME(held.size(), std::size_t{2});
+    OUGHT(held[0].trashed == folder);
+    OUGHT(held[0].entry.where == folder.kept);
+    OUGHT(held[0].entry.type == tal::fs::Type::folder);
+    SAME(held[0].entry.size, std::uint64_t{5});
+    OUGHT(held[0].thrown >= before);
+    OUGHT(held[1].trashed == file);
+    SAME(held[1].entry.size, std::uint64_t{1});
+    SAME(sized.at(0).entry.size, std::uint64_t{4096});
+    OUGHT(!heard.empty());
+    SAME(left.size(), std::size_t{2});
+    OUGHT(left[0].trashed == file);
+    OUGHT(!std::filesystem::exists(home / "Trash/files/a"));
+    OUGHT(!std::filesystem::exists(home / "Trash/info/a.trashinfo"));
+    OUGHT(gone == tal::Kind::missing);
+#endif
+}
+
 // A trash that gives entries back: trash() tells where the entry went and restore() brings it back
 // with all it held, refusing a place taken (or taking it, or another name, as told), a folder that
 // is gone, and an entry no longer in the trash; two entries of one name keep apart there, and a
@@ -1360,6 +1462,74 @@ TRIAL("Memory: trash() tells where the entry went, restore() brings it back") {
     OUGHT(blind.kept.empty());
     OUGHT(plain.trashed() == std::vector<Path>{Path{"/b.txt"}});
     OUGHT(desk.refused(plain.restore(blind, Conflict::fail)) == tal::Kind::unsupported);
+}
+
+// The trash tells what it holds: binned() lists each entry where the trash keeps it, as it was (a
+// folder as large as its files), with where it was and when it was thrown away. restore() to
+// another place brings an entry back there, erase() removes one for good and refuses one no longer
+// in the trash, and watch_trash() hears entries come and go. An adapter that keeps no such trash
+// lists nothing, refuses to erase and gives no watch.
+TRIAL("Memory: binned() lists the trash, erase() removes from it, watch_trash() hears it") {
+    MemoryDesk desk;
+
+    desk.run(desk.files.make(desk.at("/a/inner")));
+    desk.put("/a/inner/x.txt", "xx");
+    desk.put("/a/y.txt", "yyy");
+    desk.put("/b.txt", "b");
+
+    const tal::fs::Watch watch = desk.run(desk.files.watch_trash());
+    const std::chrono::system_clock::time_point first = desk.now();
+    const tal::fs::Trashed folder = desk.run(desk.files.trash(desk.at("/a")));
+
+    desk.time->advance(std::chrono::minutes{5});
+
+    const tal::fs::Trashed file = desk.run(desk.files.trash(desk.at("/b.txt")));
+    const std::vector<tal::fs::Binned> held = desk.run(desk.files.binned());
+
+    SAME(held.size(), std::size_t{2});
+    OUGHT(held[0].trashed == folder);
+    OUGHT(held[0].entry.where == folder.kept);
+    OUGHT(held[0].entry.type == tal::fs::Type::folder);
+    SAME(held[0].entry.size, std::uint64_t{5});
+    OUGHT(held[0].thrown == first);
+    OUGHT(held[1].trashed == file);
+    OUGHT(held[1].entry.type == tal::fs::Type::file);
+    SAME(held[1].entry.size, std::uint64_t{1});
+    OUGHT(held[1].thrown == first + std::chrono::minutes{5});
+    OUGHT(desk.run(watch.next()) == (std::vector<Change>{Change{Change::Kind::created, folder.kept, {}}, Change{Change::Kind::created, file.kept, {}}}));
+
+    desk.run(desk.files.make(desk.at("/elsewhere")));
+    desk.run(desk.files.restore(tal::fs::Trashed{desk.at("/elsewhere/b.txt"), file.kept}));
+
+    SAME(desk.got("/elsewhere/b.txt"), std::string{"b"});
+    OUGHT(!desk.there("/b.txt"));
+
+    desk.run(desk.files.erase(folder));
+
+    SAME(desk.run(desk.files.binned()).size(), std::size_t{0});
+    OUGHT(desk.memory.trashed().empty());
+    OUGHT(!desk.there("/a"));
+    OUGHT(desk.refused(desk.files.erase(folder)) == tal::Kind::missing);
+    OUGHT(desk.refused(desk.files.restore(folder)) == tal::Kind::missing);
+    OUGHT(desk.run(watch.next()) == (std::vector<Change>{Change{Change::Kind::removed, file.kept, {}}, Change{Change::Kind::removed, folder.kept, {}}}));
+
+    struct Plain : tal::fs::Memory {
+        [[nodiscard]] tal::Task<std::vector<tal::fs::Binned>> binned() override { return Files::binned(); }
+
+        [[nodiscard]] tal::Task<void> erase(const tal::fs::Trashed& one) override { return Files::erase(one); }
+
+        [[nodiscard]] tal::Task<tal::fs::Watch> watch_trash() override { return Files::watch_trash(); }
+    };
+
+    Plain plain;
+
+    tal::wait(desk.loop, plain.write(Path{"/c.txt"}, tal::bytes("c")));
+
+    const tal::fs::Trashed thrown = tal::wait(desk.loop, plain.trash(Path{"/c.txt"}));
+
+    OUGHT(tal::wait(desk.loop, plain.binned()).empty());
+    OUGHT(desk.refused(plain.erase(thrown)) == tal::Kind::unsupported);
+    OUGHT(!tal::wait(desk.loop, plain.watch_trash()).held());
 }
 
 // A time finer than a second is kept whole: change() sets it, look() tells it, and copy() carries

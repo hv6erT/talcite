@@ -1120,6 +1120,8 @@ struct Heard : fs::Watching {
     path where;
     bool deep = false;
     std::uint64_t which = 0;
+    bool joined = false;
+    std::weak_ptr<fs::Watching> outlet;
 
     std::mutex held;
     std::deque<Change> pending;
@@ -1238,7 +1240,12 @@ void deliver_ripe(const std::shared_ptr<Heard>& heard) {
 
     for (const Change& one : going) told.push_back(told_change(one));
 
-    heard->add(std::move(told));
+    // A watch of several folders hears through its outlet; one gone takes nothing more.
+    if (heard->joined) {
+        if (const std::shared_ptr<fs::Watching> outlet = heard->outlet.lock()) outlet->add(std::move(told));
+    } else {
+        heard->add(std::move(told));
+    }
 
     if (later) ripening().look_when_due(heard, *later);
 }
@@ -1466,6 +1473,28 @@ std::shared_ptr<fs::Watching> watched(const path& where, bool deep) {
     heard->which = watching().add(heard);
 
     return heard;
+}
+
+// Watches several folders that are there, each without the tree below it, as one watch: what any
+// of them hears comes out of it, and the watches of the folders end with it.
+std::shared_ptr<fs::Watching> watched_together(const std::vector<path>& folders) {
+    struct Joined : fs::Watching {
+        std::vector<std::shared_ptr<Heard>> heard;
+    };
+
+    auto joined = std::make_shared<Joined>();
+
+    for (const path& one : folders) {
+        auto heard = std::make_shared<Heard>();
+
+        heard->where = one;
+        heard->joined = true;
+        heard->outlet = joined;
+        heard->which = watching().add(heard);
+        joined->heard.push_back(std::move(heard));
+    }
+
+    return joined;
 }
 
 }

@@ -78,6 +78,13 @@ struct Entry {
     std::optional<std::uint32_t> group;
 };
 
+struct Thrown {
+    path kept;
+    path from;
+    Instant when{};
+    std::optional<std::uintmax_t> size;
+};
+
 enum class Conflict : std::uint8_t { overwrite, skip, rename, fail };
 
 enum class Mode : std::uint8_t { read, write, truncate, exclusive, append };
@@ -133,6 +140,8 @@ void set_halting(const std::atomic<bool>* flag);
 
 [[nodiscard]] std::vector<path> roots_at();
 
+[[nodiscard]] std::vector<path> local_roots_at();
+
 [[nodiscard]] Attributes attributes_at(const path& where);
 
 void set_attributes_at(const path& where, Attributes what);
@@ -149,9 +158,17 @@ void remove_folder_at(const path& where);
 
 [[nodiscard]] std::shared_ptr<fs::Watching> watched(const path& where, bool deep);
 
+[[nodiscard]] std::shared_ptr<fs::Watching> watched_together(const std::vector<path>& folders);
+
 [[nodiscard]] path trashed_at(const path& where);
 
 void forget_trashed_at(const path& kept);
+
+[[nodiscard]] std::vector<Thrown> thrown_at();
+
+[[nodiscard]] std::vector<path> trashes_at();
+
+[[nodiscard]] std::vector<path> trash_records_at();
 
 [[nodiscard]] Bytes read_whole(const path& where);
 

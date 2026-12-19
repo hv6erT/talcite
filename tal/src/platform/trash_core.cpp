@@ -1,10 +1,15 @@
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "core.hpp"
 
@@ -12,6 +17,7 @@
 
 #include <windows.h>
 
+#include <sddl.h>
 #include <shobjidl.h>
 
 #else
@@ -250,8 +256,8 @@ path trashed_at(const path& where) {
     return path{watcher.kept};
 }
 
-// Forgets an entry given back from the recycle bin, `kept` being its $R… there: the bin's record of
-// it, the $I… beside it of the same tail, goes. One already gone is no trouble.
+// Forgets an entry given back from the recycle bin or removed from it, `kept` being its $R… there:
+// the bin's record of it, the $I… beside it of the same tail, goes. One already gone is no trouble.
 void forget_trashed_at(const path& kept) {
     std::wstring named = kept.filename().native();
 
@@ -260,6 +266,137 @@ void forget_trashed_at(const path& kept) {
     named[1] = L'I';
 
     (void)DeleteFileW(longly(kept.parent_path() / named).c_str());
+}
+
+namespace {
+
+// The number of `width` bytes at `at`, the lowest first, as Windows writes them.
+[[nodiscard]] std::uint64_t little(const Bytes& from, std::size_t at, std::size_t width) {
+    std::uint64_t made = 0;
+
+    for (std::size_t one = 0; one < width; ++one) made |= static_cast<std::uint64_t>(from[at + one]) << (8 * one);
+
+    return made;
+}
+
+// The security identifier of the user the program runs as, written as S-1-5-…, whose folder in
+// each $Recycle.Bin is the user's own bin; empty when the system does not tell.
+[[nodiscard]] std::wstring own_sid() {
+    HANDLE token = nullptr;
+
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == FALSE) return {};
+
+    DWORD needed = 0;
+
+    (void)GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+
+    std::vector<std::byte> held(needed);
+    std::wstring made;
+
+    if (needed != 0 && GetTokenInformation(token, TokenUser, held.data(), needed, &needed) != FALSE) {
+        LPWSTR written = nullptr;
+
+        if (ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(held.data())->User.Sid, &written) != FALSE) {
+            made = written;
+            LocalFree(written);
+        }
+    }
+
+    CloseHandle(token);
+
+    return made;
+}
+
+// The entry of the bin its record `record` ($I…) tells of: where it was, when it was thrown away
+// and how large it is (a folder with all it holds), the entry itself being the $R… of the same
+// tail. The record has a version: 1 (Vista to 8.1) with the path in 260 characters, 2 (10 and
+// later) with the path's length before it. None for a record of another shape.
+[[nodiscard]] std::optional<Thrown> recorded(const path& record) {
+    const Bytes told = read_whole(record);
+
+    if (told.size() < 24) return std::nullopt;
+
+    const std::uint64_t version = little(told, 0, 8);
+    std::size_t at = 0;
+    std::size_t many = 0;
+
+    if (version == 1) {
+        at = 24;
+        many = 260;
+    } else if (version == 2 && told.size() >= 28) {
+        at = 28;
+        many = static_cast<std::size_t>(little(told, 24, 4));
+    } else {
+        return std::nullopt;
+    }
+
+    if (told.size() < at + many * 2) return std::nullopt;
+
+    std::wstring from;
+
+    for (std::size_t one = 0; one < many; ++one) {
+        const auto letter = static_cast<wchar_t>(little(told, at + one * 2, 2));
+
+        if (letter == L'\0') break;
+
+        from += letter;
+    }
+
+    if (from.empty()) return std::nullopt;
+
+    // FILETIME counts tenths of a microsecond from 1601; the Unix epoch is that many of them later.
+    constexpr std::int64_t unix_epoch = 116444736000000000LL;
+    const auto stamp = static_cast<std::int64_t>(little(told, 16, 8));
+    std::wstring named = record.filename().native();
+
+    named[1] = L'R';
+
+    return Thrown{record.parent_path() / named, path{from}, Instant{std::chrono::nanoseconds{(stamp - unix_epoch) * 100}}, little(told, 8, 8)};
+}
+
+}
+
+// The user's own bins: $Recycle.Bin\<SID> of each fixed or removable drive that has one.
+std::vector<path> trashes_at() {
+    const std::wstring sid = own_sid();
+    std::vector<path> made;
+
+    if (sid.empty()) return made;
+
+    for (const path& root : local_roots_at()) {
+        const path bin = root / L"$Recycle.Bin" / sid;
+
+        if (kind_at(bin) == Kind::folder) made.push_back(bin);
+    }
+
+    return made;
+}
+
+// Where the records of the user's bins lie: in the bins themselves, beside their entries.
+std::vector<path> trash_records_at() { return trashes_at(); }
+
+// What the user's bins hold, from their records ($I…). A record that cannot be read, or whose
+// entry is gone, is passed.
+std::vector<Thrown> thrown_at() {
+    std::vector<Thrown> made;
+
+    for (const path& bin : trashes_at()) {
+        for (const Entry& one : list_whole_at(bin)) {
+            const std::wstring named = one.where.filename().native();
+
+            if (one.kind != Kind::file || named.size() < 3 || named.rfind(L"$I", 0) != 0) continue;
+
+            try {
+                std::optional<Thrown> found = recorded(one.where);
+
+                if (found && kind_at(found->kept) != Kind::none) made.push_back(std::move(*found));
+            } catch (const ::tal::Trouble&) {
+                continue;
+            }
+        }
+    }
+
+    return made;
 }
 
 #else
@@ -437,12 +574,227 @@ path trashed_at(const path& where) {
     throw ::tal::Trouble{::tal::Kind::full, "The trash has no free name for it.", core::told(where).text()};
 }
 
-// Forgets an entry given back from the trash, `kept` being where `files` held it: its `.trashinfo`
-// goes. One already gone is no trouble.
+// Forgets an entry given back from the trash or removed from it, `kept` being where `files` held
+// it: its `.trashinfo` goes. One already gone is no trouble.
 void forget_trashed_at(const path& kept) {
     const path info = kept.parent_path().parent_path() / "info" / (kept.filename().native() + ".trashinfo");
 
     (void)::unlink(info.c_str());
+}
+
+namespace {
+
+// Whether a real folder (not a link to one) is at the path.
+[[nodiscard]] bool real_folder(const path& where) {
+    struct stat told {};
+
+    return ::lstat(where.c_str(), &told) == 0 && S_ISDIR(told.st_mode);
+}
+
+// The text of a path as a `.trashinfo` writes it: every %XX the byte it stands for.
+[[nodiscard]] std::string unescaped(const std::string& written) {
+    std::string made;
+
+    for (std::size_t at = 0; at < written.size(); ++at) {
+        if (written[at] == '%' && at + 2 < written.size()) {
+            const std::string digits = written.substr(at + 1, 2);
+            char* end = nullptr;
+            const long byte = std::strtol(digits.c_str(), &end, 16);
+
+            if (end == digits.c_str() + 2) {
+                made += static_cast<char>(byte);
+                at += 2;
+
+                continue;
+            }
+        }
+
+        made += written[at];
+    }
+
+    return made;
+}
+
+// The folder the paths of the trash's `.trashinfo` are relative to: none for the home trash, the
+// top of the medium for `.Trash/$uid` and `.Trash-$uid`.
+[[nodiscard]] path relative_of(const path& trash) {
+    if (trash == home_trash()) return {};
+
+    const std::string named = trash.filename().native();
+
+    return named.rfind(".Trash-", 0) == 0 ? trash.parent_path() : trash.parent_path().parent_path();
+}
+
+// The sizes of the folders of the trash, from its `directorysizes`: by the name in `files`, each
+// only while its `.trashinfo` is as old as the line says (an older line tells of another folder of
+// the same name).
+[[nodiscard]] std::map<std::string, std::uintmax_t> folder_sizes(const path& trash) {
+    std::map<std::string, std::uintmax_t> made;
+    std::string text;
+
+    try {
+        const Bytes told = read_whole(trash / "directorysizes");
+
+        text.assign(reinterpret_cast<const char*>(told.data()), told.size());
+    } catch (const ::tal::Trouble&) {
+        return made;
+    }
+
+    std::size_t from = 0;
+
+    while (from < text.size()) {
+        std::size_t to = text.find('\n', from);
+
+        if (to == std::string::npos) to = text.size();
+
+        const std::string line = text.substr(from, to - from);
+        unsigned long long size = 0;
+        long long stamp = 0;
+        int read = 0;
+
+        from = to + 1;
+
+        if (std::sscanf(line.c_str(), "%llu %lld %n", &size, &stamp, &read) < 2 || read <= 0) continue;
+
+        const std::string named = unescaped(line.substr(static_cast<std::size_t>(read)));
+        const path info = trash / "info" / (named + ".trashinfo");
+        struct stat told {};
+
+        if (::stat(info.c_str(), &told) == 0 && static_cast<long long>(told.st_mtime) == stamp) made[named] = size;
+    }
+
+    return made;
+}
+
+// The entry of the trash its `.trashinfo` at `info` tells of: where it was and when it was thrown
+// away, the entry itself in `files` under the same name. None for a `.trashinfo` without its
+// entry, or without a path.
+[[nodiscard]] std::optional<Thrown> recorded(const path& trash, const path& info, const std::map<std::string, std::uintmax_t>& sizes) {
+    std::string named = info.filename().native();
+
+    named.resize(named.size() - std::string{".trashinfo"}.size());
+
+    const path kept = trash / "files" / named;
+    struct stat there {};
+
+    if (::lstat(kept.c_str(), &there) != 0) return std::nullopt;
+
+    const Bytes told = read_whole(info);
+    const std::string text(reinterpret_cast<const char*>(told.data()), told.size());
+    std::optional<std::string> written;
+    std::optional<Instant> when;
+    bool grouped = false;
+    std::size_t from = 0;
+
+    while (from < text.size()) {
+        std::size_t to = text.find('\n', from);
+
+        if (to == std::string::npos) to = text.size();
+
+        std::string line = text.substr(from, to - from);
+
+        from = to + 1;
+
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+
+        if (!line.empty() && line.front() == '[') {
+            grouped = line == "[Trash Info]";
+
+            continue;
+        }
+
+        if (!grouped) continue;
+
+        if (line.rfind("Path=", 0) == 0) written = unescaped(line.substr(5));
+
+        if (line.rfind("DeletionDate=", 0) == 0) {
+            std::tm fields{};
+
+            // The local time of the throwing, without a zone, as the specification writes it.
+            if (std::sscanf(line.c_str() + 13, "%d-%d-%dT%d:%d:%d", &fields.tm_year, &fields.tm_mon, &fields.tm_mday, &fields.tm_hour, &fields.tm_min,
+                            &fields.tm_sec) == 6) {
+                fields.tm_year -= 1900;
+                fields.tm_mon -= 1;
+                fields.tm_isdst = -1;
+
+                const std::time_t stamp = std::mktime(&fields);
+
+                if (stamp != -1) when = std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::system_clock::from_time_t(stamp));
+            }
+        }
+    }
+
+    if (!written || written->empty()) return std::nullopt;
+
+    const path relative = relative_of(trash);
+    const path whence = written->front() == '/' || relative.empty() ? path{*written} : relative / *written;
+    const auto sized = sizes.find(named);
+
+    return Thrown{kept, whence, when.value_or(Instant{}), sized == sizes.end() ? std::nullopt : std::optional<std::uintmax_t>{sized->second}};
+}
+
+}
+
+// The user's trashes that are there: the home trash and, on each local medium, `.Trash/$uid` (in a
+// `.Trash` the administrator made, sticky and real) and `.Trash-$uid`.
+std::vector<path> trashes_at() {
+    std::vector<path> made;
+    const auto add = [&made](const path& one) {
+        if (real_folder(one) && std::find(made.begin(), made.end(), one) == made.end()) made.push_back(one);
+    };
+
+    if (const path home = home_trash(); !home.empty()) add(home);
+
+    const std::string user = std::to_string(::getuid());
+
+    for (const path& top : local_roots_at()) {
+        const path shared = top / ".Trash";
+        struct stat told {};
+
+        if (::lstat(shared.c_str(), &told) == 0 && S_ISDIR(told.st_mode) && (told.st_mode & S_ISVTX) != 0) add(shared / user);
+
+        add(top / (".Trash-" + user));
+    }
+
+    return made;
+}
+
+// Where the records of the user's trashes lie: their folders `info` that are there.
+std::vector<path> trash_records_at() {
+    std::vector<path> made;
+
+    for (const path& trash : trashes_at())
+        if (real_folder(trash / "info")) made.push_back(trash / "info");
+
+    return made;
+}
+
+// What the user's trashes hold, from their `.trashinfo`. One that cannot be read, or whose entry is
+// gone, is passed.
+std::vector<Thrown> thrown_at() {
+    std::vector<Thrown> made;
+
+    for (const path& trash : trashes_at()) {
+        if (!real_folder(trash / "info")) continue;
+
+        const std::map<std::string, std::uintmax_t> sizes = folder_sizes(trash);
+
+        for (const Entry& one : list_whole_at(trash / "info")) {
+            const std::string named = one.where.filename().native();
+
+            if (one.kind != Kind::file || named.size() <= 10 || named.compare(named.size() - 10, 10, ".trashinfo") != 0) continue;
+
+            try {
+                std::optional<Thrown> found = recorded(trash, one.where, sizes);
+
+                if (found) made.push_back(std::move(*found));
+            } catch (const ::tal::Trouble&) {
+                continue;
+            }
+        }
+    }
+
+    return made;
 }
 
 #endif

@@ -1911,6 +1911,19 @@ std::vector<path> roots_at() {
     return made;
 }
 
+// The letters of fixed and removable drives, by the kind Windows tells without asking the media.
+std::vector<path> local_roots_at() {
+    std::vector<path> made;
+
+    for (path& root : roots_at()) {
+        const Mount kind = mount_at(root);
+
+        if (kind == Mount::disk || kind == Mount::removable) made.push_back(std::move(root));
+    }
+
+    return made;
+}
+
 // One volume: a letter or a share \\server\share. The root gets a trailing backslash, because
 // without it Windows reads C: as the current directory on that drive and does not recognize a share
 // at all.
@@ -2166,6 +2179,17 @@ std::vector<path> roots_at() {
     return made;
 }
 
+// The mount points of local media, by the kind of file system the table names, without asking the
+// media: a share of the network is left out.
+std::vector<path> local_roots_at() {
+    std::vector<path> made;
+
+    for (const Mounted& one : mounted_at())
+        if (minded(one.kind) != Mount::remote) made.push_back(one.where);
+
+    return made;
+}
+
 // The volume under a mount point. A path that is not a mount point gets what can be said about it
 // without the table: the kind and file system of the medium it lies on, and its own name.
 Volume volume_at(const path& where) {
@@ -2270,6 +2294,17 @@ std::vector<path> roots_at() {
     return made;
 }
 
+// The mount points of local media, by what the kernel already knows: a share of the network is
+// left out.
+std::vector<path> local_roots_at() {
+    std::vector<path> made;
+
+    for (const Volume& one : mounted_at())
+        if (one.mount != Mount::remote) made.push_back(one.where);
+
+    return made;
+}
+
 // The volume under a mount point from `getmntinfo`; any other path gets the kind, file system, name
 // and space of the medium it lies on.
 Volume volume_at(const path& where) {
@@ -2302,6 +2337,9 @@ std::string format_at(const path&) { return {}; }
 
 // The only root of portable POSIX.
 std::vector<path> roots_at() { return {path{"/"}}; }
+
+// The only root of portable POSIX, taken as local.
+std::vector<path> local_roots_at() { return {path{"/"}}; }
 
 // The volume at the path: its name, kind of medium and space.
 Volume volume_at(const path& where) {

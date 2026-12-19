@@ -33,11 +33,12 @@ struct Node {
     std::uint16_t rights = 0644;
 };
 
-// An entry in the trash of the memory: where it was, where the trash keeps it, and its nodes with
-// their keys below the entry's own ("" for the entry itself).
-struct Binned {
+// An entry in the trash of the memory: where it was, where the trash keeps it, when it was thrown
+// away, and its nodes with their keys below the entry's own ("" for the entry itself).
+struct Kept {
     Path from;
     Path kept;
+    std::chrono::system_clock::time_point thrown;
     std::vector<std::pair<std::string, Node>> nodes;
 };
 
@@ -82,7 +83,7 @@ struct Memory::State {
     std::map<std::string, Node, std::less<>> nodes;
     std::vector<std::weak_ptr<Watcher>> watchers;
     std::vector<Path> trash;
-    std::vector<Binned> bin;
+    std::vector<Kept> bin;
     std::size_t thrown_count = 0;
     std::vector<Change> made;
 
@@ -267,11 +268,12 @@ struct Memory::State {
     }
 
     // Moves the entry at the resolved path `actual`, with all below it, into the trash of the
-    // memory, under a place of its own there (never a path of the memory's tree), which it gives.
+    // memory, under a place of its own there (never a path of the memory's tree), which it gives;
+    // the trash's watches hear it come.
     [[nodiscard]] Path thrown(const Path& actual) {
         const Path kept = Path{"/.trash"} / std::to_string(++thrown_count) / actual.name();
         const std::string top{actual.stored()};
-        Binned made{actual, kept, {}};
+        Kept made{actual, kept, now(), {}};
 
         for (const std::string& one : subtree(actual)) {
             auto node = nodes.extract(one);
@@ -281,6 +283,7 @@ struct Memory::State {
 
         bin.push_back(std::move(made));
         trash.push_back(actual);
+        note(Change::Kind::created, kept);
 
         return kept;
     }
@@ -714,7 +717,7 @@ Task<Trashed> Memory::trash(const Path& what) {
 // missing.
 Task<void> Memory::restore(const Trashed& one, Conflict how) {
     return locked(state_, [one, how](State& state) {
-        const auto found = std::find_if(state.bin.begin(), state.bin.end(), [&one](const Binned& binned) { return binned.kept == one.kept; });
+        const auto found = std::find_if(state.bin.begin(), state.bin.end(), [&one](const Kept& held) { return held.kept == one.kept; });
 
         if (found == state.bin.end()) throw Trouble{Kind::missing, one.kept.text() + " is not in the trash.", one.kept.text()};
 
@@ -728,8 +731,69 @@ Task<void> Memory::restore(const Trashed& one, Conflict how) {
 
         if (listed != state.trash.rend()) state.trash.erase(std::next(listed).base());
 
+        state.note(Change::Kind::removed, found->kept);
         state.bin.erase(found);
         state.note(Change::Kind::created, *into);
+    });
+}
+
+// What the trash of the memory holds, in the order it was thrown away: each entry as it was, kept
+// where the trash keeps it, a folder as large as the files below it.
+Task<std::vector<Binned>> Memory::binned() {
+    return locked(state_, [](State& state) {
+        std::vector<Binned> made;
+
+        for (const Kept& one : state.bin) {
+            Binned listed{Trashed{one.from, one.kept}, Entry{}, one.thrown};
+
+            listed.entry.where = one.kept;
+
+            for (const auto& [below, node] : one.nodes) {
+                if (below.empty()) {
+                    listed.entry.type = node.type;
+                    listed.entry.reach = node.type;
+                    listed.entry.modified = node.modified;
+                    listed.entry.created = node.created;
+                    listed.entry.attributes = node.attributes;
+                    listed.entry.rights = node.rights;
+                }
+
+                if (node.type == Type::file) listed.entry.size += node.data.size();
+            }
+
+            made.push_back(std::move(listed));
+        }
+
+        return made;
+    });
+}
+
+// Removes an entry of the trash of the memory for good; one the trash does not hold is missing.
+Task<void> Memory::erase(const Trashed& one) {
+    return locked(state_, [one](State& state) {
+        const auto found = std::find_if(state.bin.begin(), state.bin.end(), [&one](const Kept& held) { return held.kept == one.kept; });
+
+        if (found == state.bin.end()) throw Trouble{Kind::missing, one.kept.text() + " is not in the trash.", one.kept.text()};
+
+        const auto listed = std::find(state.trash.rbegin(), state.trash.rend(), found->from);
+
+        if (listed != state.trash.rend()) state.trash.erase(std::next(listed).base());
+
+        state.note(Change::Kind::removed, found->kept);
+        state.bin.erase(found);
+    });
+}
+
+// Watches the trash of the memory: what comes into it and what leaves it.
+Task<Watch> Memory::watch_trash() {
+    return locked(state_, [](State& state) {
+        auto made = std::make_shared<Watcher>();
+
+        made->folder = Path{"/.trash"};
+        made->deep = true;
+        state.watchers.push_back(made);
+
+        return Watch{std::move(made)};
     });
 }
 

@@ -483,6 +483,62 @@ public:
         });
     }
 
+    // What the system's trash holds, from every local medium: each entry where the trash keeps it,
+    // as large as all it holds (a folder by the trash's word, or else by its files counted), with
+    // where it was and when it was thrown away. An entry that cannot be looked at is passed.
+    [[nodiscard]] Task<std::vector<fs::Binned>> binned() override {
+        return offloaded([] {
+            std::vector<fs::Binned> made;
+
+            for (const Thrown& one : core::thrown_at()) {
+                if (core::stopped()) throw Cancelled{};
+
+                const Entry found = core::entry_at(one.kept);
+
+                if (found.kind == platform::Kind::none) continue;
+
+                const Path kept = core::told(one.kept);
+                fs::Binned listed{fs::Trashed{core::told(one.from), kept}, entered(found, kept), std::chrono::time_point_cast<std::chrono::system_clock::duration>(one.when)};
+
+                if (found.kind == platform::Kind::folder) {
+                    if (one.size) {
+                        listed.entry.size = *one.size;
+                    } else {
+                        listed.entry.size = 0;
+
+                        for (const Entry& below : core::walk_at(one.kept))
+                            if (below.kind == platform::Kind::file) listed.entry.size += below.size;
+                    }
+                }
+
+                made.push_back(std::move(listed));
+            }
+
+            return made;
+        });
+    }
+
+    // Removes an entry of the system's trash for good, with all it holds and the trash's record of
+    // it.
+    Task<void> erase(const fs::Trashed& one) override {
+        return offloaded([one] {
+            if (one.kept.empty()) throw ::tal::Trouble{::tal::Kind::unsupported, "The trash did not say where it keeps this.", core::told(absolute(one.from)).text()};
+
+            const path kept = absolute(one.kept);
+
+            if (core::kind_at(kept) == platform::Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "It is no longer in the trash.", core::told(kept).text()};
+
+            core::erase_whole(kept);
+            core::forget_trashed_at(kept);
+        });
+    }
+
+    // Watches the records of the user's trashes that are there, as one watch: an entry thrown in,
+    // given back or removed changes its record.
+    Task<fs::Watch> watch_trash() override {
+        return offloaded([] { return fs::Watch{core::watched_together(core::trash_records_at())}; });
+    }
+
     // Changes the attributes, the time or the rights of an entry; Windows has no rights to set.
     Task<void> change(const Path& what, fs::Changing how) override {
         return offloaded([what, how] {

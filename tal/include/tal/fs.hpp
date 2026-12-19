@@ -83,6 +83,12 @@ struct Trashed {
     friend bool operator==(const Trashed&, const Trashed&) = default;
 };
 
+struct Binned {
+    Trashed trashed;
+    Entry entry;
+    std::chrono::system_clock::time_point thrown;
+};
+
 struct Changing {
     std::optional<Attributes> attributes{};
     std::optional<std::chrono::system_clock::time_point> modified{};
@@ -262,6 +268,12 @@ public:
 
     [[nodiscard]] virtual Task<void> restore(const Trashed& one, Conflict how = Conflict::fail);
 
+    [[nodiscard]] virtual Task<std::vector<Binned>> binned();
+
+    [[nodiscard]] virtual Task<void> erase(const Trashed& one);
+
+    [[nodiscard]] virtual Task<Watch> watch_trash();
+
     [[nodiscard]] virtual Task<void> change(const Path& what, Changing how) = 0;
 
     [[nodiscard]] virtual Task<void> link(const Path& where, const Path& onto) = 0;
@@ -313,6 +325,12 @@ public:
 
 [[nodiscard]] Task<void> restore(const Trashed& one, Conflict how = Conflict::fail);
 
+[[nodiscard]] Task<std::vector<Binned>> binned();
+
+[[nodiscard]] Task<void> erase(const Trashed& one);
+
+[[nodiscard]] Task<Watch> watch_trash();
+
 [[nodiscard]] Task<void> change(const Path& what, Changing how);
 
 [[nodiscard]] Task<void> link(const Path& where, const Path& onto);
@@ -356,6 +374,12 @@ public:
     [[nodiscard]] Task<Trashed> trash(const Path& what) override;
 
     [[nodiscard]] Task<void> restore(const Trashed& one, Conflict how = Conflict::fail) override;
+
+    [[nodiscard]] Task<std::vector<Binned>> binned() override;
+
+    [[nodiscard]] Task<void> erase(const Trashed& one) override;
+
+    [[nodiscard]] Task<Watch> watch_trash() override;
 
     [[nodiscard]] Task<void> change(const Path& what, Changing how) override;
 
