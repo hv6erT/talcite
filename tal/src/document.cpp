@@ -215,27 +215,17 @@ const Surface& Document::make_frame() {
     tally_ = Tally{};
     surface_.forget();
 
-    stage_ = Stage::styling;
-
-    if (restyling_) {
-        restyling_ = false;
-        style_node(*this);
-    }
-
-    stage_ = Stage::laying;
-
-    if (sizing_ || arranging_) {
-        (void)measured(Limits{display_.screen, display_.screen});
-        place(Area{{0, 0}, display_.screen});
-    }
+    lay_out();
 
     stage_ = Stage::settling;
 
-    if (arranged_in_ == frames_) {
+    if (arranged_in_ > settled_) {
         Arranged one;
 
         notify(one);
     }
+
+    settled_ = passes_;
 
     const std::vector<std::shared_ptr<Node>> settled = std::move(arranged_);
 
@@ -275,6 +265,30 @@ const Surface& Document::make_frame() {
     }
 
     return surface_;
+}
+
+// Styles the nodes that wait for it, then measures and arranges from the root when anything waits,
+// as one pass of the layout; `Arranged` is told at the next frame. Between frames (`stage_` idle),
+// it lays the screen out before the pointer is matched with what lies under it.
+void Document::lay_out() {
+    const Stage was = stage_;
+
+    stage_ = Stage::styling;
+
+    if (restyling_) {
+        restyling_ = false;
+        style_node(*this);
+    }
+
+    stage_ = Stage::laying;
+
+    if (sizing_ || arranging_) {
+        ++passes_;
+        (void)measured(Limits{display_.screen, display_.screen});
+        place(Area{{0, 0}, display_.screen});
+    }
+
+    stage_ = was;
 }
 
 // Notes that `part` of the screen must be painted again.
@@ -472,8 +486,13 @@ void Document::take_mouse(Press press, MouseButton button, Spot screen, Mods mod
             return;
         }
 
+        // The release drops it on what lies under the pointer now, the screen laid out first: a
+        // taker that came of the lift itself (a bar turned into a bin) takes it at once.
         if (press == Press::up) {
-            end_carrying(true);
+            carry_over(screen);
+
+            if (carrying_) end_carrying(true);
+
             captured_ = nullptr;
             pressing_ = MouseButton::none;
 
@@ -537,10 +556,13 @@ void Document::begin_carrying(std::shared_ptr<Carried> carried) {
     carry_over(pointer_);
 }
 
-// The load carried over `screen`: `DragOver` goes to the deepest node there (to the confinement,
-// outside it), its spot counted from that node; the node whose hook accepts it is the taker, with
-// the state `drag` while it is, the one before losing it.
+// The load carried over `screen`, the screen laid out first when anything waits (`lay_out`):
+// `DragOver` goes to the deepest node there (to the confinement, outside it), its spot counted from
+// that node; the node whose hook accepts it is the taker, with the state `drag` while it is, the
+// one before losing it.
 void Document::carry_over(Spot screen) {
+    if (stage_ == Stage::idle) lay_out();
+
     Node& found = under(screen);
     Node& below = confined_ != nullptr && !confined_->holds(found) ? *confined_ : found;
     DragOver made{carrying_->carried, screen};

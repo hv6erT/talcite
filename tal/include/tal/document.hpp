@@ -157,6 +157,8 @@ private:
 
     void style_node(Node& one);
 
+    void lay_out();
+
     void paint_tree(Node& one, Spot origin, Area clip, Area part);
 
     [[nodiscard]] Task<void> open_link(std::string address);
@@ -197,6 +199,8 @@ private:
     bool restyling_ = true;
     Stage stage_ = Stage::idle;
     std::uint64_t frames_ = 0;
+    std::uint64_t passes_ = 0;
+    std::uint64_t settled_ = 0;
     std::chrono::milliseconds double_click_{400};
     Tally tally_;
     std::vector<std::shared_ptr<Node>> arranged_;

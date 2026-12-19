@@ -242,6 +242,40 @@ TRIAL("Dragging: carried over the nodes, taken, and dropped where taken") {
     SAME(here.left->got.size(), std::size_t{1});
 }
 
+// A taker that comes of the lift itself, before the screen was laid out again (a bar turned into a
+// basket as the carrying begins): the load carried there and dropped in the same frame is taken,
+// the screen laid out before the pointer is matched with what lies under it.
+TRIAL("Dragging: a taker that came of the lift takes the load dropped before the next frame") {
+    Scene scene{{.screen = {30, 4}}};
+    Document document{scene.time()};
+    tal::Row& row = document.children().add<tal::Row>();
+    Tree& tree = row.children().add<Tree>("first");
+    Basket& bar = row.children().add<Basket>();
+
+    tree.set_share(tal::Share{1, 10});
+    bar.set_share(tal::Share{0, 0});
+    scene.show(document);
+    scene.wait(0ms);
+
+    OUGHT(bar.area().size.wide == 0);
+
+    tree.lift(std::make_shared<Apple>("lifted"));
+    bar.set_share(tal::Share{1, 10});
+    document.mouse(Press::move, MouseButton::left, Spot{25, 2});
+
+    OUGHT(bar.states().has(State::drag));
+
+    document.mouse(Press::up, MouseButton::left, Spot{25, 2});
+
+    SAME(bar.got, (std::vector<std::string>{"lifted"}));
+
+    tree.lift(std::make_shared<Apple>("again"));
+    bar.set_share(tal::Share{2, 10});
+    document.mouse(Press::up, MouseButton::left, Spot{25, 2});
+
+    SAME(bar.got, (std::vector<std::string>{"lifted", "again"}));
+}
+
 // A release over nothing that takes the load, over a half that does not, Esc, or a new press whose
 // release was lost: nothing is dropped and no basket keeps the state `drag`. A stone is taken by
 // no basket. A basket taken away while it holds the load gets nothing.
@@ -395,8 +429,8 @@ TRIAL("Dragging: confined, over the confinement") {
 }
 
 // The wheel turned while a load is carried goes to what lies under the pointer, and the load is
-// over what lies there then, still taken. `shifted` tells the load over the same again; with
-// nothing carried it does nothing.
+// over what lies there then, still taken. `shifted` tells the load over the same again, as the
+// release does once before it drops it; with nothing carried it does nothing.
 TRIAL("Dragging: the wheel and a shift under the load") {
     Orchard here;
     Document& document = here.document;
@@ -419,7 +453,7 @@ TRIAL("Dragging: the wheel and a shift under the load") {
     document.mouse(Press::up, MouseButton::left, Spot{12, 2});
     document.follow_shift();
 
-    SAME(here.left->overs, 3);
+    SAME(here.left->overs, 4);
     SAME(here.left->got, (std::vector<std::string>{"f"}));
 }
 

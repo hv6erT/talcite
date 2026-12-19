@@ -185,15 +185,15 @@ Size Node::measured(Limits room) {
 // Places the node in `outer` (with its margin, in the parent's coordinates) and arranges what is
 // inside, unless it stands where it stood and nothing under it waits. A node that moves or changes
 // size is repainted where it was and where it is. In a debug build a node arranged twice in one
-// frame throws std::logic_error.
+// pass of the layout throws std::logic_error.
 void Node::place(Area outer) {
     const Area border = outer.inner(style_.margin);
 
     if (placed_ && border == area_ && !arranging_) return;
 
 #ifndef NDEBUG
-    if (document_ != nullptr && document_->frames_ != 0 && arranged_in_ == document_->frames_)
-        throw std::logic_error{"tal::Node: arranged twice in one frame"};
+    if (document_ != nullptr && document_->passes_ != 0 && arranged_in_ == document_->passes_)
+        throw std::logic_error{"tal::Node: arranged twice in one pass of the layout"};
 #endif
 
     const bool moved = !placed_ || border != area_;
@@ -214,7 +214,7 @@ void Node::place(Area outer) {
 
     if (document_ != nullptr) {
         ++document_->tally_.arranged;
-        arranged_in_ = document_->frames_;
+        arranged_in_ = document_->passes_;
 
         if (document_ != this) document_->arranged_.push_back(shared_from_this());
     }
