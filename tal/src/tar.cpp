@@ -273,7 +273,7 @@ Task<void> Source::skip(std::uint64_t much) {
 // data starts in the unpacked stream, and its size) per file, folder or link, in the archive's
 // order. The end is two blocks of zeros, or the end of the stream after a whole member. More than
 // a million members are damage, since a small stream of tiny headers would fill the memory.
-Task<void> read_tar(Archive::Held& held, Source& source) {
+Task<void> read_tar(Kept& held, Source& source) {
     Header header{};
     Extended extended;
     std::optional<std::string> longer;

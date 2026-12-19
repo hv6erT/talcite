@@ -81,13 +81,14 @@ std::string from_latin1(std::string_view raw) {
 }
 
 // Throws `Trouble` unless files of `bytes` in all, the largest of `largest`, fit on `volume` for
-// `to`: full when it has less room, unsupported when the largest is too large for FAT.
+// `to`: full when it has less room (a volume that tells no size has room enough), unsupported when
+// the largest is too large for FAT.
 void check_fits(const fs::Volume& volume, std::uint64_t bytes, std::uint64_t largest, const Path& to) {
     std::string format = volume.format;
 
     std::transform(format.begin(), format.end(), format.begin(), [](char one) { return one >= 'A' && one <= 'Z' ? static_cast<char>(one - 'A' + 'a') : one; });
 
-    if (bytes > volume.free) throw Trouble{Kind::full, "The archive's files do not fit on the volume.", to.text()};
+    if (volume.total != 0 && bytes > volume.free) throw Trouble{Kind::full, "The archive's files do not fit on the volume.", to.text()};
 
     if (largest > fat_most && (format == "vfat" || format == "fat" || format == "fat32" || format == "msdos"))
         throw Trouble{Kind::unsupported, "A file of the archive is too large for FAT.", to.text()};
@@ -134,7 +135,13 @@ Laid laid(std::string_view stored) {
 
 namespace {
 
+using archiving::Kept;
+using archiving::Laid;
+using archiving::Source;
 using archiving::Spot;
+using archiving::laid;
+using archiving::read_tar;
+using archiving::zip_read;
 
 // What is written at once.
 constexpr std::size_t piece = 64 * 1024;
@@ -159,30 +166,40 @@ constexpr std::size_t local_size = 30;
 // `inner` relative to `folder`, in which it lies.
 [[nodiscard]] std::string_view below(const Path& inner, const Path& folder) { return folder.empty() ? inner.stored() : inner.stored().substr(folder.stored().size() + 1); }
 
-// The archive's table made whole: entries without a name (the root itself, "./") left out, of two
-// with one name the later in the place of the earlier, and every folder that the names imply but no
-// entry names added after them, without a time of their own. An unsafe name implies nothing: what
-// it was laid out to is for showing, not a place.
+// The archive's table made whole from what its reader listed: entries without a name (the root
+// itself, "./") left out, of two with one name the later in the place of the earlier, every name
+// laid out safely (`laid`, an unsafe one refused), a link refused (nothing follows it out of the
+// archive), and every folder that the names imply but no entry names added after them, without a
+// time of their own. An unsafe name implies nothing: what it was laid out to is for showing, not a
+// place. Each member keeps the place of its entry among those listed (`raw`); an implied folder
+// has none.
 void finish_table(Archive::Held& held) {
     std::vector<Member> members;
-    std::vector<Spot> spots;
+    std::vector<std::size_t> raw;
     std::map<std::string, std::size_t> named;
+    constexpr std::size_t implied = static_cast<std::size_t>(-1);
 
-    for (std::size_t at = 0; at < held.members.size(); ++at) {
-        Member& one = held.members[at];
+    for (std::size_t at = 0; at < held.listed->members.size(); ++at) {
+        Member one = held.listed->members[at];
+        const Laid laying = laid(one.stored);
+
+        one.name = laying.name;
+
+        if (laying.unsafe) one.refusal = Refusal::unsafe;
+        else if (one.type == fs::Type::link && one.refusal == Refusal::none) one.refusal = Refusal::link;
 
         if (one.name.empty()) continue;
 
         if (const auto found = named.find(std::string{one.name.stored()}); found != named.end()) {
             members[found->second] = std::move(one);
-            spots[found->second] = held.spots[at];
+            raw[found->second] = at;
 
             continue;
         }
 
         named.emplace(std::string{one.name.stored()}, members.size());
         members.push_back(std::move(one));
-        spots.push_back(held.spots[at]);
+        raw.push_back(at);
     }
 
     const std::size_t given = members.size();
@@ -201,50 +218,50 @@ void finish_table(Archive::Held& held) {
 
             named.emplace(std::string{up.stored()}, members.size());
             members.push_back(std::move(folder));
-            spots.push_back(Spot{});
+            raw.push_back(implied);
         }
     }
 
     held.members = std::move(members);
-    held.spots = std::move(spots);
+    held.raw = std::move(raw);
 }
 
-// A free name beside `taken`: "name (2).ext", "name (3).ext" and so on.
-[[nodiscard]] Task<Path> renamed(Path taken) {
+// A free name beside `taken` on `files`: "name (2).ext", "name (3).ext" and so on.
+[[nodiscard]] Task<Path> renamed(Port<fs::Files> files, Path taken) {
     const std::string stem{taken.stem()};
     const std::string extension = taken.extension().empty() ? std::string{} : "." + std::string{taken.extension()};
 
     for (int number = 2;; ++number) {
         const Path made = taken.parent() / (stem + " (" + std::to_string(number) + ")" + extension);
-        const std::optional<fs::Entry> there = co_await fs::look(made);
+        const std::optional<fs::Entry> there = co_await files->look(made);
 
         if (!there) co_return made;
     }
 }
 
-// Where an entry for `to` goes by the conflict rule `how`: `to` when it is free or replaced, a free
-// name beside it, or nothing to skip; throws `Trouble` (exists) to fail.
-Task<std::optional<Path>> settled_on(Path to, fs::Conflict how) {
-    const std::optional<fs::Entry> there = co_await fs::look(to);
+// Where an entry for `to` on `files` goes by the conflict rule `how`: `to` when it is free or
+// replaced, a free name beside it, or nothing to skip; throws `Trouble` (exists) to fail.
+Task<std::optional<Path>> settled_on(Port<fs::Files> files, Path to, fs::Conflict how) {
+    const std::optional<fs::Entry> there = co_await files->look(to);
 
     if (!there) co_return to;
 
     switch (how) {
         case fs::Conflict::fail: throw Trouble{Kind::exists, "The target already exists.", to.text()};
         case fs::Conflict::skip: co_return std::nullopt;
-        case fs::Conflict::rename: co_return co_await renamed(to);
+        case fs::Conflict::rename: co_return co_await renamed(files, to);
         case fs::Conflict::replace: break;
     }
 
     co_return to;
 }
 
-// What an extraction made, taken away again when it does not finish, last first; unless what it
-// went into stood before, where taking anything away could take what was there.
+// What an extraction made on its files, taken away again when it does not finish, last first;
+// unless what it went into stood before, where taking anything away could take what was there.
 class Undoing {
 public:
-    // An undoing that acts only when `whole` says every target was new.
-    explicit Undoing(bool whole) : whole_(whole) {}
+    // An undoing on `files` that acts only when `whole` says every target was new.
+    Undoing(Port<fs::Files> files, bool whole) : files_(std::move(files)), whole_(whole) {}
 
     // Remembers that `one` was made.
     void note_made(Path one) { made_.push_back(std::move(one)); }
@@ -255,75 +272,67 @@ public:
 
         for (auto at = made_.rbegin(); at != made_.rend(); ++at) {
             try {
-                co_await fs::remove(*at, fs::Removing{.trash = false, .deep = true});
+                co_await files_->remove(*at, fs::Removing{.trash = false, .deep = true});
             } catch (const Trouble&) {
             }
         }
     }
 
 private:
+    Port<fs::Files> files_;
     bool whole_;
     std::vector<Path> made_;
 };
 
-// The bytes of one member, as they come.
-class Pump {
+// The bytes of one zip member of the table `kept`: stored as they are, deflated through the
+// inflater, the whole checked against the size and the CRC-32 of the directory. A member that
+// gives more than its size, or less, or other bytes, is damage.
+class Unzipping {
 public:
-    Pump() = default;
-    virtual ~Pump() = default;
-
-    Pump(const Pump&) = delete;
-    Pump& operator=(const Pump&) = delete;
-
-    // The next bytes, or nothing at the end.
-    [[nodiscard]] virtual Task<std::optional<Bytes>> next() = 0;
-
-    // Refuses a member whose bytes did not come out as the archive says.
-    virtual void check_member() const = 0;
-};
-
-// The bytes of one zip member: stored as they are, deflated through the inflater, the whole
-// checked against the size and the CRC-32 of the directory. A member that gives more than its
-// size, or less, or other bytes, is damage.
-class Unzipping final : public Pump {
-public:
-    // The member `which` of `held` in `file` of `size` bytes; its data starts after its local
+    // The member `which` of `kept` in `file` of `size` bytes; its data starts after its local
     // header, which must be there.
-    [[nodiscard]] static Task<std::unique_ptr<Unzipping>> started(const Archive::Held& held, fs::File file, std::uint64_t size, std::size_t which) {
-        auto made = std::unique_ptr<Unzipping>(new Unzipping(held, file, which));
-        const Spot& spot = held.spots[which];
+    [[nodiscard]] static Task<std::unique_ptr<Unzipping>> started(const Kept& kept, fs::File file, std::uint64_t size, std::size_t which) {
+        auto made = std::unique_ptr<Unzipping>(new Unzipping(kept, file, which));
+        const Spot& spot = kept.spots[which];
 
-        if (spot.at > size || size - spot.at < local_size) throw Trouble{Kind::malformed, "A zip member lies outside the file.", held.where.text()};
+        if (spot.at > size || size - spot.at < local_size) throw Trouble{Kind::malformed, "A zip member lies outside the file.", kept.where.text()};
 
         const Bytes local = co_await file.read(spot.at, local_size);
 
-        if (local.size() != local_size) throw Trouble{Kind::malformed, "A zip member lies outside the file.", held.where.text()};
+        if (local.size() != local_size) throw Trouble{Kind::malformed, "A zip member lies outside the file.", kept.where.text()};
 
         const auto le = [&local](std::size_t at) { return std::to_integer<std::uint32_t>(local[at]) | (std::to_integer<std::uint32_t>(local[at + 1]) << 8); };
 
-        if ((le(0) | (le(2) << 16)) != local_mark) throw Trouble{Kind::malformed, "A zip local header is damaged.", held.where.text()};
+        if ((le(0) | (le(2) << 16)) != local_mark) throw Trouble{Kind::malformed, "A zip local header is damaged.", kept.where.text()};
 
         made->at_ = spot.at + local_size + le(26) + le(28);
 
-        if (made->at_ > size || size - made->at_ < spot.packed) throw Trouble{Kind::malformed, "A zip member lies outside the file.", held.where.text()};
+        if (made->at_ > size || size - made->at_ < spot.packed) throw Trouble{Kind::malformed, "A zip member lies outside the file.", kept.where.text()};
 
         if (spot.method == 8) made->inflater_.emplace(inflating::Wrapping::raw);
 
         co_return made;
     }
 
-    // The next bytes of the member, or nothing when there are no more.
-    Task<std::optional<Bytes>> next() override {
-        const Spot& spot = held_.spots[which_];
-        const Member& member = held_.members[which_];
+    // The next bytes of the member, or nothing when there are no more, once the whole is checked:
+    // a member that came out shorter than its size, or other than its CRC-32, is damage.
+    Task<std::optional<Bytes>> next() {
+        const Spot& spot = kept_.spots[which_];
+        const Member& member = kept_.members[which_];
         Bytes made;
 
         while (made.empty()) {
-            if (taken_ >= spot.packed) co_return std::nullopt;
+            if (taken_ >= spot.packed) {
+                if (given_ != member.size || (inflater_ && !inflater_->ended())) throw Trouble{Kind::malformed, "A zip member is cut short: " + member.stored + ".", kept_.where.text()};
+
+                if (crc_ != spot.crc) throw Trouble{Kind::malformed, "A zip member is damaged (its CRC-32 differs): " + member.stored + ".", kept_.where.text()};
+
+                co_return std::nullopt;
+            }
 
             const Bytes packed = co_await file_.read(at_ + taken_, static_cast<std::size_t>(std::min<std::uint64_t>(inflater_ ? packed_piece : piece, spot.packed - taken_)));
 
-            if (packed.empty()) throw Trouble{Kind::malformed, "A zip member is cut short.", held_.where.text()};
+            if (packed.empty()) throw Trouble{Kind::malformed, "A zip member is cut short.", kept_.where.text()};
 
             taken_ += packed.size();
             made = inflater_ ? inflater_->feed(packed) : packed;
@@ -332,25 +341,16 @@ public:
         given_ += made.size();
         crc_ = inflating::crc32(crc_, made);
 
-        if (given_ > member.size) throw Trouble{Kind::malformed, "A zip member is longer than the archive says: " + member.stored + ".", held_.where.text()};
+        if (given_ > member.size) throw Trouble{Kind::malformed, "A zip member is longer than the archive says: " + member.stored + ".", kept_.where.text()};
 
         co_return made;
     }
 
-    // Refuses a member that came out shorter than its size, or other than its CRC-32.
-    void check_member() const override {
-        const Member& member = held_.members[which_];
-
-        if (given_ != member.size || (inflater_ && !inflater_->ended())) throw Trouble{Kind::malformed, "A zip member is cut short: " + member.stored + ".", held_.where.text()};
-
-        if (crc_ != held_.spots[which_].crc) throw Trouble{Kind::malformed, "A zip member is damaged (its CRC-32 differs): " + member.stored + ".", held_.where.text()};
-    }
-
 private:
-    // The pump of the member `which` of `held` in `file`.
-    Unzipping(const Archive::Held& held, fs::File file, std::size_t which) : held_(held), file_(std::move(file)), which_(which) {}
+    // The pump of the member `which` of `kept` in `file`.
+    Unzipping(const Kept& kept, fs::File file, std::size_t which) : kept_(kept), file_(std::move(file)), which_(which) {}
 
-    const Archive::Held& held_;
+    const Kept& kept_;
     fs::File file_;
     std::size_t which_;
     std::uint64_t at_ = 0;
@@ -360,30 +360,102 @@ private:
     std::optional<inflating::Inflater> inflater_;
 };
 
-// The bytes of one tar member: `size` of them from where the source stands, the start of its data.
-class Untarring final : public Pump {
+// The members `wanted` of a table tal read itself (`kept`), in the order their data lie in `file`:
+// zip members each from its own place, tar members in one pass (through gzip no member is reached
+// but through the ones before it). A tar carries no checksum of the data.
+class Unpacked final : public Unpacking {
 public:
-    // The member of `size` bytes from the current place of `source`.
-    Untarring(archiving::Source& source, std::uint64_t size) : source_(source), left_(size) {}
+    // The members `wanted` of `kept` in `file`.
+    Unpacked(std::shared_ptr<const Kept> kept, fs::File file, std::vector<std::size_t> wanted) : kept_(std::move(kept)), file_(std::move(file)), wanted_(std::move(wanted)) {
+        std::sort(wanted_.begin(), wanted_.end(), [this](std::size_t one, std::size_t two) { return kept_->spots[one].at < kept_->spots[two].at; });
+        wanted_.erase(std::unique(wanted_.begin(), wanted_.end()), wanted_.end());
+    }
 
-    // The next bytes of the member, or nothing when there are no more.
-    Task<std::optional<Bytes>> next() override {
+    // The next member wanted, or nothing after the last.
+    Task<std::optional<std::size_t>> next() override {
+        if (next_ >= wanted_.size()) co_return std::nullopt;
+
+        const std::size_t which = wanted_[next_++];
+
+        if (size_ == 0) size_ = co_await file_.size();
+
+        if (kept_->format == Format::zip) {
+            zipped_ = co_await Unzipping::started(*kept_, file_, size_, which);
+        } else {
+            if (!source_) source_.emplace(file_, kept_->where, size_, kept_->format == Format::tar_gzip);
+
+            co_await source_->skip(kept_->spots[which].at - source_->at());
+            left_ = kept_->members[which].size;
+        }
+
+        co_return which;
+    }
+
+    // The next bytes of the current member, or nothing at its end.
+    Task<std::optional<Bytes>> more() override {
+        if (zipped_) co_return co_await zipped_->next();
+
         if (left_ == 0) co_return std::nullopt;
 
         Bytes made(static_cast<std::size_t>(std::min<std::uint64_t>(piece, left_)));
 
-        co_await source_.take(made);
+        co_await source_->take(made);
         left_ -= made.size();
 
         co_return made;
     }
 
-    // Nothing to check: tar carries no checksum of the data.
-    void check_member() const override {}
-
 private:
-    archiving::Source& source_;
-    std::uint64_t left_;
+    std::shared_ptr<const Kept> kept_;
+    fs::File file_;
+    std::vector<std::size_t> wanted_;
+    std::size_t next_ = 0;
+    std::uint64_t size_ = 0;
+    std::unique_ptr<Unzipping> zipped_;
+    std::optional<Source> source_;
+    std::uint64_t left_ = 0;
+};
+
+// The archives tal reads itself: zip, and tar plain or through gzip. It writes none.
+class Builtin final : public Archiving {
+public:
+    [[nodiscard]] std::string_view name() const override { return "builtin"; }
+
+    // zip, tar and tar.gz.
+    [[nodiscard]] bool reads(Format format) const override { return format == Format::zip || format == Format::tar || format == Format::tar_gzip; }
+
+    // The table of `file`, an archive at `where` of `format`; tal reads no passwords.
+    Task<std::shared_ptr<const Listed>> listed(fs::File file, Path where, Format format, std::optional<std::string> password) override {
+        if (password) crypto::wipe(*password);
+
+        if (!reads(format)) throw Trouble{Kind::unsupported, "Not an archive tal reads.", where.text()};
+
+        auto made = std::make_shared<Kept>();
+
+        made->where = where;
+        made->format = format;
+
+        const std::uint64_t size = co_await file.size();
+
+        if (format == Format::zip) {
+            co_await zip_read(*made, file, size);
+        } else {
+            Source source{file, where, size, format == Format::tar_gzip};
+
+            co_await read_tar(*made, source);
+        }
+
+        co_return made;
+    }
+
+    // The members `wanted` of a table this reader listed.
+    Task<std::unique_ptr<Unpacking>> unpacked(std::shared_ptr<const Listed> listed, fs::File file, std::vector<std::size_t> wanted) override {
+        auto kept = std::dynamic_pointer_cast<const Kept>(listed);
+
+        if (kept == nullptr) throw Trouble{Kind::other, "The archive was listed by another reader."};
+
+        co_return std::make_unique<Unpacked>(std::move(kept), std::move(file), std::move(wanted));
+    }
 };
 
 // One file to write: which member, and where.
@@ -398,8 +470,8 @@ struct Making {
     Path to;
 };
 
-// What the picks come to: the files to write in the archive's order, the folders to make (each made
-// with the folders on the way to it), the members refused, and the bytes in all.
+// What the picks come to: the files to write, the folders to make (each made with the folders on
+// the way to it), the members refused, and the bytes in all.
 struct Plan {
     std::vector<Job> files;
     std::vector<Making> folders;
@@ -418,7 +490,7 @@ struct Plan {
 
         if (!pick.inner.empty() && named == held.members.end()) throw Trouble{Kind::missing, "The archive holds no such member.", (held.where / pick.inner.stored()).text()};
 
-        if (!pick.inner.empty() && named->type == fs::Type::file) {
+        if (!pick.inner.empty() && named->type != fs::Type::folder) {
             if (named->refusal != Refusal::none) made.refused.push_back(*named);
             else made.files.push_back(Job{static_cast<std::size_t>(named - held.members.begin()), pick.to});
 
@@ -445,42 +517,43 @@ struct Plan {
         }
     }
 
-    std::stable_sort(made.files.begin(), made.files.end(), [&held](const Job& one, const Job& two) { return held.spots[one.member].at < held.spots[two.member].at; });
-
     for (const Job& one : made.files) made.bytes += held.members[one.member].size;
 
     return made;
 }
 
-// Throws `Trouble` unless `bytes` fit where `to` goes, on the volume of the nearest folder on the
-// way to it that stands (`check_fits`).
-Task<void> check_fits_at(Path to, std::uint64_t bytes, std::uint64_t largest) {
+// Throws `Trouble` unless `bytes` fit on `files` where `to` goes, on the volume of the nearest
+// folder on the way to it that stands (`check_fits`).
+Task<void> check_fits_at(Port<fs::Files> files, Path to, std::uint64_t bytes, std::uint64_t largest) {
     Path standing_at = to.parent();
 
     while (!standing_at.empty() && !standing_at.root()) {
-        const std::optional<fs::Entry> there = co_await fs::look(standing_at);
+        const std::optional<fs::Entry> there = co_await files->look(standing_at);
 
         if (there) break;
 
         standing_at = standing_at.parent();
     }
 
-    archiving::check_fits(co_await fs::volume(standing_at.empty() ? to : standing_at), bytes, largest, to);
+    archiving::check_fits(co_await files->volume(standing_at.empty() ? to : standing_at), bytes, largest, to);
 }
 
-// The member `member` written from `pump` to `to`, the conflict settled by `how`: written beside
-// and moved there whole, then given its time and rights. A member skipped still counts as done. A
-// failure takes the half-written file away.
-Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict how, Progress* progress, Undoing& undoing) {
-    const std::optional<Path> where = co_await settled_on(to, how);
+// The member `member` written on `files` from the current member of `pump` to `to`, the conflict
+// settled by `how`: written beside and moved there whole, then given its time and rights. A member
+// skipped still counts as done, its bytes drained. A failure takes the half-written file away.
+Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& pump, Path to, fs::Conflict how, Progress* progress, Undoing& undoing) {
+    const std::optional<Path> where = co_await settled_on(files, to, how);
 
     if (!where) {
+        while (co_await pump.more()) {
+        }
+
         if (progress != nullptr) progress->add(member.size);
 
         co_return;
     }
 
-    const std::optional<fs::Entry> before = co_await fs::look(*where);
+    const std::optional<fs::Entry> before = co_await files->look(*where);
     const bool fresh = !before;
     const Bytes drawn = crypto::random(6);
     std::string mark;
@@ -491,15 +564,20 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
     std::exception_ptr failed;
 
     try {
-        fs::File file = co_await fs::open(beside, fs::Mode::exclusive);
+        fs::File file = co_await files->open(beside, fs::Mode::exclusive);
         std::uint64_t at = 0;
+        std::uint64_t given = 0;
 
         for (;;) {
-            std::optional<Bytes> some = co_await pump.next();
+            std::optional<Bytes> some = co_await pump.more();
 
             if (!some) break;
 
             const std::size_t much = some->size();
+
+            given += much;
+
+            if (given > member.size) throw Trouble{Kind::malformed, "A member is longer than the archive says: " + member.stored + ".", to.text()};
 
             co_await file.write(at, std::move(*some));
             at += much;
@@ -507,17 +585,16 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
             if (progress != nullptr) progress->add(much);
         }
 
-        pump.check_member();
         co_await file.flush();
         file.close();
-        co_await fs::move(beside, *where, fs::Moving{how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail});
+        co_await files->move(beside, *where, fs::Moving{how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail});
     } catch (...) {
         failed = std::current_exception();
     }
 
     if (failed) {
         try {
-            co_await fs::remove(beside);
+            co_await files->remove(beside);
         } catch (const Trouble&) {
         }
 
@@ -534,12 +611,14 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
     changing.rights = member.rights;
 #endif
 
-    if (changing.modified || changing.rights) co_await fs::change(*where, changing);
+    if (changing.modified || changing.rights) co_await files->change(*where, changing);
 }
 
 // The extraction of `given` from `held` by `how`, counted in `progress`; the members left out as
-// refused.
+// refused. The files come from the archive's reader in the order it reads them; a member picked
+// twice is written once and copied to its other places.
 [[nodiscard]] Task<std::vector<Member>> extracting(std::shared_ptr<Archive::Held> held, std::vector<Pick> given, fs::Conflict how, Progress* progress) {
+    const Port<fs::Files> files = held->files;
     std::vector<Pick> picks;
     bool whole = true;
 
@@ -547,7 +626,7 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
         const auto named = std::find_if(held->members.begin(), held->members.end(), [&one](const Member& each) { return each.name == one.inner; });
         const bool folder = one.inner.empty() || (named != held->members.end() && named->type == fs::Type::folder);
 
-        const std::optional<fs::Entry> there = co_await fs::look(one.to);
+        const std::optional<fs::Entry> there = co_await files->look(one.to);
 
         whole = whole && !there;
 
@@ -557,7 +636,7 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
             continue;
         }
 
-        std::optional<Path> to = co_await settled_on(one.to, how);
+        std::optional<Path> to = co_await settled_on(files, one.to, how);
 
         if (to) picks.push_back(Pick{one.inner, std::move(*to)});
     }
@@ -569,45 +648,68 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
 
         for (const Job& one : plan.files) largest = std::max(largest, held->members[one.member].size);
 
-        co_await check_fits_at(plan.files.front().to, plan.bytes, largest);
+        co_await check_fits_at(files, plan.files.front().to, plan.bytes, largest);
     }
 
     if (progress != nullptr) progress->expect(plan.bytes);
 
-    Undoing undoing{whole};
+    Undoing undoing{files, whole};
     std::exception_ptr failed;
 
     try {
         for (const Making& one : plan.folders) {
-            const std::optional<fs::Entry> there = co_await fs::look(one.to);
+            const std::optional<fs::Entry> there = co_await files->look(one.to);
 
             if (there && there->type == fs::Type::folder) continue;
 
             if (there) throw Trouble{Kind::exists, "Something other than a folder stands where a folder goes.", one.to.text()};
 
-            co_await fs::make(one.to);
+            co_await files->make(one.to);
             undoing.note_made(one.to);
         }
 
-        const fs::File file = co_await fs::open(held->where, fs::Mode::read);
-        const std::uint64_t size = co_await file.size();
+        std::map<std::size_t, std::vector<std::size_t>> jobs;
+        std::vector<std::size_t> wanted;
 
-        if (held->format == Format::zip) {
-            for (const Job& one : plan.files) {
-                const std::unique_ptr<Unzipping> pump = co_await Unzipping::started(*held, file, size, one.member);
+        for (std::size_t at = 0; at < plan.files.size(); ++at) {
+            const std::size_t raw = held->raw[plan.files[at].member];
 
-                co_await write_member(held->members[one.member], *pump, one.to, how, progress, undoing);
+            if (!jobs.contains(raw)) wanted.push_back(raw);
+
+            jobs[raw].push_back(at);
+        }
+
+        if (!wanted.empty()) {
+            const fs::File file = co_await files->open(held->where, fs::Mode::read);
+            const std::unique_ptr<Unpacking> unpacking = co_await held->by->unpacked(held->listed, file, wanted);
+
+            while (const std::optional<std::size_t> raw = co_await unpacking->next()) {
+                const auto found = jobs.find(*raw);
+
+                if (found == jobs.end()) throw Trouble{Kind::other, "The archive's reader gave a member that was not asked for.", held->where.text()};
+
+                const Job& first = plan.files[found->second.front()];
+                const Member& member = held->members[first.member];
+
+                co_await write_member(files, member, *unpacking, first.to, how, progress, undoing);
+
+                for (std::size_t at = 1; at < found->second.size(); ++at) {
+                    const Job& again = plan.files[found->second[at]];
+                    const std::optional<Path> to = co_await settled_on(files, again.to, how);
+
+                    if (!to) continue;
+
+                    const bool fresh = !(co_await files->look(*to));
+
+                    co_await files->copy(first.to, *to, fs::Copying{how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail});
+
+                    if (fresh) undoing.note_made(*to);
+                }
+
+                jobs.erase(found);
             }
-        } else {
-            archiving::Source source{file, held->where, size, held->format == Format::tar_gzip};
 
-            for (const Job& one : plan.files) {
-                co_await source.skip(held->spots[one.member].at - source.at());
-
-                Untarring pump{source, held->members[one.member].size};
-
-                co_await write_member(held->members[one.member], pump, one.to, how, progress, undoing);
-            }
+            if (!jobs.empty()) throw Trouble{Kind::malformed, "The archive's reader did not give every member asked for.", held->where.text()};
         }
 
         for (auto at = plan.folders.rbegin(); at != plan.folders.rend(); ++at) {
@@ -622,7 +724,7 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
             changing.rights = one.rights;
 #endif
 
-            if (changing.modified || changing.rights) co_await fs::change(at->to, changing);
+            if (changing.modified || changing.rights) co_await files->change(at->to, changing);
         }
     } catch (...) {
         failed = std::current_exception();
@@ -636,6 +738,154 @@ Task<void> write_member(const Member& member, Pump& pump, Path to, fs::Conflict 
     co_return plan.refused;
 }
 
+// The members of an archive, given by its reader in the reader's order, told by their places among
+// the archive's members rather than among those the reader listed.
+class Translated final : public Unpacking {
+public:
+    // The members of `inner`, whose places among those listed `members` maps to the archive's.
+    Translated(std::unique_ptr<Unpacking> inner, std::map<std::size_t, std::size_t> members) : inner_(std::move(inner)), members_(std::move(members)) {}
+
+    // The next member, by its place in the archive.
+    Task<std::optional<std::size_t>> next() override {
+        const std::optional<std::size_t> raw = co_await inner_->next();
+
+        if (!raw) co_return std::nullopt;
+
+        const auto found = members_.find(*raw);
+
+        if (found == members_.end()) throw Trouble{Kind::other, "The archive's reader gave a member that was not asked for."};
+
+        co_return found->second;
+    }
+
+    // The next bytes of the current member, or nothing at its end.
+    Task<std::optional<Bytes>> more() override { co_return co_await inner_->more(); }
+
+private:
+    std::unique_ptr<Unpacking> inner_;
+    std::map<std::size_t, std::size_t> members_;
+};
+
+// The archive at `where` on `files` opened by `archiving` and its table read (`finish_table`); the
+// format comes from the name (`format_of`), a `password` given to its reader. Throws `Trouble`:
+// unsupported for a name of no archive or a format the reader does not read, malformed for damage.
+[[nodiscard]] Task<Archive> archive_at(Path where, Port<fs::Files> files, Port<Archiving> archiving, std::optional<std::string> password) {
+    const std::optional<Format> format = format_of(where);
+
+    if (!format || !archiving->reads(*format)) {
+        if (password) crypto::wipe(*password);
+
+        throw Trouble{Kind::unsupported, "Not an archive tal reads.", where.text()};
+    }
+
+    auto held = std::make_shared<Archive::Held>(Archive::Held{where, *format, {}, {}, archiving.shared(), nullptr, files});
+    const fs::File file = co_await files->open(where, fs::Mode::read);
+
+    held->listed = co_await archiving->listed(file, where, *format, std::move(password));
+    finish_table(*held);
+
+    co_return Archive{held};
+}
+
+}
+
+// What a reader listed goes with it.
+Listed::~Listed() = default;
+
+// The reader of the archives tal reads itself: zip, tar and tar.gz (`Builtin`).
+std::shared_ptr<Archiving> Archiving::builtin() {
+    static const std::shared_ptr<Archiving> made = std::make_shared<Builtin>();
+
+    return made;
+}
+
+// Whether `format` can be written: by no reader unless it says so.
+bool Archiving::writes(Format format) const {
+    (void)format;
+
+    return false;
+}
+
+// A new archive of `format` written into `into` from what `from` gives: refused as unsupported,
+// unless the reader writes archives.
+Task<void> Archiving::packed(fs::File into, Format format, Packing& from) {
+    (void)into;
+    (void)from;
+
+    return [](Format which) -> Task<void> {
+        throw Trouble{Kind::unsupported, "This reader writes no archives of the format " + std::to_string(static_cast<int>(which)) + "."};
+
+        co_return;
+    }(format);
+}
+
+// A chain of readers: each format goes to the first link that reads it (and is written by the
+// first that writes it), so a reader of more formats put before tal's own takes those it knows and
+// leaves the rest to the next.
+Chain::Chain(std::vector<std::shared_ptr<Archiving>> links, std::string name) : links_(std::move(links)), name_(std::move(name)) {}
+
+// Whether a link reads `format`.
+bool Chain::reads(Format format) const { return reading(format) != nullptr; }
+
+// Whether a link writes `format`.
+bool Chain::writes(Format format) const { return writing(format) != nullptr; }
+
+// The table of `file` read by the first link that reads `format`.
+Task<std::shared_ptr<const Listed>> Chain::listed(fs::File file, Path where, Format format, std::optional<std::string> password) {
+    Archiving* const link = reading(format);
+
+    if (link == nullptr) {
+        if (password) crypto::wipe(*password);
+
+        return [](Path which) -> Task<std::shared_ptr<const Listed>> {
+            throw Trouble{Kind::unsupported, "No reader reads this archive.", which.text()};
+
+            co_return nullptr;
+        }(std::move(where));
+    }
+
+    return link->listed(std::move(file), std::move(where), format, std::move(password));
+}
+
+// The members `wanted` of `listed` unpacked by the link that reads its format, the one that listed
+// it.
+Task<std::unique_ptr<Unpacking>> Chain::unpacked(std::shared_ptr<const Listed> listed, fs::File file, std::vector<std::size_t> wanted) {
+    Archiving* const link = listed != nullptr ? reading(listed->format) : nullptr;
+
+    if (link == nullptr) {
+        return []() -> Task<std::unique_ptr<Unpacking>> {
+            throw Trouble{Kind::unsupported, "No reader reads this archive."};
+
+            co_return nullptr;
+        }();
+    }
+
+    return link->unpacked(std::move(listed), std::move(file), std::move(wanted));
+}
+
+// A new archive of `format` written by the first link that writes it.
+Task<void> Chain::packed(fs::File into, Format format, Packing& from) {
+    Archiving* const link = writing(format);
+
+    if (link == nullptr) return Archiving::packed(std::move(into), format, from);
+
+    return link->packed(std::move(into), format, from);
+}
+
+// The first link that reads `format`, or none.
+Archiving* Chain::reading(Format format) const {
+    for (const std::shared_ptr<Archiving>& one : links_)
+        if (one != nullptr && one->reads(format)) return one.get();
+
+    return nullptr;
+}
+
+// The first link that writes `format`, or none.
+Archiving* Chain::writing(Format format) const {
+    for (const std::shared_ptr<Archiving>& one : links_)
+        if (one != nullptr && one->writes(format)) return one.get();
+
+    return nullptr;
 }
 
 // The archive `held` read.
@@ -669,21 +919,76 @@ std::vector<std::size_t> Archive::within(const Path& folder) const {
     return made;
 }
 
-// The picks extracted on the pool, each member, or folder with all under it, or the root (an empty
-// name), to where its pick says, with progress in bytes. A conflict is settled by `how` as a copy
-// settles it: for a folder pick once for the folder (skipped, refused, renamed, or merged with what
-// stands there when replacing), and then for each file in it. Gives the members left out as
-// refused; a pick that names nothing (missing), a folder that cannot be made, damage and a file
-// that cannot be written are troubles, and what this extraction made goes again; an empty archive
-// is the caller's trouble (other).
+// The picks extracted on the pool through the archive's files, each member, or folder with all
+// under it, or the root (an empty name), to where its pick says, with progress in bytes. A conflict
+// is settled by `how` as a copy settles it: for a folder pick once for the folder (skipped,
+// refused, renamed, or merged with what stands there when replacing), and then for each file in it.
+// Gives the members left out as refused; a pick that names nothing (missing), a folder that cannot
+// be made, damage and a file that cannot be written are troubles, and what this extraction made
+// goes again; an empty archive is the caller's trouble (other).
 Task<std::vector<Member>> Archive::extracted(std::vector<Pick> picks, fs::Conflict how, Progress* progress) const {
     if (held_ == nullptr) throw Trouble{Kind::other, "The archive is empty."};
 
     co_return co_await elsewhere(pool(), extracting(held_, std::move(picks), how, progress));
 }
 
-// The format of an archive by the end of `name`: .zip; .tar; .tar.gz and .tgz. Nothing for any
-// other name, whatever the file holds.
+// The bytes of the members `members` (places among `members()`), as the archive's reader gives
+// them, in its order: each member, then its bytes, whole and checked. A folder, or a member the
+// reader cannot give (refused), is refused as unsupported.
+Task<std::unique_ptr<Unpacking>> Archive::unpacked(std::vector<std::size_t> members) const {
+    if (held_ == nullptr) throw Trouble{Kind::other, "The archive is empty."};
+
+    const std::shared_ptr<Held> held = held_;
+    std::map<std::size_t, std::size_t> raw;
+    std::vector<std::size_t> wanted;
+
+    for (const std::size_t one : members) {
+        if (one >= held->members.size() || held->raw[one] == static_cast<std::size_t>(-1) || held->members[one].type == fs::Type::folder)
+            throw Trouble{Kind::unsupported, "Only files of an archive are unpacked.", held->where.text()};
+
+        if (held->members[one].refusal != Refusal::none) throw Trouble{Kind::unsupported, "This member cannot be unpacked: " + held->members[one].stored + ".", held->where.text()};
+
+        if (raw.emplace(held->raw[one], one).second) wanted.push_back(held->raw[one]);
+    }
+
+    const fs::File file = co_await held->files->open(held->where, fs::Mode::read);
+
+    co_return std::make_unique<Translated>(co_await held->by->unpacked(held->listed, file, std::move(wanted)), std::move(raw));
+}
+
+// The bytes `part` of the file `member` (a place among `members()`), unpacked from its start; past
+// its end, fewer or none.
+Task<Bytes> Archive::read(std::size_t member, fs::Range part) const {
+    const std::unique_ptr<Unpacking> unpacking = co_await unpacked({member});
+    Bytes made;
+    std::uint64_t at = 0;
+
+    if (!(co_await unpacking->next())) co_return made;
+
+    while (!part.much || made.size() < *part.much) {
+        std::optional<Bytes> some = co_await unpacking->more();
+
+        if (!some) break;
+
+        const std::uint64_t end = at + some->size();
+
+        if (end > part.from) {
+            const auto skip = static_cast<std::size_t>(part.from > at ? part.from - at : 0);
+            const std::size_t room = part.much ? static_cast<std::size_t>(*part.much - made.size()) : some->size();
+            const std::size_t take = std::min(room, some->size() - skip);
+
+            made.insert(made.end(), some->begin() + static_cast<std::ptrdiff_t>(skip), some->begin() + static_cast<std::ptrdiff_t>(skip + take));
+        }
+
+        at = end;
+    }
+
+    co_return made;
+}
+
+// The format of an archive by the end of `name`: .zip; .7z; .rar; .tar; .tar.gz and .tgz; .tar.xz
+// and .txz; .tar.bz2, .tbz2 and .tbz; .tar.zst and .tzst. Nothing for any other name, whatever the
+// file holds; whether a reader reads it is the reader's to say.
 std::optional<Format> format_of(const Path& name) {
     std::string lower{name.name()};
 
@@ -693,47 +998,28 @@ std::optional<Format> format_of(const Path& name) {
 
     if (ends(".zip")) return Format::zip;
 
+    if (ends(".7z")) return Format::sevenzip;
+
+    if (ends(".rar")) return Format::rar;
+
     if (ends(".tar.gz") || ends(".tgz")) return Format::tar_gzip;
+
+    if (ends(".tar.xz") || ends(".txz")) return Format::tar_xz;
+
+    if (ends(".tar.bz2") || ends(".tbz2") || ends(".tbz")) return Format::tar_bzip2;
+
+    if (ends(".tar.zst") || ends(".tzst")) return Format::tar_zstd;
 
     if (ends(".tar")) return Format::tar;
 
     return std::nullopt;
 }
 
-namespace {
-
-// The archive at `where` opened and its table of contents read; the format comes from the name
-// (`format_of`). Throws `Trouble`: unsupported for a name of no archive, malformed for damage.
-[[nodiscard]] Task<Archive> archive_at(Path where) {
-    const std::optional<Format> format = format_of(where);
-
-    if (!format) throw Trouble{Kind::unsupported, "Not an archive tal reads.", where.text()};
-
-    auto held = std::make_shared<Archive::Held>();
-
-    held->where = where;
-    held->format = *format;
-
-    const fs::File file = co_await fs::open(where, fs::Mode::read);
-    const std::uint64_t size = co_await file.size();
-
-    if (*format == Format::zip) {
-        co_await archiving::zip_read(*held, file, size);
-    } else {
-        archiving::Source source{file, where, size, *format == Format::tar_gzip};
-
-        co_await archiving::read_tar(*held, source);
-    }
-
-    finish_table(*held);
-
-    co_return Archive{held};
+// The archive at `where` on `files` opened by `archiving` and its table read on the pool
+// (`archive_at`), with `password` for an encrypted one.
+Task<Archive> opened(Path where, Port<fs::Files> files, Port<Archiving> archiving, std::optional<std::string> password) {
+    co_return co_await elsewhere(pool(), archive_at(std::move(where), std::move(files), std::move(archiving), std::move(password)));
 }
-
-}
-
-// The archive at `where` opened and its table of contents read on the pool (`archive_at`).
-Task<Archive> opened(Path where) { co_return co_await elsewhere(pool(), archive_at(std::move(where))); }
 
 // What gzip files hold, unpacked as their bytes come, member after member (`feed`); the end of a
 // member's stream is `ended`. Damage, a wrong CRC-32 or size among it, throws `Trouble`

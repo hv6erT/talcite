@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,6 +14,7 @@
 #include "tal/bytes.hpp"
 #include "tal/fs.hpp"
 #include "tal/path.hpp"
+#include "tal/port.hpp"
 #include "tal/task.hpp"
 
 #include "inflating.hpp"
@@ -74,14 +76,22 @@ struct Archive::Held {
     Path where;
     Format format = Format::zip;
     std::vector<Member> members;
-    std::vector<archiving::Spot> spots;
+    std::vector<std::size_t> raw;
+    std::shared_ptr<Archiving> by;
+    std::shared_ptr<const Listed> listed;
+    Port<fs::Files> files;
 };
 
 namespace archiving {
 
-[[nodiscard]] Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size);
+struct Kept final : Listed {
+    Path where;
+    std::vector<Spot> spots;
+};
 
-[[nodiscard]] Task<void> read_tar(Archive::Held& held, Source& source);
+[[nodiscard]] Task<void> zip_read(Kept& held, fs::File file, std::uint64_t size);
+
+[[nodiscard]] Task<void> read_tar(Kept& held, Source& source);
 
 }
 

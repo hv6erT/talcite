@@ -616,6 +616,13 @@ TRIAL("Archive: names are laid out within the archive; what leads out or holds c
     SAME(tal::archive::format_of(Path{"a.tar"}).value_or(Format::zip), Format::tar);
     SAME(tal::archive::format_of(Path{"a.Tar.Gz"}).value_or(Format::zip), Format::tar_gzip);
     SAME(tal::archive::format_of(Path{"a.tgz"}).value_or(Format::zip), Format::tar_gzip);
+    SAME(tal::archive::format_of(Path{"a.7Z"}).value_or(Format::zip), Format::sevenzip);
+    SAME(tal::archive::format_of(Path{"a.rar"}).value_or(Format::zip), Format::rar);
+    SAME(tal::archive::format_of(Path{"a.tar.xz"}).value_or(Format::zip), Format::tar_xz);
+    SAME(tal::archive::format_of(Path{"a.txz"}).value_or(Format::zip), Format::tar_xz);
+    SAME(tal::archive::format_of(Path{"a.tar.bz2"}).value_or(Format::zip), Format::tar_bzip2);
+    SAME(tal::archive::format_of(Path{"a.tbz"}).value_or(Format::zip), Format::tar_bzip2);
+    SAME(tal::archive::format_of(Path{"a.tar.zst"}).value_or(Format::zip), Format::tar_zstd);
     OUGHT(!tal::archive::format_of(Path{".zip"}));
     OUGHT(!tal::archive::format_of(Path{"a.gz"}));
     OUGHT(!tal::archive::format_of(Path{"a.zip.txt"}));
@@ -627,6 +634,10 @@ TRIAL("Archive: room and FAT before the first byte; times held within the clock'
 
     volume.free = 1000;
     volume.format = "ext4";
+
+    tal::archive::archiving::check_fits(volume, 1001, 1, Path{"/x"});
+
+    volume.total = 2000;
 
     tal::archive::archiving::check_fits(volume, 1000, std::uint64_t{1} << 40, Path{"/x"});
     THREW(tal::archive::archiving::check_fits(volume, 1001, 1, Path{"/x"}));
@@ -717,6 +728,10 @@ TRIAL("Zip: the directory after a program, names of UTF-8, CP437 and Unicode pat
     SAME(member(archive, "films").rights.value_or(0), std::uint16_t{0755});
     SAME(member(archive, "deflated.txt").size, std::uint64_t{17});
     OUGHT(member(archive, "deflated.txt").packed != 17);
+    SAME(member(archive, "deflated.txt").method, std::string{"Deflate"});
+    SAME(member(archive, "films/kino.txt").method, std::string{"Store"});
+    SAME(member(archive, "bzip.txt").method, std::string{"BZIP2"});
+    SAME(member(archive, "aes.txt").method, std::string{"AES"});
     OUGHT(!member(archive, "implied/deep/x.txt").rights);
     OUGHT(member(archive, "big.txt").size == 5 && member(archive, "big.txt").packed == 5);
     SAME(member(archive, "evil.txt").stored, std::string{"../evil.txt"});
@@ -1228,4 +1243,148 @@ TRIAL("Gzip: packed and unpacked in pieces, member after member, damage refused"
 
     (void)early.feed(std::span<const std::byte>{packed}.subspan(0, 20));
     OUGHT(!early.ended());
+}
+
+// Archives as folders over the memory: a zip lists as a folder (its file still a file when looked
+// at), its members are looked at, read whole or in part, opened and read on from where the last
+// read stopped (or again from the start, further back), walked, and copied out, a folder with all
+// it holds; nothing inside it is written, made, moved or removed, while the zip itself is removed
+// as a file. Its table is kept while its file stays as it was, and read anew once it changes.
+TRIAL("Archives: a zip in the memory read as folders, copied out, changes inside refused") {
+    tal::Loop loop;
+    auto memory = std::make_shared<tal::fs::Memory>();
+    tal::fs::Archives files{tal::Port<tal::fs::Files>{memory}};
+
+    tal::wait(loop, memory->make(Path{"/home"}));
+    tal::wait(loop, memory->write(Path{"/home/a.zip"}, zipped({Entry{"deflated.txt", "Hastings and Japp"}.deflate(), Entry{"films/", ""}, Entry{"films/kino.txt", "Poirot"},
+                                                                Entry{"implied/x.txt", "x"}, Entry{"../evil.txt", "e"}})));
+
+    const auto names = [&loop, &files](const char* folder) {
+        std::vector<std::string> made;
+
+        for (const tal::fs::Entry& one : tal::wait(loop, files.list(Path{folder}))) made.emplace_back(one.where.name());
+
+        std::sort(made.begin(), made.end());
+
+        return made;
+    };
+
+    SAME(names("/home"), std::vector<std::string>{"a.zip"});
+    SAME(names("/home/a.zip"), (std::vector<std::string>{"deflated.txt", "evil.txt", "films", "implied"}));
+    SAME(names("/home/a.zip/films"), std::vector<std::string>{"kino.txt"});
+    OUGHT(tal::wait(loop, files.look(Path{"/home/a.zip"}))->type == tal::fs::Type::file);
+    OUGHT(tal::wait(loop, files.look(Path{"/home/a.zip/implied"}))->type == tal::fs::Type::folder);
+    SAME(tal::wait(loop, files.look(Path{"/home/a.zip/films/kino.txt"}))->size, std::uint64_t{6});
+    OUGHT(!tal::wait(loop, files.look(Path{"/home/a.zip/none.txt"})).has_value());
+    SAME(kind_of(loop, files.list(Path{"/home/a.zip/none"})), named(Kind::missing));
+    SAME(tal::text::of(tal::wait(loop, files.read(Path{"/home/a.zip/deflated.txt"})).value()), std::string{"Hastings and Japp"});
+    SAME(tal::text::of(tal::wait(loop, files.read(Path{"/home/a.zip/deflated.txt"}, tal::fs::Range{13, 4})).value()), std::string{"Japp"});
+    SAME(tal::wait(loop, files.walk(Path{"/home/a.zip"})).size(), std::size_t{6});
+    OUGHT(tal::wait(loop, files.archive_of(Path{"/home/a.zip/films"}))->where() == Path{"/home/a.zip"});
+    OUGHT(!tal::wait(loop, files.archive_of(Path{"/home"})).has_value());
+
+    const tal::fs::File opened = tal::wait(loop, files.open(Path{"/home/a.zip/films/kino.txt"}));
+
+    SAME(tal::text::of(tal::wait(loop, opened.read(0, 3))), std::string{"Poi"});
+    SAME(tal::text::of(tal::wait(loop, opened.read(3, 10))), std::string{"rot"});
+    SAME(tal::text::of(tal::wait(loop, opened.read(1, 3))), std::string{"oir"});
+    SAME(tal::wait(loop, opened.size()), std::uint64_t{6});
+    SAME(kind_of(loop, opened.write(0, tal::bytes("x"))), named(Kind::denied));
+
+    tal::wait(loop, files.copy(Path{"/home/a.zip/films"}, Path{"/home/out"}));
+
+    SAME(tal::text::of(tal::wait(loop, memory->read(Path{"/home/out/kino.txt"})).value()), std::string{"Poirot"});
+    SAME(kind_of(loop, files.copy(Path{"/home/a.zip/evil.txt"}, Path{"/home/evil.txt"})), named(Kind::unsupported));
+    SAME(kind_of(loop, files.copy(Path{"/home/out/kino.txt"}, Path{"/home/a.zip/kino.txt"})), named(Kind::unsupported));
+    SAME(kind_of(loop, files.make(Path{"/home/a.zip/new"})), named(Kind::unsupported));
+    SAME(kind_of(loop, files.write(Path{"/home/a.zip/new.txt"}, tal::bytes("n"))), named(Kind::unsupported));
+    SAME(kind_of(loop, files.move(Path{"/home/a.zip/films/kino.txt"}, Path{"/home/kino.txt"})), named(Kind::unsupported));
+    SAME(kind_of(loop, files.remove(Path{"/home/a.zip/films/kino.txt"})), named(Kind::unsupported));
+    SAME(kind_of(loop, files.open(Path{"/home/a.zip/films/kino.txt"}, tal::fs::Mode::write)), named(Kind::unsupported));
+    OUGHT(tal::wait(loop, files.volume(Path{"/home/a.zip/films"})).where == tal::wait(loop, memory->volume(Path{"/home"})).where);
+
+    tal::wait(loop, memory->write(Path{"/home/a.zip"}, zipped({Entry{"other.txt", "Lemon"}})));
+
+    SAME(names("/home/a.zip"), std::vector<std::string>{"other.txt"});
+
+    tal::wait(loop, files.remove(Path{"/home/a.zip"}));
+
+    OUGHT(!tal::wait(loop, memory->look(Path{"/home/a.zip"})).has_value());
+}
+
+// The readers chained: a format goes to the first link that reads it, the rest to the next; what a
+// link listed is unpacked by it; none writes unless it says so, and a format no link reads is
+// refused as unsupported.
+TRIAL("Archives: readers chained, each format to the first that reads it") {
+    struct Fake final : tal::archive::Archiving {
+        [[nodiscard]] std::string_view name() const override { return "fake"; }
+
+        [[nodiscard]] bool reads(Format format) const override { return format == Format::sevenzip; }
+
+        tal::Task<std::shared_ptr<const tal::archive::Listed>> listed(tal::fs::File file, Path where, Format format, std::optional<std::string> password) override {
+            (void)file;
+            (void)where;
+            (void)password;
+
+            auto made = std::make_shared<tal::archive::Listed>();
+            Member one;
+
+            one.stored = "seven.txt";
+            one.size = 5;
+            made->format = format;
+            made->members.push_back(one);
+
+            co_return made;
+        }
+
+        tal::Task<std::unique_ptr<tal::archive::Unpacking>> unpacked(std::shared_ptr<const tal::archive::Listed> listed, tal::fs::File file, std::vector<std::size_t> wanted) override {
+            (void)listed;
+            (void)file;
+
+            struct Giving final : tal::archive::Unpacking {
+                std::vector<std::size_t> left;
+                bool given = false;
+
+                tal::Task<std::optional<std::size_t>> next() override {
+                    if (left.empty()) co_return std::nullopt;
+
+                    const std::size_t one = left.front();
+
+                    left.erase(left.begin());
+                    given = false;
+
+                    co_return one;
+                }
+
+                tal::Task<std::optional<Bytes>> more() override {
+                    if (std::exchange(given, true)) co_return std::nullopt;
+
+                    co_return tal::bytes("seven");
+                }
+            };
+
+            auto made = std::make_unique<Giving>();
+
+            made->left = std::move(wanted);
+
+            co_return made;
+        }
+    };
+
+    tal::Loop loop;
+    auto memory = std::make_shared<tal::fs::Memory>();
+    const auto chain = std::make_shared<tal::archive::Chain>(std::vector<std::shared_ptr<tal::archive::Archiving>>{std::make_shared<Fake>(), tal::archive::Archiving::builtin()});
+    tal::fs::Archives files{tal::Port<tal::fs::Files>{memory}, tal::Port<tal::archive::Archiving>{chain}};
+
+    tal::wait(loop, memory->write(Path{"/a.7z"}, tal::bytes("7z")));
+    tal::wait(loop, memory->write(Path{"/b.zip"}, zipped({Entry{"zipped.txt", "zip"}})));
+    tal::wait(loop, memory->write(Path{"/c.rar"}, tal::bytes("rar")));
+
+    OUGHT(chain->reads(Format::sevenzip) && chain->reads(Format::zip) && !chain->reads(Format::rar));
+    OUGHT(!chain->writes(Format::zip));
+    SAME(tal::text::of(tal::wait(loop, files.read(Path{"/a.7z/seven.txt"})).value()), std::string{"seven"});
+    SAME(tal::text::of(tal::wait(loop, files.read(Path{"/b.zip/zipped.txt"})).value()), std::string{"zip"});
+    OUGHT(tal::wait(loop, files.look(Path{"/c.rar"}))->type == tal::fs::Type::file);
+    SAME(kind_of(loop, files.list(Path{"/c.rar"})), named(Kind::other));
+    SAME(kind_of(loop, tal::archive::opened(Path{"/c.rar"}, tal::Port<tal::fs::Files>{memory}, tal::Port<tal::archive::Archiving>{chain})), named(Kind::unsupported));
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <string>
 #include <utility>
 
 #include "tal/text.hpp"
@@ -67,6 +68,23 @@ constexpr std::chrono::seconds dos_epoch{315532800};
     }
 
     co_return made;
+}
+
+// The name of the zip method `number`, as the zip specification names it, or its number for one it
+// does not name.
+[[nodiscard]] std::string method_named(std::uint64_t number) {
+    switch (number) {
+    case 0: return "Store";
+    case 8: return "Deflate";
+    case 9: return "Deflate64";
+    case 12: return "BZIP2";
+    case 14: return "LZMA";
+    case 93: return "Zstandard";
+    case 95: return "XZ";
+    case 98: return "PPMd";
+    case 99: return "AES";
+    default: return "#" + std::to_string(number);
+    }
 }
 
 // A DOS date and time, read as local time; the start of 1980 for nonsense.
@@ -165,6 +183,7 @@ void read_extras(std::span<const std::byte> field, Told& told) {
     made.size = told.size;
     made.packed = told.packed;
     made.modified = told.stamped ? instant(*told.stamped) : dos_time(told.date, told.time);
+    made.method = method_named(told.method);
 
     if (host == 3 && mode != 0) made.rights = static_cast<std::uint16_t>(mode & 0777);
 
@@ -187,7 +206,7 @@ void read_extras(std::span<const std::byte> field, Told& told) {
 // least its fixed part) and packed data end before the next member's header begins, and the last
 // before the central directory at `directory`. One packed kernel read as thousands of members is
 // the trick of a zip bomb (petabytes out of megabytes), never the work of a packer.
-void check_apart(const Archive::Held& held, std::uint64_t directory) {
+void check_apart(const Kept& held, std::uint64_t directory) {
     std::vector<std::pair<std::uint64_t, std::uint64_t>> spans;
 
     spans.reserve(held.spots.size());
@@ -212,7 +231,7 @@ void check_apart(const Archive::Held& held, std::uint64_t directory) {
 // end record shows: the directory ends where that record begins. More than a million members, and
 // members whose data overlap, are damage, and so is a directory past 512 MiB: each makes a small
 // file cost the memory or the disk of the whole computer.
-Task<void> zip_read(Archive::Held& held, fs::File file, std::uint64_t size) {
+Task<void> zip_read(Kept& held, fs::File file, std::uint64_t size) {
     if (size < end_size) throw Trouble{Kind::malformed, "Not a zip archive.", held.where.text()};
 
     const std::uint64_t tail_at = size - std::min<std::uint64_t>(size, tail_most);
