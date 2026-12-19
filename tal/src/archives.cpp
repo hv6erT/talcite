@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "tal/archive.hpp"
+#include "tal/crypto.hpp"
 #include "tal/trouble.hpp"
 
 // Archives as folders over other files: a path that leads through a file whose name says it is an
@@ -14,7 +15,8 @@
 // lists as the archive's root. Everything else goes to the files beneath as it is. Nothing inside
 // an archive is written, moved or removed here: an archive changes whole, as its reader writes it.
 // The table of each archive is read once and kept while its file stays as it was (its size and its
-// last change).
+// last change). An archive locked by a password is read with it while a key to it lives
+// (`unlock`); the password is wiped when the last key goes.
 
 namespace tal::fs {
 
@@ -119,19 +121,38 @@ private:
 
 }
 
-// What the overlay keeps: the files beneath, the readers, and each archive's table read, with the
-// size and the last change of its file when it was read.
+// A password an archive is read with while a key holds it: wiped when the last key goes, and the
+// table read with it forgotten.
+struct Archives::Key::Lock {
+    Lock(std::weak_ptr<State> overlay, std::string named, const std::string& secret) : state(std::move(overlay)), key(std::move(named)), password(secret) {}
+
+    ~Lock();
+
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+
+    std::weak_ptr<State> state;
+    std::string key;
+    std::string password;
+};
+
+// What the overlay keeps: the files beneath, the readers, each archive's table read (with the size
+// and the last change of its file when it was read, and the lock it was read with, if any), and
+// the locks of the archives unlocked.
 struct Archives::State {
     struct Kept {
         std::uint64_t size = 0;
         std::chrono::system_clock::time_point modified;
         archive::Archive archive;
+        bool unlocked = false;
+        std::weak_ptr<Key::Lock> lock;
     };
 
     Port<Files> inner;
     Port<archive::Archiving> archiving;
     std::mutex guard;
     std::map<std::string, Kept> kept;
+    std::map<std::string, std::weak_ptr<Key::Lock>> locks;
 
     // Where `one` stands as to an archive: the first file on its way (or `one` itself) whose name
     // says it is an archive the readers read, when such a file is there; none otherwise.
@@ -163,9 +184,24 @@ struct Archives::State {
         co_return std::nullopt;
     }
 
-    // The archive at `where`, its table read now or kept from before while its file stays as it
-    // was.
+    // The archive at `where`, read with the password of its live lock, if it has one.
     [[nodiscard]] Task<archive::Archive> opened(Path where) {
+        std::shared_ptr<Key::Lock> lock;
+
+        {
+            const std::lock_guard<std::mutex> held{guard};
+            const auto found = locks.find(std::string{where.stored()});
+
+            if (found != locks.end()) lock = found->second.lock();
+        }
+
+        co_return co_await opened(std::move(where), lock);
+    }
+
+    // The archive at `where` read with the password of `lock` (without one when there is no lock),
+    // its table read now or kept from before while its file stays as it was and it was read the
+    // same way.
+    [[nodiscard]] Task<archive::Archive> opened(Path where, std::shared_ptr<Key::Lock> lock) {
         const std::optional<Entry> there = co_await inner->look(where);
 
         if (!there) throw Trouble{Kind::missing, "The archive is not there.", where.text()};
@@ -176,14 +212,20 @@ struct Archives::State {
             const std::lock_guard<std::mutex> held{guard};
             const auto found = kept.find(key);
 
-            if (found != kept.end() && found->second.size == there->size && found->second.modified == there->modified) co_return found->second.archive;
+            if (found != kept.end() && found->second.size == there->size && found->second.modified == there->modified && found->second.unlocked == (lock != nullptr) &&
+                !found->second.lock.owner_before(lock) && !lock.owner_before(found->second.lock))
+                co_return found->second.archive;
         }
 
-        archive::Archive made = co_await archive::opened(where, inner, archiving);
+        std::optional<std::string> password;
+
+        if (lock != nullptr) password = lock->password;
+
+        archive::Archive made = co_await archive::opened(where, inner, archiving, std::move(password));
 
         const std::lock_guard<std::mutex> held{guard};
 
-        kept[key] = Kept{there->size, there->modified, made};
+        kept[key] = Kept{there->size, there->modified, made, lock != nullptr, lock};
 
         co_return made;
     }
@@ -204,6 +246,123 @@ Task<std::optional<archive::Archive>> Archives::archive_of(const Path& one) {
 
         co_return co_await state->opened(at->archive);
     }(state_, one);
+}
+
+// The password wiped, and the overlay told that its lock is gone.
+Archives::Key::Lock::~Lock() {
+    crypto::wipe(password);
+
+    const std::shared_ptr<State> held = state.lock();
+
+    if (held == nullptr) return;
+
+    const std::lock_guard<std::mutex> guarded{held->guard};
+    const auto lock = held->locks.find(key);
+
+    if (lock != held->locks.end() && lock->second.expired()) held->locks.erase(lock);
+
+    const auto kept = held->kept.find(key);
+
+    if (kept != held->kept.end() && kept->second.unlocked && kept->second.lock.expired()) held->kept.erase(kept);
+}
+
+// A key to the archive at `archive` locked by `password`: the archive is read with the password
+// while a copy of the key lives. The password is tried on the smallest member it locks (on the
+// smallest file when the names are locked too), up to 64 KiB of it, or all of it when it is
+// shorter, so that its CRC-32 is checked as well. Throws `Trouble`: denied when the password does
+// not fit (damage met while trying it counts so too, since the old zip lock lets one wrong password
+// in 256 through its check), unsupported when the archive's reader reads no passwords, and what
+// reading the archive throws.
+Task<Archives::Key> Archives::unlock(Path archive, std::string password) {
+    const auto unlocking = [](std::shared_ptr<State> state, Path given, std::string secret) -> Task<Key> {
+        Key made;
+
+        made.lock_ = std::make_shared<Key::Lock>(state, std::string{}, secret);
+        crypto::wipe(secret);
+
+        const std::optional<Inside> at = co_await state->inside(given);
+
+        if (!at || !at->inner.empty()) throw Trouble{Kind::other, "Not an archive.", given.text()};
+
+        if (!state->archiving->decrypts(*archive::format_of(at->archive))) throw Trouble{Kind::unsupported, "The archive's reader reads no passwords.", given.text()};
+
+        made.lock_->key = std::string{at->archive.stored()};
+
+        std::optional<archive::Archive> plain;
+
+        try {
+            plain = co_await state->opened(at->archive, nullptr);
+        } catch (const Trouble& trouble) {
+            if (trouble.kind() != Kind::denied) throw;
+        }
+
+        const archive::Archive locked = co_await state->opened(at->archive, made.lock_);
+        const std::vector<archive::Member>& members = locked.members();
+
+        if (std::any_of(members.begin(), members.end(), [](const archive::Member& one) { return one.refusal == archive::Refusal::encrypted; }))
+            throw Trouble{Kind::unsupported, "The archive's reader leaves members locked by the password.", given.text()};
+
+        std::optional<std::size_t> tried;
+
+        for (std::size_t at_one = 0; at_one < members.size(); ++at_one) {
+            if (members[at_one].type != Type::file) continue;
+
+            if (plain) {
+                const std::optional<std::size_t> before = plain->found(members[at_one].name);
+
+                if (!before || plain->members()[*before].refusal != archive::Refusal::encrypted) continue;
+            }
+
+            if (!tried || members[at_one].size < members[*tried].size) tried = at_one;
+        }
+
+        if (tried) {
+            constexpr std::size_t most = 64 * 1024;
+
+            try {
+                std::unique_ptr<archive::Unpacking> stream = co_await locked.unpacked({*tried});
+
+                if (co_await stream->next()) {
+                    std::size_t read = 0;
+
+                    while (read < most) {
+                        std::optional<Bytes> some = co_await stream->more();
+
+                        if (!some) break;
+
+                        read += some->size();
+                    }
+                }
+            } catch (const Trouble& trouble) {
+                if (trouble.kind() != Kind::malformed) throw;
+
+                throw Trouble{Kind::denied, "The password does not fit the archive.", given.text()};
+            }
+        }
+
+        const std::lock_guard<std::mutex> held{state->guard};
+
+        state->locks[made.lock_->key] = made.lock_;
+
+        co_return made;
+    };
+
+    Task<Key> made = unlocking(state_, std::move(archive), password);
+
+    crypto::wipe(password);
+
+    return made;
+}
+
+// The key to the archive at `archive` while one lives; an empty one otherwise.
+Archives::Key Archives::key_of(const Path& archive) const {
+    Key made;
+    const std::lock_guard<std::mutex> held{state_->guard};
+    const auto found = state_->locks.find(std::string{archive.stored()});
+
+    if (found != state_->locks.end()) made.lock_ = found->second.lock();
+
+    return made;
 }
 
 // The entries of `folder`: in an archive (its file being its root), the members right in it, those

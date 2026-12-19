@@ -1069,6 +1069,14 @@ bool Archiving::writes(Format format) const {
     return false;
 }
 
+// Whether members of `format` locked by a password can be read with it: by no reader unless it
+// says so.
+bool Archiving::decrypts(Format format) const {
+    (void)format;
+
+    return false;
+}
+
 // A new archive of `format` written into `into` from what `from` gives: refused as unsupported,
 // unless the reader writes archives.
 Task<void> Archiving::packed(fs::File into, Format format, Packing& from) {
@@ -1092,6 +1100,13 @@ bool Chain::reads(Format format) const { return reading(format) != nullptr; }
 
 // Whether a link writes `format`.
 bool Chain::writes(Format format) const { return writing(format) != nullptr; }
+
+// Whether the link that reads `format` reads it locked by a password.
+bool Chain::decrypts(Format format) const {
+    const Archiving* const link = reading(format);
+
+    return link != nullptr && link->decrypts(format);
+}
 
 // The table of `file` read by the first link that reads `format`.
 Task<std::shared_ptr<const Listed>> Chain::listed(fs::File file, Path where, Format format, std::optional<std::string> password) {

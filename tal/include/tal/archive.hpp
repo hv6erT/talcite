@@ -101,6 +101,8 @@ public:
 
     [[nodiscard]] virtual bool writes(Format format) const;
 
+    [[nodiscard]] virtual bool decrypts(Format format) const;
+
     [[nodiscard]] virtual Task<std::shared_ptr<const Listed>> listed(fs::File file, Path where, Format format, std::optional<std::string> password) = 0;
 
     [[nodiscard]] virtual Task<std::unique_ptr<Unpacking>> unpacked(std::shared_ptr<const Listed> listed, fs::File file, std::vector<std::size_t> wanted) = 0;
@@ -117,6 +119,8 @@ public:
     [[nodiscard]] bool reads(Format format) const override;
 
     [[nodiscard]] bool writes(Format format) const override;
+
+    [[nodiscard]] bool decrypts(Format format) const override;
 
     [[nodiscard]] Task<std::shared_ptr<const Listed>> listed(fs::File file, Path where, Format format, std::optional<std::string> password) override;
 
@@ -203,11 +207,29 @@ namespace tal::fs {
 
 class Archives final : public Files {
 public:
+    class Key {
+    public:
+        Key() = default;
+
+        [[nodiscard]] bool held() const { return lock_ != nullptr; }
+
+    private:
+        friend class Archives;
+
+        struct Lock;
+
+        std::shared_ptr<Lock> lock_;
+    };
+
     explicit Archives(Port<Files> inner, Port<archive::Archiving> archiving = Port<archive::Archiving>{});
 
     [[nodiscard]] std::string_view name() const override { return "archives"; }
 
     [[nodiscard]] Task<std::optional<archive::Archive>> archive_of(const Path& one);
+
+    [[nodiscard]] Task<Key> unlock(Path archive, std::string password);
+
+    [[nodiscard]] Key key_of(const Path& archive) const;
 
     [[nodiscard]] Task<std::vector<Entry>> list(const Path& folder) override;
 

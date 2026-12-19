@@ -1389,6 +1389,125 @@ TRIAL("Archives: readers chained, each format to the first that reads it") {
     SAME(kind_of(loop, tal::archive::opened(Path{"/c.rar"}, tal::Port<tal::fs::Files>{memory}, tal::Port<tal::archive::Archiving>{chain})), named(Kind::unsupported));
 }
 
+// Archives locked by a password, through a fake reader that reads them: a member is refused as
+// encrypted while no password is given, a wrong password shows only as damage when the member is
+// unpacked, and an archive whose names are locked lists not at all without the right one. The
+// overlay reads an archive with the password while a key to it lives, and as before once the last
+// key goes; a reader without passwords and a member's path are refused.
+TRIAL("Archives: unlocked by a password while a key lives") {
+    struct Told final : tal::archive::Listed {
+        std::optional<std::string> password;
+    };
+
+    struct Fake final : tal::archive::Archiving {
+        [[nodiscard]] std::string_view name() const override { return "fake"; }
+
+        [[nodiscard]] bool reads(Format format) const override { return format == Format::sevenzip; }
+
+        [[nodiscard]] bool decrypts(Format format) const override { return format == Format::sevenzip; }
+
+        tal::Task<std::shared_ptr<const tal::archive::Listed>> listed(tal::fs::File file, Path where, Format format, std::optional<std::string> password) override {
+            const bool hidden = tal::text::of(co_await file.read(0, 16)) == "hidden";
+
+            if (hidden && password != std::optional<std::string>{"Poirot"}) throw tal::Trouble{Kind::denied, "The archive is locked with a password.", where.text()};
+
+            auto made = std::make_shared<Told>();
+            Member locked;
+            Member open;
+
+            locked.stored = "locked.txt";
+            locked.size = 5;
+            locked.refusal = password ? Refusal::none : Refusal::encrypted;
+            open.stored = "open.txt";
+            open.size = 5;
+            made->format = format;
+            made->members = {locked, open};
+            made->password = std::move(password);
+
+            co_return made;
+        }
+
+        tal::Task<std::unique_ptr<tal::archive::Unpacking>> unpacked(std::shared_ptr<const tal::archive::Listed> listed, tal::fs::File file, std::vector<std::size_t> wanted) override {
+            (void)file;
+
+            struct Giving final : tal::archive::Unpacking {
+                std::vector<std::size_t> left;
+                bool fits = false;
+                std::size_t now = 0;
+                bool given = false;
+
+                tal::Task<std::optional<std::size_t>> next() override {
+                    if (left.empty()) co_return std::nullopt;
+
+                    now = left.front();
+                    left.erase(left.begin());
+                    given = false;
+
+                    co_return now;
+                }
+
+                tal::Task<std::optional<Bytes>> more() override {
+                    if (now == 0 && !fits) throw tal::Trouble{Kind::malformed, "The member's CRC-32 is wrong."};
+
+                    if (std::exchange(given, true)) co_return std::nullopt;
+
+                    co_return tal::bytes("seven");
+                }
+            };
+
+            auto made = std::make_unique<Giving>();
+
+            made->left = std::move(wanted);
+            made->fits = static_cast<const Told&>(*listed).password == std::optional<std::string>{"Poirot"};
+
+            co_return made;
+        }
+    };
+
+    tal::Loop loop;
+    auto memory = std::make_shared<tal::fs::Memory>();
+    const auto chain = std::make_shared<tal::archive::Chain>(std::vector<std::shared_ptr<tal::archive::Archiving>>{std::make_shared<Fake>(), tal::archive::Archiving::builtin()});
+    tal::fs::Archives files{tal::Port<tal::fs::Files>{memory}, tal::Port<tal::archive::Archiving>{chain}};
+
+    tal::wait(loop, memory->write(Path{"/a.7z"}, tal::bytes("7z")));
+    tal::wait(loop, memory->write(Path{"/h.7z"}, tal::bytes("hidden")));
+    tal::wait(loop, memory->write(Path{"/b.zip"}, zipped({Entry{"zipped.txt", "zip"}})));
+
+    const auto refusal = [&loop, &files](const char* archive) { return tal::wait(loop, files.archive_of(Path{archive}))->members().front().refusal; };
+
+    OUGHT(!tal::archive::Archiving::builtin()->decrypts(Format::zip));
+    OUGHT(chain->decrypts(Format::sevenzip) && !chain->decrypts(Format::zip) && !chain->decrypts(Format::rar));
+    SAME(kind_of(loop, files.unlock(Path{"/b.zip"}, "Poirot")), named(Kind::unsupported));
+    SAME(kind_of(loop, files.unlock(Path{"/a.7z/locked.txt"}, "Poirot")), named(Kind::other));
+    OUGHT(refusal("/a.7z") == Refusal::encrypted);
+    SAME(kind_of(loop, files.unlock(Path{"/a.7z"}, "Hastings")), named(Kind::denied));
+    OUGHT(!files.key_of(Path{"/a.7z"}).held());
+    OUGHT(refusal("/a.7z") == Refusal::encrypted);
+
+    std::optional<tal::fs::Archives::Key> key = tal::wait(loop, files.unlock(Path{"/a.7z"}, "Poirot"));
+
+    OUGHT(key->held() && files.key_of(Path{"/a.7z"}).held());
+    OUGHT(refusal("/a.7z") == Refusal::none);
+    SAME(tal::text::of(tal::wait(loop, files.read(Path{"/a.7z/locked.txt"})).value()), std::string{"seven"});
+
+    std::optional<tal::fs::Archives::Key> copy = key;
+
+    key.reset();
+
+    OUGHT(files.key_of(Path{"/a.7z"}).held() && refusal("/a.7z") == Refusal::none);
+
+    copy.reset();
+
+    OUGHT(!files.key_of(Path{"/a.7z"}).held());
+    OUGHT(refusal("/a.7z") == tal::archive::Refusal::encrypted);
+    SAME(kind_of(loop, files.list(Path{"/h.7z"})), named(Kind::denied));
+    SAME(kind_of(loop, files.unlock(Path{"/h.7z"}, "Hastings")), named(Kind::denied));
+
+    const tal::fs::Archives::Key hidden = tal::wait(loop, files.unlock(Path{"/h.7z"}, "Poirot"));
+
+    SAME(tal::wait(loop, files.list(Path{"/h.7z"})).size(), std::size_t{2});
+}
+
 namespace {
 
 // The names of `archive`'s members, sorted, folders with "/" after them.
