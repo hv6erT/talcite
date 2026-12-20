@@ -943,6 +943,31 @@ TRIAL("Disk: the root of a volume is a folder that lists") {
     OUGHT(!desk.run(desk.files.list(local->where)).empty());
 }
 
+// A medium takes writing or not as the system says: the folder of the trials takes it; on Linux
+// every mount the table marks "ro" is read-only too (where the machine has one).
+TRIAL("Disk: a volume says whether it takes writing") {
+    DiskDesk desk;
+
+    OUGHT(!desk.run(desk.files.volume(desk.root)).readonly);
+
+#ifdef __linux__
+    std::ifstream table{"/proc/mounts"};
+    std::string device;
+    std::string where;
+    std::string format;
+    std::string options;
+    std::string rest;
+
+    while (table >> device >> where >> format >> options && std::getline(table, rest)) {
+        if (options != "ro" && options.rfind("ro,", 0) != 0) continue;
+
+        if (where.find('\\') != std::string::npos || !desk.run(desk.files.look(Path{where}))) continue;
+
+        OUGHT(desk.run(desk.files.volume(Path{where})).readonly);
+    }
+#endif
+}
+
 namespace {
 
 // The next changes of a watch, or none when nothing came within two seconds.

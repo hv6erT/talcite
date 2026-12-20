@@ -51,6 +51,7 @@ struct Volume {
     Mount mount = Mount::other;
     Space space;
     bool ejectable = false;
+    bool readonly = false;
 };
 
 struct Attributes {
@@ -138,6 +139,10 @@ void set_halting(const std::atomic<bool>* flag);
 [[nodiscard]] Bell* ringing();
 
 [[nodiscard]] Volume volume_at(const path& where);
+
+#ifndef _WIN32
+[[nodiscard]] bool unwritable_at(const path& where);
+#endif
 
 [[nodiscard]] std::vector<path> roots_at();
 

@@ -105,6 +105,7 @@ struct Volume {
     std::uint64_t total = 0;
     std::uint64_t free = 0;
     bool ejectable = false;
+    bool readonly = false;
 };
 
 struct Change {

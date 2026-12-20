@@ -607,7 +607,18 @@ public:
 
     // The volume holding a path.
     [[nodiscard]] Task<fs::Volume> volume(const Path& one) override {
-        return offloaded([one] { return described(core::volume_at(core::mounting_at(absolute(one)))); });
+        return offloaded([one] {
+            const path asked = absolute(one);
+            Volume found = core::volume_at(core::mounting_at(asked));
+
+#ifndef _WIN32
+            // The list of roots leaves out mounts of the system (a squashfs, say), whose medium
+            // decides all the same whether the path takes writing.
+            found.readonly = found.readonly || core::unwritable_at(asked);
+#endif
+
+            return described(found);
+        });
     }
 
     // Every volume of the system.
@@ -668,7 +679,8 @@ private:
                           one.mount == Mount::removable || one.mount == Mount::optical,
                           one.space.total,
                           one.space.free,
-                          one.ejectable};
+                          one.ejectable,
+                          one.readonly};
     }
 };
 

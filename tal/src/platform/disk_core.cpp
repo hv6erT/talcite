@@ -34,6 +34,7 @@
 #include <grp.h>
 #include <pwd.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #if defined(TALCITE_LINUX_FS)
@@ -1985,8 +1986,11 @@ Volume volume_at(const path& where) {
     std::wstring label(MAX_PATH + 1, L'\0');
     std::wstring format(MAX_PATH + 1, L'\0');
 
-    if (GetVolumeInformationW(root.c_str(), label.data(), MAX_PATH, nullptr, nullptr, nullptr, format.data(),
+    DWORD flags = 0;
+
+    if (GetVolumeInformationW(root.c_str(), label.data(), MAX_PATH, nullptr, nullptr, &flags, format.data(),
                               MAX_PATH) != 0) {
+        one.readonly = (flags & FILE_READ_ONLY_VOLUME) != 0;
         label.resize(std::wcslen(label.c_str()));
         format.resize(std::wcslen(format.c_str()));
 
@@ -2027,6 +2031,14 @@ Volume volume_at(const path& where) {
 }
 
 #else
+
+// Whether the medium of `where` takes no writing: mounted read-only, or one that cannot be written
+// at all (a disc, a card locked by its switch).
+[[nodiscard]] bool unwritable_at(const path& where) {
+    struct statvfs about {};
+
+    return ::statvfs(where.c_str(), &about) == 0 && (about.f_flag & ST_RDONLY) != 0;
+}
 
 // Names in /proc/mounts have spaces written in octal, because spaces separate the fields.
 [[nodiscard]] std::string plainly(const std::string& said) {
@@ -2300,6 +2312,8 @@ Volume volume_at(const path& where) {
         one.label = where.has_filename() ? where.filename().string() : where.string();
     }
 
+    one.readonly = unwritable_at(where);
+
     std::error_code ignored;
 
     const stood::space_info told = spaced(long_form(one.where), ignored);
@@ -2384,7 +2398,11 @@ std::vector<path> local_roots_at() {
 // and space of the medium it lies on.
 Volume volume_at(const path& where) {
     for (Volume& one : mounted_at())
-        if (one.where == where) return std::move(one);
+        if (one.where == where) {
+            one.readonly = unwritable_at(where);
+
+            return std::move(one);
+        }
 
     Volume one;
 
@@ -2392,6 +2410,7 @@ Volume volume_at(const path& where) {
     one.mount = mount_at(where);
     one.format = format_at(where);
     one.label = where.has_filename() ? where.filename().string() : where.string();
+    one.readonly = unwritable_at(where);
 
     std::error_code ignored;
 
@@ -2423,6 +2442,7 @@ Volume volume_at(const path& where) {
     one.where = where;
     one.label = where.has_filename() ? where.filename().string() : where.string();
     one.mount = mount_at(where);
+    one.readonly = unwritable_at(where);
 
     std::error_code ignored;
 
