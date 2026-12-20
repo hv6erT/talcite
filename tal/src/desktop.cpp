@@ -316,6 +316,33 @@ bool executed(const Path& file, const wchar_t* verb = nullptr) {
     throw Trouble{Kind::other, "The system did not open the file.", file.text(), static_cast<int>(told)};
 }
 
+// Writes a shortcut of the shell (a .lnk file) at `where` to `onto`, the folder of `onto` its
+// working one, as Explorer makes them; a shortcut already at `where` is written over, so the caller
+// sees to it that nothing stands there.
+void shortcut_at(const Path& where, const Path& onto) {
+    const Apartment apartment;
+
+    Held<IShellLinkW> made;
+    HRESULT told = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(made.out()));
+
+    if (FAILED(told)) throw Trouble{Kind::unsupported, "The system makes no shortcuts.", where.text(), static_cast<int>(HRESULT_CODE(told))};
+
+    const std::wstring target = text::wide(spelled(onto));
+    const std::wstring folder = text::wide(spelled(onto.parent()));
+
+    told = made->SetPath(target.c_str());
+
+    if (SUCCEEDED(told)) told = made->SetWorkingDirectory(folder.c_str());
+
+    Held<IPersistFile> file;
+
+    if (SUCCEEDED(told)) told = made->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(file.out()));
+
+    if (SUCCEEDED(told)) told = file->Save(text::wide(spelled(where)).c_str(), TRUE);
+
+    if (FAILED(told)) throw Trouble{Kind::other, "The shortcut was not written.", where.text(), static_cast<int>(HRESULT_CODE(told))};
+}
+
 // Opens the file with the shell's handler whose program is `id`; false when no handler of the
 // extension has that program.
 bool invoked(const Path& file, const std::string& id) {
@@ -998,6 +1025,18 @@ public:
 #endif
     }
 
+    // A shortcut of the shell at `where` to `onto`: Windows only; elsewhere refused, as the task's
+    // failure.
+    [[nodiscard]] Task<void> make_shortcut(Path where, Path onto) override {
+#ifdef _WIN32
+        co_await platform::offloaded([where, onto] { shortcut_at(where, onto); });
+#else
+        throw Trouble{Kind::unsupported, "This system has no shortcuts of its shell.", where.text()};
+
+        co_return;
+#endif
+    }
+
     // The system's own window for choosing a program: Windows only; elsewhere refused, as the
     // task's failure.
     [[nodiscard]] Task<Opened> chosen(Path file) override {
@@ -1087,6 +1126,16 @@ Task<Opened> ScriptedDesktop::open_by(Path file, Path program) {
     if (refusal) throw *refusal;
 
     co_return answer;
+}
+
+// Notes the request (the shortcut as the file, its target as what it is made with), or fails with
+// the refusal set.
+Task<void> ScriptedDesktop::make_shortcut(Path where, Path onto) {
+    requests.push_back(Request{Way::shortcut, std::move(where), std::string{onto.stored()}});
+
+    if (refusal) throw *refusal;
+
+    co_return;
 }
 
 // Notes the request and answers as set, or fails with the refusal set.

@@ -177,7 +177,7 @@ private:
 
     void carry_over(Spot screen);
 
-    void end_carrying(bool dropping);
+    void end_carrying(bool dropping, Mods mods = {});
 
     [[nodiscard]] std::optional<Area> badge() const;
 

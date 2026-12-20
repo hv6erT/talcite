@@ -287,7 +287,8 @@ TRIAL("desktops: the zone of a download, and text told from bytes") {
     OUGHT(!tal::desktops::textual(tal::bytes("\xE0\x80\xAF")));
 }
 
-// The scripted desktop answers as set and notes what it was asked to open or edit.
+// The scripted desktop answers as set and notes what it was asked to open, edit or make a shortcut
+// of.
 TRIAL("ScriptedDesktop: answers as set, requests noted") {
     tal::Loop loop;
     tal::ScriptedDesktop desktop;
@@ -313,6 +314,7 @@ TRIAL("ScriptedDesktop: answers as set, requests noted") {
     OUGHT(tal::wait(loop, desktop.open_with(Path{"/a/b.txt"}, Application{"Edytor", "edytor", true, false})).started == Started::unassociated);
     OUGHT(tal::wait(loop, desktop.open_by(Path{"/a/b.txt"}, Path{"/bin/ed"})).started == Started::unassociated);
     OUGHT(tal::wait(loop, desktop.edit(Path{"/a/b.txt"})).started == Started::unassociated);
+    tal::wait(loop, desktop.make_shortcut(Path{"/a/b.lnk"}, Path{"/a/b.txt"}));
 
     desktop.refusal = tal::Trouble{tal::Kind::denied, "Nie."};
 
@@ -325,15 +327,18 @@ TRIAL("ScriptedDesktop: answers as set, requests noted") {
     }
 
     OUGHT(refused);
-    SAME(desktop.requests.size(), std::size_t{5});
+    SAME(desktop.requests.size(), std::size_t{6});
     OUGHT(desktop.requests[0].way == tal::ScriptedDesktop::Way::open);
     OUGHT(desktop.requests[1].way == tal::ScriptedDesktop::Way::with);
     SAME(desktop.requests[1].with, std::string{"edytor"});
     OUGHT(desktop.requests[2].way == tal::ScriptedDesktop::Way::by);
     SAME(desktop.requests[2].with, std::string{"/bin/ed"});
     OUGHT(desktop.requests[3].way == tal::ScriptedDesktop::Way::edit);
-    OUGHT(desktop.requests[4].way == tal::ScriptedDesktop::Way::chosen);
-    SAME(desktop.requests[4].file, Path{"/a/b.txt"});
+    OUGHT(desktop.requests[4].way == tal::ScriptedDesktop::Way::shortcut);
+    SAME(desktop.requests[4].file, Path{"/a/b.lnk"});
+    SAME(desktop.requests[4].with, std::string{"/a/b.txt"});
+    OUGHT(desktop.requests[5].way == tal::ScriptedDesktop::Way::chosen);
+    SAME(desktop.requests[5].file, Path{"/a/b.txt"});
 }
 
 #ifndef _WIN32
@@ -551,8 +556,8 @@ TRIAL("Desktop: opening with a session lets the program loose") {
 
 // Editing: $VISUAL, else $EDITOR, is a terminal program with its arguments and the file at the end,
 // in the file's folder; without either the program of text/plain opens the file, let loose with a
-// session, nothing without one.
-TRIAL("Desktop: editing in $VISUAL, $EDITOR or the program of text/plain") {
+// session, nothing without one. Linux has no shortcuts of a shell: making one is refused.
+TRIAL("Desktop: editing in $VISUAL, $EDITOR or the program of text/plain; no shortcuts") {
     Tree tree{true};
 
     tree.console->environment["EDITOR"] = "nano";
@@ -587,6 +592,7 @@ TRIAL("Desktop: editing in $VISUAL, $EDITOR or the program of text/plain") {
     tree.console->environment.erase("DISPLAY");
 
     OUGHT(tree.run(tree.desktop->edit(Path{"/x/files/film.nfo"})).started == Started::sessionless);
+    OUGHT(tree.refused(tree.desktop->make_shortcut(Path{"/x/files/film.lnk"}, Path{"/x/files/film.nfo"})) == tal::Kind::unsupported);
 }
 
 // A program has its execute bit and the bytes of one; it runs on a terminal in its folder. A
@@ -648,7 +654,7 @@ TRIAL("Desktop: what runs on Linux, and a launcher with the execute bit") {
 // cmd.exe runs on a terminal, notepad.exe on its own, a batch file through cmd.exe /c; a file with
 // the mark of a download is from the internet; the programs of an extension are those of a file of
 // it, which need not be there. The mark is a stream of the file, which Windows cannot put in place
-// by renaming, so it is written in place.
+// by renaming, so it is written in place. A shortcut to notepad.exe is written as a .lnk file.
 TRIAL("Desktop: cmd.exe is a console program, notepad.exe one with windows, a download is from the internet") {
     tal::Loop loop;
     const tal::Port<tal::Desktop> desktop = tal::desktop(tal::Port<tal::Console>{std::make_shared<tal::ScriptedConsole>()}, tal::Port<tal::Processes>{},
@@ -690,6 +696,14 @@ TRIAL("Desktop: cmd.exe is a console program, notepad.exe one with windows, a do
     OUGHT(!tal::wait(loop, desktop->program(temporary / "tal-nie-ma.ps1")).has_value());
 
     tal::wait(loop, tal::fs::remove(file));
+
+    const Path shortcut = temporary / "tal-skrot.lnk";
+
+    tal::wait(loop, desktop->make_shortcut(shortcut, windows / "notepad.exe"));
+
+    OUGHT(tal::wait(loop, tal::fs::look(shortcut)).has_value());
+
+    tal::wait(loop, tal::fs::remove(shortcut));
 }
 
 #endif

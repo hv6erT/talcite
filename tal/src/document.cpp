@@ -491,7 +491,7 @@ void Document::take_mouse(Press press, MouseButton button, Spot screen, Mods mod
         if (press == Press::up) {
             carry_over(screen);
 
-            if (carrying_) end_carrying(true);
+            if (carrying_) end_carrying(true, mods);
 
             captured_ = nullptr;
             pressing_ = MouseButton::none;
@@ -587,8 +587,9 @@ void Document::carry_over(Spot screen) {
 }
 
 // The carrying ends: the taker loses the state `drag` and, when `dropping`, is told `Dropped`, its
-// spot counted from the taker; then the load hears how it landed (`Carried::land`).
-void Document::end_carrying(bool dropping) {
+// spot counted from the taker, with the keys held as the button was let go (`mods`); then the load
+// hears how it landed (`Carried::land`).
+void Document::end_carrying(bool dropping, Mods mods) {
     const Carrying held = std::move(*carrying_);
 
     carrying_.reset();
@@ -599,7 +600,7 @@ void Document::end_carrying(bool dropping) {
     if (taker != nullptr) taker->set_state(State::drag, false);
 
     if (taker != nullptr && dropping) {
-        Dropped made{held.carried, {}};
+        Dropped made{held.carried, {}, mods};
 
         if (const std::optional<Area> where = taker->absolute()) made.at = Spot{pointer_.x - where->at.x, pointer_.y - where->at.y};
 

@@ -151,6 +151,7 @@ public:
         dropped_ = on<Dropped>([this](Dropped& what) {
             got.push_back(dynamic_cast<Apple&>(*what.carried).name);
             at.push_back(what.at);
+            mods.push_back(what.mods);
         });
         moused_ = on<tal::MouseEvent>([this](tal::MouseEvent&) { ++mice; });
     }
@@ -160,6 +161,7 @@ public:
     int mice = 0;
     std::vector<std::string> got;
     std::vector<Spot> at;
+    std::vector<tal::Mods> mods;
 
 private:
     Hook over_;
@@ -193,8 +195,9 @@ struct Orchard {
 
 // Pressed on the tree and moved away, an apple is carried; over a basket it is taken there (the
 // state `drag`), over the next one taken there instead, over the left half of the right basket by
-// nobody; the release drops it where it was last taken, the spot counted from the basket. Nothing
-// of the mouse but the wheel reaches the nodes while it is carried, and no click comes of it.
+// nobody; the release drops it where it was last taken, the spot counted from the basket, with the
+// keys held (Alt). Nothing of the mouse but the wheel reaches the nodes while it is carried, and no
+// click comes of it.
 TRIAL("Dragging: carried over the nodes, taken, and dropped where taken") {
     Orchard here;
     Document& document = here.document;
@@ -226,11 +229,12 @@ TRIAL("Dragging: carried over the nodes, taken, and dropped where taken") {
     OUGHT(!here.right->states().has(State::drag));
 
     document.mouse(Press::move, MouseButton::left, Spot{15, 3});
-    document.mouse(Press::up, MouseButton::left, Spot{15, 3});
+    document.mouse(Press::up, MouseButton::left, Spot{15, 3}, tal::Mods{.alt = true});
 
     OUGHT(document.carried() == nullptr);
     SAME(here.left->got, (std::vector<std::string>{"first"}));
     OUGHT(here.left->at == (std::vector<Spot>{Spot{5, 3}}));
+    OUGHT(here.left->mods.size() == 1 && here.left->mods.front().alt);
     OUGHT(!here.left->states().has(State::drag));
     OUGHT(here.right->got.empty());
 

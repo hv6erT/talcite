@@ -152,10 +152,11 @@ struct DragOver : Event {
 };
 
 struct Dropped : Event {
-    Dropped(std::shared_ptr<Carried> held, Spot point) : carried(std::move(held)), at(point) {}
+    Dropped(std::shared_ptr<Carried> held, Spot point, Mods with = {}) : carried(std::move(held)), at(point), mods(with) {}
 
     std::shared_ptr<Carried> carried;
     Spot at;
+    Mods mods;
 };
 
 struct WindowFocused : Event {};
