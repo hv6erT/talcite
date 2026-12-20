@@ -104,6 +104,16 @@ std::string Path::text() const {
     return made;
 }
 
+// The path as the system writes it, to hand to other programs (`text` otherwise): on Windows the
+// names parted by '\'.
+std::string Path::system_text() const {
+    std::string made = text();
+
+    if constexpr (windows) std::replace(made.begin(), made.end(), '/', '\\');
+
+    return made;
+}
+
 // The path of `name` inside this one; `name` may hold several names.
 Path Path::operator/(std::string_view name) const {
     while (!name.empty() && (name.front() == '/' || (windows && name.front() == '\\'))) name.remove_prefix(1);

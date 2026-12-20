@@ -16,6 +16,8 @@ public:
 
     [[nodiscard]] std::string text() const;
 
+    [[nodiscard]] std::string system_text() const;
+
     [[nodiscard]] std::string_view stored() const { return stored_; }
 
     [[nodiscard]] bool empty() const { return stored_.empty(); }

@@ -116,3 +116,15 @@ TRIAL("Bytes: text and bytes turn into each other unchanged") {
     SAME(tal::text::of(tal::bytes(given)), given);
     SAME(tal::bytes("ab").size(), std::size_t{2});
 }
+
+// The text for other programs parts the names as the system does: '\' on Windows, '/' elsewhere;
+// a name that is not UTF-8 shows as the text does.
+TRIAL("Path: the system's text parts the names with the system's separator") {
+#ifdef _WIN32
+    SAME(tal::Path{"C:/Filmy/Poirot/odcinek.mkv"}.system_text(), std::string{"C:\\Filmy\\Poirot\\odcinek.mkv"});
+    SAME(tal::Path{"//teka/Biblioteka/a.mkv"}.system_text(), std::string{"\\\\teka\\Biblioteka\\a.mkv"});
+#else
+    SAME(tal::Path{"/films/Poirot/odcinek.mkv"}.system_text(), std::string{"/films/Poirot/odcinek.mkv"});
+#endif
+    SAME(tal::Path::restored("a\xff").system_text(), tal::Path::restored("a\xff").text());
+}
