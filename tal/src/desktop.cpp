@@ -288,11 +288,11 @@ std::wstring dotted(const Path& file) {
     return extension.empty() ? std::wstring{} : L"." + text::wide(extension);
 }
 
-// Opens the file in the program the system gives its type; true when it opened, false when the
-// type has no program. ShellExecuteEx waits for the shell, not for the program, and keeps its own
+// Opens the file in the program the system gives its type, for the shell's `verb` ("edit") or its
+// default one; true when it opened, false when the type has no program for it. ShellExecuteEx waits for the shell, not for the program, and keeps its own
 // warning for a file from the internet, since no flag here switches that check off. No message box
 // of its own: an error comes back to the caller.
-bool executed(const Path& file) {
+bool executed(const Path& file, const wchar_t* verb = nullptr) {
     const Apartment apartment;
 
     const std::wstring path = text::wide(spelled(file));
@@ -302,6 +302,7 @@ bool executed(const Path& file) {
 
     asked.cbSize = sizeof(asked);
     asked.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    asked.lpVerb = verb;
     asked.lpFile = path.c_str();
     asked.lpDirectory = folder.empty() ? nullptr : folder.c_str();
     asked.nShow = SW_SHOWNORMAL;
@@ -958,6 +959,45 @@ public:
         co_return co_await loosed(processes_, plainly(program, file));
     }
 
+    // The file opened to be edited in the system's editor. Windows uses the shell's verb "edit"
+    // (unassociated when the type has none). Elsewhere $VISUAL, else $EDITOR, is a terminal program
+    // given back with its command line (the file at its end, as an Exec line without a code gets
+    // it); without either, the program the desktop gives text/plain opens it, as `open` would.
+    [[nodiscard]] Task<Opened> edit(Path file) override {
+#ifdef _WIN32
+        if (!windowed(*console_)) co_return Opened{Started::sessionless, {}};
+
+        const bool done = co_await platform::offloaded([file] { return executed(file, L"edit"); });
+
+        co_return Opened{done ? Started::opened : Started::unassociated, {}};
+#else
+        for (const char* name : {"VISUAL", "EDITOR"}) {
+            const std::optional<std::string> named = console_->variable(name);
+
+            if (!named || named->find_first_not_of(" \t") == std::string::npos) continue;
+
+            desktops::Entry entry;
+
+            entry.exec = *named;
+            entry.terminal = true;
+
+            std::optional<Command> made = commanded(Installed{std::move(entry), Path{}}, file);
+
+            if (!made) throw Trouble{Kind::malformed, "The editor named in the environment has no usable command line.", *named};
+
+            co_return Opened{Started::terminal, std::move(*made)};
+        }
+
+        Reading reading{files_, seen_from(*console_)};
+        std::vector<std::string> line = co_await reading.lineage("text/plain");
+        const std::optional<std::pair<std::string, Installed>> chosen = co_await reading.chosen_for(std::move(line));
+
+        if (!chosen) co_return Opened{Started::unassociated, {}};
+
+        co_return co_await planned(processes_, chosen->second, file, reading.windowed());
+#endif
+    }
+
     // The system's own window for choosing a program: Windows only; elsewhere refused, as the
     // task's failure.
     [[nodiscard]] Task<Opened> chosen(Path file) override {
@@ -1043,6 +1083,15 @@ Task<Opened> ScriptedDesktop::open_with(Path file, Application with) {
 // Notes the request with the program's path and answers as set, or fails with the refusal set.
 Task<Opened> ScriptedDesktop::open_by(Path file, Path program) {
     requests.push_back(Request{Way::by, std::move(file), std::string{program.stored()}});
+
+    if (refusal) throw *refusal;
+
+    co_return answer;
+}
+
+// Notes the request and answers as set, or fails with the refusal set.
+Task<Opened> ScriptedDesktop::edit(Path file) {
+    requests.push_back(Request{Way::edit, std::move(file), {}});
 
     if (refusal) throw *refusal;
 

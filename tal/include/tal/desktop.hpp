@@ -57,13 +57,15 @@ public:
     [[nodiscard]] virtual Task<Opened> open_by(Path file, Path program) = 0;
 
     [[nodiscard]] virtual Task<Opened> chosen(Path file) = 0;
+
+    [[nodiscard]] virtual Task<Opened> edit(Path file) = 0;
 };
 
 [[nodiscard]] Port<Desktop> desktop(Port<Console> console, Port<Processes> processes, Port<fs::Files> files);
 
 class ScriptedDesktop : public Desktop {
 public:
-    enum class Way { open, with, by, chosen };
+    enum class Way { open, with, by, chosen, edit };
 
     struct Request {
         Way way = Way::open;
@@ -95,6 +97,8 @@ public:
     [[nodiscard]] Task<Opened> open_by(Path file, Path program) override;
 
     [[nodiscard]] Task<Opened> chosen(Path file) override;
+
+    [[nodiscard]] Task<Opened> edit(Path file) override;
 };
 
 }

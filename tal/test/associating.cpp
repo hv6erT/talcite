@@ -287,7 +287,7 @@ TRIAL("desktops: the zone of a download, and text told from bytes") {
     OUGHT(!tal::desktops::textual(tal::bytes("\xE0\x80\xAF")));
 }
 
-// The scripted desktop answers as set and notes what it was asked to open.
+// The scripted desktop answers as set and notes what it was asked to open or edit.
 TRIAL("ScriptedDesktop: answers as set, requests noted") {
     tal::Loop loop;
     tal::ScriptedDesktop desktop;
@@ -312,6 +312,7 @@ TRIAL("ScriptedDesktop: answers as set, requests noted") {
     OUGHT(tal::wait(loop, desktop.open(Path{"/a/b.txt"})).started == Started::unassociated);
     OUGHT(tal::wait(loop, desktop.open_with(Path{"/a/b.txt"}, Application{"Edytor", "edytor", true, false})).started == Started::unassociated);
     OUGHT(tal::wait(loop, desktop.open_by(Path{"/a/b.txt"}, Path{"/bin/ed"})).started == Started::unassociated);
+    OUGHT(tal::wait(loop, desktop.edit(Path{"/a/b.txt"})).started == Started::unassociated);
 
     desktop.refusal = tal::Trouble{tal::Kind::denied, "Nie."};
 
@@ -324,14 +325,15 @@ TRIAL("ScriptedDesktop: answers as set, requests noted") {
     }
 
     OUGHT(refused);
-    SAME(desktop.requests.size(), std::size_t{4});
+    SAME(desktop.requests.size(), std::size_t{5});
     OUGHT(desktop.requests[0].way == tal::ScriptedDesktop::Way::open);
     OUGHT(desktop.requests[1].way == tal::ScriptedDesktop::Way::with);
     SAME(desktop.requests[1].with, std::string{"edytor"});
     OUGHT(desktop.requests[2].way == tal::ScriptedDesktop::Way::by);
     SAME(desktop.requests[2].with, std::string{"/bin/ed"});
-    OUGHT(desktop.requests[3].way == tal::ScriptedDesktop::Way::chosen);
-    SAME(desktop.requests[3].file, Path{"/a/b.txt"});
+    OUGHT(desktop.requests[3].way == tal::ScriptedDesktop::Way::edit);
+    OUGHT(desktop.requests[4].way == tal::ScriptedDesktop::Way::chosen);
+    SAME(desktop.requests[4].file, Path{"/a/b.txt"});
 }
 
 #ifndef _WIN32
@@ -545,6 +547,46 @@ TRIAL("Desktop: opening with a session lets the program loose") {
     tree.console->environment["WAYLAND_DISPLAY"] = "wayland-0";
 
     OUGHT(tree.run(tree.desktop->open(Path{"/x/files/film.nfo"})).started == Started::opened);
+}
+
+// Editing: $VISUAL, else $EDITOR, is a terminal program with its arguments and the file at the end,
+// in the file's folder; without either the program of text/plain opens the file, let loose with a
+// session, nothing without one.
+TRIAL("Desktop: editing in $VISUAL, $EDITOR or the program of text/plain") {
+    Tree tree{true};
+
+    tree.console->environment["EDITOR"] = "nano";
+    tree.console->environment["VISUAL"] = "code -w";
+
+    const Opened visual = tree.run(tree.desktop->edit(Path{"/x/files/film.nfo"}));
+
+    OUGHT(visual.started == Started::terminal);
+    SAME(visual.command.program, Path{"code"});
+    SAME(visual.command.arguments, (std::vector<std::string>{"-w", "/x/files/film.nfo"}));
+    SAME(visual.command.folder, Path{"/x/files"});
+    OUGHT(visual.command.mode == Mode::terminal);
+
+    tree.console->environment["VISUAL"] = "  ";
+
+    const Opened editor = tree.run(tree.desktop->edit(Path{"/x/files/film.nfo"}));
+
+    SAME(editor.command.program, Path{"nano"});
+    SAME(editor.command.arguments, (std::vector<std::string>{"/x/files/film.nfo"}));
+
+    tree.console->environment.erase("VISUAL");
+    tree.console->environment.erase("EDITOR");
+
+    OUGHT(tree.run(tree.desktop->edit(Path{"/x/files/film.nfo"})).started == Started::opened);
+
+    const std::vector<Command> started = tree.processes->started();
+
+    SAME(started.size(), std::size_t{1});
+    SAME(started[0].program, Path{"edytor"});
+    SAME(started[0].arguments, (std::vector<std::string>{"/x/files/film.nfo"}));
+
+    tree.console->environment.erase("DISPLAY");
+
+    OUGHT(tree.run(tree.desktop->edit(Path{"/x/files/film.nfo"})).started == Started::sessionless);
 }
 
 // A program has its execute bit and the bytes of one; it runs on a terminal in its folder. A
