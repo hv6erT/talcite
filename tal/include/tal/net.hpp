@@ -70,6 +70,7 @@ struct Connection {
     Address mine;
     Address peer;
     std::optional<bool> kindred;
+    std::optional<std::uint32_t> process;
 };
 
 [[nodiscard]] Task<std::vector<Address>> resolve(std::string host, std::uint16_t port, Family family = Family::none);

@@ -465,6 +465,17 @@ std::optional<bool> kindred(Handle one) {
     return !them.empty() && them == us;
 }
 
+// The process on the other side of the local socket `one`, as the system gives it; nothing when it
+// cannot say.
+std::optional<std::uint32_t> peer_process(Handle one) {
+    ULONG pid = 0;
+    DWORD got = 0;
+
+    if (WSAIoctl(static_cast<SOCKET>(one), SIO_AF_UNIX_GETPEERPID, nullptr, 0, &pid, sizeof pid, &got, nullptr, nullptr) != 0) return std::nullopt;
+
+    return static_cast<std::uint32_t>(pid);
+}
+
 #else
 
 // Whether the other side of the local socket `one` runs as our user, as Linux (SO_PEERCRED) and the
@@ -484,6 +495,30 @@ std::optional<bool> kindred(Handle one) {
     if (::getpeereid(one, &uid, &gid) != 0) return std::nullopt;
 
     return uid == ::geteuid();
+#else
+    (void)one;
+
+    return std::nullopt;
+#endif
+}
+
+// The process on the other side of the local socket `one`, as Linux (SO_PEERCRED) and macOS
+// (LOCAL_PEERPID) say: the one that connected, or that listened; nothing elsewhere.
+std::optional<std::uint32_t> peer_process(Handle one) {
+#if defined(SO_PEERCRED)
+    ucred told{};
+    socklen_t much = sizeof told;
+
+    if (::getsockopt(one, SOL_SOCKET, SO_PEERCRED, &told, &much) != 0 || told.pid <= 0) return std::nullopt;
+
+    return static_cast<std::uint32_t>(told.pid);
+#elif defined(__APPLE__) && defined(LOCAL_PEERPID)
+    pid_t told = 0;
+    socklen_t much = sizeof told;
+
+    if (::getsockopt(one, SOL_LOCAL, LOCAL_PEERPID, &told, &much) != 0 || told <= 0) return std::nullopt;
+
+    return static_cast<std::uint32_t>(told);
 #else
     (void)one;
 

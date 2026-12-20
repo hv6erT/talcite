@@ -13,6 +13,8 @@
 #include "tal/pixels.hpp"
 #include "tal/trouble.hpp"
 
+#include "framing.hpp"
+
 namespace tal::rendering {
 
 inline constexpr std::uint32_t version = 2;
@@ -90,65 +92,23 @@ struct Frame {
 
 class Unframing {
 public:
-    explicit Unframing(std::size_t most = widest) : most_(most) {}
+    explicit Unframing(std::size_t most = widest) : inner_("The renderer", most) {}
 
-    void add(std::span<const std::byte> more);
+    void add(std::span<const std::byte> more) { inner_.add(more); }
 
     [[nodiscard]] std::optional<Frame> next();
 
-    [[nodiscard]] bool empty() const { return held_.size() == at_; }
+    [[nodiscard]] bool empty() const { return inner_.empty(); }
 
 private:
-    std::size_t most_;
-    Bytes held_;
-    std::size_t at_ = 0;
+    framing::Unframing inner_;
 };
 
-class Writing {
+using Writing = framing::Writing;
+
+class Reading : public framing::Reading {
 public:
-    Writing& u8(std::uint8_t value);
-
-    Writing& u32(std::uint32_t value);
-
-    Writing& u64(std::uint64_t value);
-
-    Writing& f64(double value);
-
-    Writing& text(std::string_view value);
-
-    Writing& bytes(std::span<const std::byte> value);
-
-    [[nodiscard]] Bytes done() { return std::move(made_); }
-
-private:
-    Bytes made_;
-};
-
-class Reading {
-public:
-    explicit Reading(std::span<const std::byte> from) : from_(from) {}
-
-    [[nodiscard]] std::uint8_t u8();
-
-    [[nodiscard]] std::uint32_t u32();
-
-    [[nodiscard]] std::uint64_t u64();
-
-    [[nodiscard]] double f64();
-
-    [[nodiscard]] std::string text();
-
-    [[nodiscard]] std::span<const std::byte> bytes(std::size_t much);
-
-    [[nodiscard]] std::span<const std::byte> rest();
-
-    void check_ended() const;
-
-private:
-    [[nodiscard]] std::span<const std::byte> taken(std::size_t much);
-
-    std::span<const std::byte> from_;
-    std::size_t at_ = 0;
+    explicit Reading(std::span<const std::byte> from) : framing::Reading(from, "The renderer") {}
 };
 
 struct Hello {

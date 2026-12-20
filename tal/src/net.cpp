@@ -313,7 +313,7 @@ private:
 };
 
 // The connection on `socket` to `peer`, with the system's word on our end, and on a local socket
-// whether the other side runs as our user.
+// whether the other side runs as our user and which process it is.
 [[nodiscard]] Connection connection(std::shared_ptr<Socket> socket, const Address& peer) {
     const Handle one = socket->now();
     Connection made;
@@ -321,7 +321,10 @@ private:
     made.mine = netting::named(one, false);
     made.peer = peer;
 
-    if (peer.family() == Family::local || made.mine.family() == Family::local) made.kindred = netting::kindred(one);
+    if (peer.family() == Family::local || made.mine.family() == Family::local) {
+        made.kindred = netting::kindred(one);
+        made.process = netting::peer_process(one);
+    }
 
     made.stream = Stream{std::make_shared<Connected>(std::move(socket), made.peer)};
 

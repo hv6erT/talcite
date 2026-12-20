@@ -166,6 +166,8 @@ void set_broadcast(Handle one, bool given);
 
 [[nodiscard]] std::optional<bool> kindred(Handle one);
 
+[[nodiscard]] std::optional<std::uint32_t> peer_process(Handle one);
+
 [[nodiscard]] bool listening(Handle one, const Address& where, int waiting);
 
 [[nodiscard]] bool bound(Handle one, const Address& where);

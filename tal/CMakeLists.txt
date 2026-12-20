@@ -20,7 +20,7 @@ endif()
 # depends on nothing but the standard library and the system's own libraries.
 find_package(Threads REQUIRED)
 
-add_library(tal-core STATIC src/archive.cpp src/archives.cpp src/basics.cpp src/checksums.cpp src/fourier.cpp src/crypto.cpp src/executor.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/packing.cpp src/task.cpp
+add_library(tal-core STATIC src/framing.cpp src/archive.cpp src/archives.cpp src/basics.cpp src/checksums.cpp src/fourier.cpp src/crypto.cpp src/executor.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/packing.cpp src/task.cpp
   src/collate.cpp src/composing.cpp src/json.cpp src/language.cpp src/mending.cpp src/settings.cpp src/text.cpp src/texts.cpp src/unicode.cpp src/wording.cpp src/xml.cpp src/zip.cpp
   src/platform/bell.cpp src/platform/child_core.cpp src/platform/sealed_core.cpp src/hexing.cpp src/placed.cpp src/progress.cpp src/platform/cipher_core.cpp src/platform/crypto_core.cpp src/platform/copy_core.cpp src/platform/disk.cpp src/platform/disk_core.cpp src/platform/file_core.cpp
   src/platform/language_core.cpp
@@ -465,7 +465,7 @@ endif()
 # of sealed messages they open.
 option(TAL_NET_KQUEUE "Wait for sockets through kqueue (libkqueue on Linux)" OFF)
 
-add_library(tal-net STATIC src/net.cpp src/tls.cpp src/http.cpp src/stun.cpp src/beacon.cpp src/router.cpp src/handshake.cpp src/cpace.cpp src/curving.cpp src/sealed.cpp src/platform/iocp_core.cpp src/platform/reactor_core.cpp src/platform/sockets_core.cpp src/platform/tls_core.cpp src/platform/tls_openssl.cpp src/platform/proxy_core.cpp)
+add_library(tal-net STATIC src/elevating.cpp src/elevation.cpp src/net.cpp src/tls.cpp src/http.cpp src/stun.cpp src/beacon.cpp src/router.cpp src/handshake.cpp src/cpace.cpp src/curving.cpp src/sealed.cpp src/platform/iocp_core.cpp src/platform/reactor_core.cpp src/platform/sockets_core.cpp src/platform/tls_core.cpp src/platform/tls_openssl.cpp src/platform/proxy_core.cpp)
 target_link_libraries(tal-net PUBLIC tal-core)
 
 if(TAL_OWN_CURVE)
@@ -501,6 +501,13 @@ endif()
 # tal::testing: the runner of the trials with its watch, which writes the stacks of a hung run's
 # threads (dbghelp on Windows; on Linux the trial binaries export their symbols, so that the
 # stacks name the functions of the trials too).
+# The helper with the rights of an administrator (tal-elevated, `fs::Elevation`), started by a
+# program through UAC or pkexec to change what the person's account may not; it lands beside the
+# programs of the build, where the program looks for it.
+add_executable(tal-elevated engines/elevated.cpp)
+target_link_libraries(tal-elevated PRIVATE tal-net)
+target_include_directories(tal-elevated PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
 add_library(tal-testing STATIC src/testing.cpp src/watch.cpp)
 target_link_libraries(tal-testing PUBLIC tal-core)
 
@@ -520,6 +527,8 @@ if(TALCITE_TESTS)
   file(GLOB TAL_TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
   add_executable(tal-test ${TAL_TEST_SOURCES} tools/generating.cpp)
   target_link_libraries(tal-test PRIVATE tal-testing tal-scene tal-net tal-media tal-plotting)
+  # The trials of the helper with the rights of an administrator start it as the person.
+  add_dependencies(tal-test tal-elevated)
   # Some trials check internal parts (the console translation without VT, the generator of texts)
   # through their headers.
   target_include_directories(tal-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/tools")
