@@ -32,7 +32,8 @@ void put(Bytes& into, std::uint64_t value, std::size_t much) {
 
 }
 
-// The frame of the sort `sort` and the number `id` carrying `payload`, in bytes ready to be written.
+// The frame of the sort `sort` and the number `id` carrying `payload`, in bytes ready to be
+// written.
 Bytes framed(std::uint8_t sort, std::uint32_t id, std::span<const std::byte> payload) {
     Bytes made;
 
