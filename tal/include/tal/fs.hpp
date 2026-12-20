@@ -104,6 +104,7 @@ struct Volume {
     bool removable = false;
     std::uint64_t total = 0;
     std::uint64_t free = 0;
+    bool ejectable = false;
 };
 
 struct Change {

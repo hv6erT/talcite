@@ -50,6 +50,7 @@ struct Volume {
     std::string format;
     Mount mount = Mount::other;
     Space space;
+    bool ejectable = false;
 };
 
 struct Attributes {

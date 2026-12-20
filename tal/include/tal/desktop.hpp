@@ -36,6 +36,11 @@ struct Opened {
     Command command;
 };
 
+struct Ejected {
+    bool done = false;
+    std::string blocker;
+};
+
 class Desktop : public Adapter {
 public:
     static constexpr std::string_view kind = "desktop";
@@ -61,13 +66,15 @@ public:
     [[nodiscard]] virtual Task<Opened> edit(Path file) = 0;
 
     [[nodiscard]] virtual Task<void> make_shortcut(Path where, Path onto) = 0;
+
+    [[nodiscard]] virtual Task<Ejected> eject(Path volume) = 0;
 };
 
 [[nodiscard]] Port<Desktop> desktop(Port<Console> console, Port<Processes> processes, Port<fs::Files> files);
 
 class ScriptedDesktop : public Desktop {
 public:
-    enum class Way { open, with, by, chosen, edit, shortcut };
+    enum class Way { open, with, by, chosen, edit, shortcut, eject };
 
     struct Request {
         Way way = Way::open;
@@ -79,6 +86,7 @@ public:
     std::set<Path> downloaded;
     std::map<std::string, std::vector<Application>, std::less<>> offered;
     Opened answer;
+    Ejected ejected{true, {}};
     std::optional<Trouble> refusal;
     std::vector<Request> requests;
 
@@ -103,6 +111,8 @@ public:
     [[nodiscard]] Task<Opened> edit(Path file) override;
 
     [[nodiscard]] Task<void> make_shortcut(Path where, Path onto) override;
+
+    [[nodiscard]] Task<Ejected> eject(Path volume) override;
 };
 
 }

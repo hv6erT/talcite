@@ -1,6 +1,7 @@
 #include "tal/desktop.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -9,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,12 +26,15 @@
 
 #include <windows.h>
 
+#include <cfgmgr32.h>
 #include <objbase.h>
+#include <setupapi.h>
 #include <shellapi.h>
 #include <shlguid.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
+#include <winioctl.h>
 
 #include "platform/offload.hpp"
 
@@ -395,6 +400,138 @@ void pick_program(const Path& file) {
     if (told == HRESULT_FROM_WIN32(ERROR_CANCELLED)) throw Cancelled{};
 
     if (FAILED(told)) throw Trouble{Kind::other, "The system window for choosing a program did not open.", file.text(), static_cast<int>(HRESULT_CODE(told))};
+}
+
+
+// The device interfaces of disks and of optical drives, as winioctl.h names them (GUID_DEVINTERFACE_
+// DISK and _CDROM), given here so that no GUID needs defining by initguid.h.
+constexpr GUID disk_devices{0x53F56307, 0xB6BF, 0x11D0, {0x94, 0xF2, 0x00, 0xA0, 0xC9, 0x1E, 0xFB, 0x8B}};
+constexpr GUID optical_devices{0x53F56308, 0xB6BF, 0x11D0, {0x94, 0xF2, 0x00, 0xA0, 0xC9, 0x1E, 0xFB, 0x8B}};
+
+// A handle closed on the way out.
+class OwnedHandle {
+public:
+    explicit OwnedHandle(HANDLE given) : handle_(given) {}
+
+    ~OwnedHandle() {
+        if (handle_ != INVALID_HANDLE_VALUE) CloseHandle(handle_);
+    }
+
+    OwnedHandle(const OwnedHandle&) = delete;
+    OwnedHandle& operator=(const OwnedHandle&) = delete;
+
+    [[nodiscard]] HANDLE get() const { return handle_; }
+
+    [[nodiscard]] bool held() const { return handle_ != INVALID_HANDLE_VALUE; }
+
+private:
+    HANDLE handle_;
+};
+
+// The number of the device a handle opened on a drive or a device interface lies on, with its type;
+// none when it does not answer.
+[[nodiscard]] std::optional<STORAGE_DEVICE_NUMBER> numbered(HANDLE device) {
+    STORAGE_DEVICE_NUMBER told{};
+    DWORD got = 0;
+
+    if (DeviceIoControl(device, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &told, sizeof(told), &got, nullptr) == FALSE) return std::nullopt;
+
+    return told;
+}
+
+// The instance of the device (among those of `devices`) whose number and type are those of `wanted`;
+// 0 when none is.
+[[nodiscard]] DEVINST instance_of(const GUID& devices, const STORAGE_DEVICE_NUMBER& wanted) {
+    const HDEVINFO all = SetupDiGetClassDevsW(&devices, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+
+    if (all == INVALID_HANDLE_VALUE) return 0;
+
+    DEVINST found = 0;
+
+    for (DWORD at = 0; found == 0; ++at) {
+        SP_DEVICE_INTERFACE_DATA face{};
+
+        face.cbSize = sizeof(face);
+
+        if (SetupDiEnumDeviceInterfaces(all, nullptr, &devices, at, &face) == FALSE) break;
+
+        DWORD needed = 0;
+
+        (void)SetupDiGetDeviceInterfaceDetailW(all, &face, nullptr, 0, &needed, nullptr);
+
+        if (needed < sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) continue;
+
+        std::vector<BYTE> room(needed);
+        auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(room.data());
+        SP_DEVINFO_DATA data{};
+
+        detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+        data.cbSize = sizeof(data);
+
+        if (SetupDiGetDeviceInterfaceDetailW(all, &face, detail, needed, nullptr, &data) == FALSE) continue;
+
+        const OwnedHandle device{CreateFileW(detail->DevicePath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr)};
+
+        if (!device.held()) continue;
+
+        const std::optional<STORAGE_DEVICE_NUMBER> number = numbered(device.get());
+
+        if (number && number->DeviceNumber == wanted.DeviceNumber && number->DeviceType == wanted.DeviceType) found = data.DevInst;
+    }
+
+    SetupDiDestroyDeviceInfoList(all);
+
+    return found;
+}
+
+// Ejects the volume of the drive `root` ("E:\"). An optical disc is locked, dismounted and pushed
+// out of its drive. Any other drive's device, found among the disks by its number, is asked to come
+// off its parent (the USB device that holds it), as "Safely remove" does; a refusal (a file open on
+// it) is not done. What cannot be asked at all is a trouble.
+Ejected ejected_at(const Path& root) {
+    const std::wstring letter = text::wide(spelled(root)).substr(0, 2);
+    const OwnedHandle drive{CreateFileW((L"\\\\.\\" + letter).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr)};
+
+    if (!drive.held()) throw Trouble{Kind::missing, "The drive is not there.", root.text(), static_cast<int>(GetLastError())};
+
+    if (GetDriveTypeW((letter + L"\\").c_str()) == DRIVE_CDROM) {
+        DWORD got = 0;
+        PREVENT_MEDIA_REMOVAL allow{};
+
+        allow.PreventMediaRemoval = FALSE;
+
+        if (DeviceIoControl(drive.get(), FSCTL_LOCK_VOLUME, nullptr, 0, nullptr, 0, &got, nullptr) == FALSE) return Ejected{false, {}};
+
+        (void)DeviceIoControl(drive.get(), FSCTL_DISMOUNT_VOLUME, nullptr, 0, nullptr, 0, &got, nullptr);
+        (void)DeviceIoControl(drive.get(), IOCTL_STORAGE_MEDIA_REMOVAL, &allow, sizeof(allow), nullptr, 0, &got, nullptr);
+
+        if (DeviceIoControl(drive.get(), IOCTL_STORAGE_EJECT_MEDIA, nullptr, 0, nullptr, 0, &got, nullptr) == FALSE)
+            throw Trouble{Kind::other, "The disc did not come out.", root.text(), static_cast<int>(GetLastError())};
+
+        return Ejected{true, {}};
+    }
+
+    const std::optional<STORAGE_DEVICE_NUMBER> number = numbered(drive.get());
+
+    if (!number) throw Trouble{Kind::unsupported, "The drive does not tell its device.", root.text(), static_cast<int>(GetLastError())};
+
+    const DEVINST disk = instance_of(disk_devices, *number);
+
+    if (disk == 0) throw Trouble{Kind::unsupported, "The device of the drive was not found.", root.text()};
+
+    DEVINST parent = 0;
+
+    if (CM_Get_Parent(&parent, disk, 0) != CR_SUCCESS) parent = disk;
+
+    PNP_VETO_TYPE veto = PNP_VetoTypeUnknown;
+    std::array<wchar_t, MAX_PATH> vetoed{};
+    const CONFIGRET told = CM_Request_Device_EjectW(parent, &veto, vetoed.data(), static_cast<ULONG>(vetoed.size()), 0);
+
+    if (told == CR_SUCCESS && veto == PNP_VetoTypeUnknown) return Ejected{true, {}};
+
+    if (told == CR_SUCCESS || told == CR_REMOVE_VETOED) return Ejected{false, {}};
+
+    throw Trouble{Kind::other, "The system did not eject the drive.", root.text(), static_cast<int>(told)};
 }
 
 #else
@@ -821,6 +958,119 @@ private:
 // desktops ask for before they start a launcher they did not install themselves.
 [[nodiscard]] bool launcher(const fs::Entry& one) { return one.where.extension() == "desktop" && filed(one) && runs(one); }
 
+// The device mounted at `volume` (/dev/sdb1), from the mount table read through `files`; none when
+// nothing is. The table writes a space in a name as \040.
+[[nodiscard]] Task<std::optional<std::string>> mounted_device(Port<fs::Files> files, Path volume) {
+    const std::optional<std::string> table = co_await text_of(std::move(files), Path{"/proc/mounts"});
+
+    if (!table) co_return std::nullopt;
+
+    const auto plain = [](std::string said) {
+        for (std::size_t at = said.find("\\040"); at != std::string::npos; at = said.find("\\040", at + 1)) said.replace(at, 4, " ");
+
+        return said;
+    };
+    std::optional<std::string> found;
+    std::istringstream lines{*table};
+    std::string line;
+
+    while (std::getline(lines, line)) {
+        std::istringstream words{line};
+        std::string device;
+        std::string where;
+
+        if (words >> device >> where && Path{plain(where)} == volume) found = plain(device);
+    }
+
+    co_return found;
+}
+
+// The disk a block device lies on ("/dev/sdb" for "/dev/sdb1"), as /sys/class/block tells through
+// `files`: the entry of a partition leads into its disk's folder. A device that is no partition is
+// its own disk.
+[[nodiscard]] Task<std::string> disk_of(Port<fs::Files> files, std::string device) {
+    const std::string name{Path{device}.name()};
+    const Path entry = Path{"/sys/class/block"} / name;
+    const std::optional<fs::Entry> partition = co_await entry_at(files, entry / "partition");
+
+    if (!partition) co_return device;
+
+    const std::optional<fs::Entry> link = co_await entry_at(files, entry);
+
+    if (!link || !link->target) co_return device;
+
+    const Path folder = link->target->parent();
+    const std::string disk{folder.name()};
+
+    co_return disk.empty() ? device : "/dev/" + disk;
+}
+
+// Runs udisksctl with `arguments` through `processes`, its output left aside, and gives its exit
+// code; no udisksctl is a trouble of kind unsupported.
+[[nodiscard]] Task<int> udisks(Port<Processes> processes, std::vector<std::string> arguments) {
+    Command made;
+
+    made.program = Path{"udisksctl"};
+    made.arguments = std::move(arguments);
+
+    Process running;
+
+    try {
+        Task<Process> starting = processes->start(std::move(made));
+
+        running = co_await std::move(starting);
+    } catch (const Trouble& why) {
+        if (why.kind() == Kind::missing) throw Trouble{Kind::unsupported, "There is no udisksctl to eject with.", "udisksctl"};
+
+        throw;
+    }
+
+    Task<Exit> ending = running.ended();
+
+    co_return (co_await std::move(ending)).code;
+}
+
+// The programs holding a file under `volume` open, as /proc tells through `files`: each "name
+// (pid)", parted by commas; what cannot be read (another user's) passes unseen.
+[[nodiscard]] Task<std::string> holders(Port<fs::Files> files, Path volume) {
+    std::vector<fs::Entry> processes;
+
+    try {
+        Task<std::vector<fs::Entry>> listing = files->list(Path{"/proc"});
+
+        processes = co_await std::move(listing);
+    } catch (const Trouble&) {
+    }
+
+    std::string made;
+
+    for (const fs::Entry& one : processes) {
+        const std::string pid{one.where.name()};
+
+        if (pid.empty() || pid.find_first_not_of("0123456789") != std::string::npos) continue;
+
+        std::vector<fs::Entry> opened;
+
+        try {
+            Task<std::vector<fs::Entry>> listing = files->list(one.where / "fd");
+
+            opened = co_await std::move(listing);
+        } catch (const Trouble&) {
+            continue;
+        }
+
+        if (std::none_of(opened.begin(), opened.end(), [&volume](const fs::Entry& handle) { return handle.target && handle.target->within(volume); })) continue;
+
+        std::string name = (co_await text_of(files, one.where / "comm")).value_or(pid);
+
+        while (!name.empty() && (name.back() == '\n' || name.back() == ' ')) name.pop_back();
+
+        made += (made.empty() ? "" : ", ") + name + " (" + pid + ")";
+    }
+
+    co_return made;
+}
+
 #endif
 
 class System final : public Desktop {
@@ -1025,6 +1275,35 @@ public:
 #endif
     }
 
+    // Ejects the removable medium of `volume`, so it can be taken away (`ejected_at` on Windows).
+    // Elsewhere the device mounted there is unmounted and its disk powered off through udisksctl;
+    // an unmounting refused is not done, the programs that hold files on it named (`holders`). A
+    // disk that does not power off (a disc) is done once unmounted.
+    [[nodiscard]] Task<Ejected> eject(Path volume) override {
+#ifdef _WIN32
+        co_return co_await platform::offloaded([volume] { return ejected_at(volume); });
+#else
+        const std::optional<std::string> device = co_await mounted_device(files_, volume);
+
+        if (!device) throw Trouble{Kind::missing, "Nothing is mounted there.", volume.text()};
+
+        const std::string disk = co_await disk_of(files_, *device);
+        std::vector<std::string> unmounting{"unmount", "--block-device", *device};
+        const int unmounted = co_await udisks(processes_, std::move(unmounting));
+
+        if (unmounted != 0) {
+            std::string blocker = co_await holders(files_, volume);
+
+            co_return Ejected{false, std::move(blocker)};
+        }
+
+        std::vector<std::string> powering{"power-off", "--block-device", disk};
+        (void)co_await udisks(processes_, std::move(powering));
+
+        co_return Ejected{true, {}};
+#endif
+    }
+
     // A shortcut of the shell at `where` to `onto`: Windows only; elsewhere refused, as the task's
     // failure.
     [[nodiscard]] Task<void> make_shortcut(Path where, Path onto) override {
@@ -1126,6 +1405,15 @@ Task<Opened> ScriptedDesktop::open_by(Path file, Path program) {
     if (refusal) throw *refusal;
 
     co_return answer;
+}
+
+// Notes the request (the volume as the file) and answers `ejected`, or fails with the refusal set.
+Task<Ejected> ScriptedDesktop::eject(Path volume) {
+    requests.push_back(Request{Way::eject, std::move(volume), {}});
+
+    if (refusal) throw *refusal;
+
+    co_return ejected;
 }
 
 // Notes the request (the shortcut as the file, its target as what it is made with), or fails with

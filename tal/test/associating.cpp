@@ -287,8 +287,8 @@ TRIAL("desktops: the zone of a download, and text told from bytes") {
     OUGHT(!tal::desktops::textual(tal::bytes("\xE0\x80\xAF")));
 }
 
-// The scripted desktop answers as set and notes what it was asked to open, edit or make a shortcut
-// of.
+// The scripted desktop answers as set and notes what it was asked to open, edit, eject or make a
+// shortcut of.
 TRIAL("ScriptedDesktop: answers as set, requests noted") {
     tal::Loop loop;
     tal::ScriptedDesktop desktop;
@@ -315,6 +315,8 @@ TRIAL("ScriptedDesktop: answers as set, requests noted") {
     OUGHT(tal::wait(loop, desktop.open_by(Path{"/a/b.txt"}, Path{"/bin/ed"})).started == Started::unassociated);
     OUGHT(tal::wait(loop, desktop.edit(Path{"/a/b.txt"})).started == Started::unassociated);
     tal::wait(loop, desktop.make_shortcut(Path{"/a/b.lnk"}, Path{"/a/b.txt"}));
+    desktop.ejected = tal::Ejected{false, "ktoś"};
+    SAME(tal::wait(loop, desktop.eject(Path{"/media/pen"})).blocker, std::string{"ktoś"});
 
     desktop.refusal = tal::Trouble{tal::Kind::denied, "Nie."};
 
@@ -327,7 +329,7 @@ TRIAL("ScriptedDesktop: answers as set, requests noted") {
     }
 
     OUGHT(refused);
-    SAME(desktop.requests.size(), std::size_t{6});
+    SAME(desktop.requests.size(), std::size_t{7});
     OUGHT(desktop.requests[0].way == tal::ScriptedDesktop::Way::open);
     OUGHT(desktop.requests[1].way == tal::ScriptedDesktop::Way::with);
     SAME(desktop.requests[1].with, std::string{"edytor"});
@@ -337,8 +339,10 @@ TRIAL("ScriptedDesktop: answers as set, requests noted") {
     OUGHT(desktop.requests[4].way == tal::ScriptedDesktop::Way::shortcut);
     SAME(desktop.requests[4].file, Path{"/a/b.lnk"});
     SAME(desktop.requests[4].with, std::string{"/a/b.txt"});
-    OUGHT(desktop.requests[5].way == tal::ScriptedDesktop::Way::chosen);
-    SAME(desktop.requests[5].file, Path{"/a/b.txt"});
+    OUGHT(desktop.requests[5].way == tal::ScriptedDesktop::Way::eject);
+    SAME(desktop.requests[5].file, Path{"/media/pen"});
+    OUGHT(desktop.requests[6].way == tal::ScriptedDesktop::Way::chosen);
+    SAME(desktop.requests[6].file, Path{"/a/b.txt"});
 }
 
 #ifndef _WIN32
@@ -593,6 +597,49 @@ TRIAL("Desktop: editing in $VISUAL, $EDITOR or the program of text/plain; no sho
 
     OUGHT(tree.run(tree.desktop->edit(Path{"/x/files/film.nfo"})).started == Started::sessionless);
     OUGHT(tree.refused(tree.desktop->make_shortcut(Path{"/x/files/film.lnk"}, Path{"/x/files/film.nfo"})) == tal::Kind::unsupported);
+}
+
+// Ejecting a volume on Linux: the device the mount table names there is unmounted through
+// udisksctl and its disk (the partition's, by /sys) powered off; an unmounting refused names the
+// programs with files open on it (by /proc); nothing mounted there is missing, and no udisksctl is
+// unsupported.
+TRIAL("Desktop: ejecting through udisksctl, the programs that hold it named") {
+    Tree tree{true};
+    bool busy = false;
+
+    tree.put("/proc/mounts", "/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 /media/Pen\\040drive vfat rw 0 0\n");
+    tree.put("/sys/devices/pci/usb1/block/sdb/sdb1/partition", "1\n");
+    tree.put("/proc/4312/comm", "libreoffice\n");
+    tree.put("/proc/77/comm", "bash\n");
+    tal::wait(tree.loop, tree.memory->make(Path{"/proc/4312/fd"}));
+    tal::wait(tree.loop, tree.memory->make(Path{"/proc/77/fd"}));
+    tal::wait(tree.loop, tree.memory->make(Path{"/sys/class/block"}));
+    tal::wait(tree.loop, tree.memory->link(Path{"/sys/class/block/sdb1"}, Path{"/sys/devices/pci/usb1/block/sdb/sdb1"}));
+    tal::wait(tree.loop, tree.memory->link(Path{"/proc/4312/fd/3"}, Path{"/media/Pen drive/raport.odt"}));
+    tal::wait(tree.loop, tree.memory->link(Path{"/proc/77/fd/1"}, Path{"/dev/pts/0"}));
+    tree.processes->add("udisksctl", [&busy](tal::Running& with) -> tal::Task<int> { co_return busy && with.command.arguments.front() == "unmount" ? 1 : 0; });
+
+    const tal::Ejected done = tree.run(tree.desktop->eject(Path{"/media/Pen drive"}));
+    const std::vector<Command> started = tree.processes->started();
+
+    OUGHT(done.done);
+    SAME(started.size(), std::size_t{2});
+    SAME(started[0].arguments, (std::vector<std::string>{"unmount", "--block-device", "/dev/sdb1"}));
+    SAME(started[1].arguments, (std::vector<std::string>{"power-off", "--block-device", "/dev/sdb"}));
+
+    busy = true;
+
+    const tal::Ejected held = tree.run(tree.desktop->eject(Path{"/media/Pen drive"}));
+
+    OUGHT(!held.done);
+    SAME(held.blocker, std::string{"libreoffice (4312)"});
+    OUGHT(tree.refused(tree.desktop->eject(Path{"/media/nic"})) == tal::Kind::missing);
+
+    Tree bare;
+
+    bare.put("/proc/mounts", "/dev/sdb1 /media/pen vfat rw 0 0\n");
+
+    OUGHT(bare.refused(bare.desktop->eject(Path{"/media/pen"})) == tal::Kind::unsupported);
 }
 
 // A program has its execute bit and the bytes of one; it runs on a terminal in its folder. A

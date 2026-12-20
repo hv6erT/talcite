@@ -667,7 +667,8 @@ private:
                           one.mount == Mount::remote,
                           one.mount == Mount::removable || one.mount == Mount::optical,
                           one.space.total,
-                          one.space.free};
+                          one.space.free,
+                          one.ejectable};
     }
 };
 

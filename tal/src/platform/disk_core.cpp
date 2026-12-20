@@ -24,6 +24,7 @@
 
 #include <aclapi.h>
 #include <shlobj.h>
+#include <winioctl.h>
 #include <winnetwk.h>
 
 #else
@@ -1924,6 +1925,47 @@ std::vector<path> local_roots_at() {
     return made;
 }
 
+namespace {
+
+// Whether the disk under the drive letter of `root` ("E:\") sits on a bus a person unplugs (USB,
+// FireWire, SD, MMC) or holds removable media, as the disk itself tells; no rights are needed to
+// ask, and a drive that does not answer is not such.
+[[nodiscard]] bool unpluggable(const std::wstring& root) {
+    if (root.size() < 2 || root[1] != L':') return false;
+
+    const std::wstring device = L"\\\\.\\" + root.substr(0, 2);
+    const HANDLE disk = CreateFileW(device.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+
+    if (disk == INVALID_HANDLE_VALUE) return false;
+
+    STORAGE_PROPERTY_QUERY asked{};
+
+    asked.PropertyId = StorageDeviceProperty;
+    asked.QueryType = PropertyStandardQuery;
+
+    std::vector<BYTE> told(1024);
+    DWORD got = 0;
+    const BOOL answered = DeviceIoControl(disk, IOCTL_STORAGE_QUERY_PROPERTY, &asked, sizeof(asked), told.data(), static_cast<DWORD>(told.size()), &got, nullptr);
+
+    CloseHandle(disk);
+
+    if (answered == FALSE || got < sizeof(STORAGE_DEVICE_DESCRIPTOR)) return false;
+
+    STORAGE_DEVICE_DESCRIPTOR descriptor{};
+
+    std::memcpy(&descriptor, told.data(), sizeof(descriptor));
+
+    switch (descriptor.BusType) {
+        case BusTypeUsb:
+        case BusType1394:
+        case BusTypeSd:
+        case BusTypeMmc: return true;
+        default: return descriptor.RemovableMedia != FALSE;
+    }
+}
+
+}
+
 // One volume: a letter or a share \\server\share. The root gets a trailing backslash, because
 // without it Windows reads C: as the current directory on that drive and does not recognize a share
 // at all.
@@ -1938,6 +1980,7 @@ Volume volume_at(const path& where) {
 
     one.where = path{root};
     one.mount = mount_at(one.where);
+    one.ejectable = one.mount == Mount::removable || one.mount == Mount::optical || (one.mount == Mount::disk && unpluggable(root));
 
     std::wstring label(MAX_PATH + 1, L'\0');
     std::wstring format(MAX_PATH + 1, L'\0');
@@ -2190,6 +2233,36 @@ std::vector<path> local_roots_at() {
     return made;
 }
 
+namespace {
+
+// Whether the block device `device` (/dev/sdb1) lies on a disk a person unplugs, as /sys tells:
+// one the kernel marks removable (a stick, a card reader, an optical drive), one on USB, or a
+// memory card (mmcblk). A partition is asked through its disk; what cannot be read is not such.
+[[nodiscard]] bool unpluggable(const std::string& device) {
+    if (device.rfind("/dev/", 0) != 0) return false;
+
+    std::error_code ignored;
+    const path real = stood::canonical(device, ignored);
+
+    if (ignored) return false;
+
+    const std::string name = real.filename().string();
+    path disk = stood::canonical(path{"/sys/class/block"} / name, ignored);
+
+    if (ignored) return false;
+
+    if (!stood::exists(disk / "removable", ignored)) disk = disk.parent_path();
+
+    std::ifstream flag{disk / "removable"};
+    char marked = '0';
+
+    flag >> marked;
+
+    return marked == '1' || disk.string().find("/usb") != std::string::npos || name.rfind("mmcblk", 0) == 0;
+}
+
+}
+
 // The volume under a mount point. A path that is not a mount point gets what can be said about it
 // without the table: the kind and file system of the medium it lies on, and its own name.
 Volume volume_at(const path& where) {
@@ -2219,6 +2292,8 @@ Volume volume_at(const path& where) {
         }
 
         if (one.mount == Mount::remote) one.source = path{found->device};
+
+        one.ejectable = one.mount != Mount::remote && unpluggable(found->device);
     } else {
         one.mount = mount_at(where);
         one.format = format_at(where);

@@ -425,10 +425,10 @@ add_library(tal-ui STATIC src/action.cpp src/app.cpp src/capabilities.cpp src/cl
 target_link_libraries(tal-ui PUBLIC tal-image)
 
 # Windows: the double-click time (user32), NormalizeString (normaliz), which composes a letter
-# with its marks for the console without VT, whose cell holds one UTF-16 unit, and the programs of
-# a type of file (shlwapi).
+# with its marks for the console without VT, whose cell holds one UTF-16 unit, the programs of a
+# type of file (shlwapi), and the devices a drive is ejected through (setupapi, cfgmgr32).
 if(WIN32)
-  target_link_libraries(tal-ui PUBLIC user32 normaliz shlwapi)
+  target_link_libraries(tal-ui PUBLIC user32 normaliz shlwapi setupapi cfgmgr32)
 endif()
 
 # tal-ui-docs: the views of documents over tal-ui and tal-docs: the pages of a document (`Leaves`),
