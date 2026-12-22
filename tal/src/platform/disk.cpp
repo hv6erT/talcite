@@ -176,6 +176,12 @@ public:
     // The file the core opened.
     explicit Opening(std::shared_ptr<Handle> held) : held_(std::move(held)) {}
 
+    // Closes the file on a thread of the pool for blocking calls: closing a file of a slow or
+    // sleeping share waits on the server, and the loop letting the file go must not wait with it.
+    ~Opening() override {
+        io().post([held = std::move(held_)]() mutable { held.reset(); });
+    }
+
     // At most `most` bytes from `at`.
     Task<Bytes> read(std::uint64_t at, std::size_t most) override {
         return offloaded([held = held_, at, most] { return core::read_at(*held, at, most); });
@@ -209,6 +215,13 @@ private:
 class Portions : public fs::Listed, public std::enable_shared_from_this<Portions> {
 public:
     Portions(Path folder, std::size_t most) : folder_(std::move(folder)), most_(std::max<std::size_t>(most, 1)) {}
+
+    // Closes the folder opened on a thread of the pool for blocking calls, as `Opening` closes a
+    // file: a listing let go on the loop (a read of a folder given up for another) never waits
+    // there on a slow or sleeping share.
+    ~Portions() override {
+        if (reader_ != nullptr) io().post([reader = std::move(reader_)]() mutable { reader.reset(); });
+    }
 
     // The next portion, in the order the system gives the entries; none at the end. One at a time.
     Task<std::vector<fs::Entry>> next() override {

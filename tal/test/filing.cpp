@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -1594,6 +1595,74 @@ TRIAL("Disk: a time past the year 2262 is held, not wrapped") {
     std::filesystem::remove(where);
     OUGHT(entry.modified == std::chrono::system_clock::time_point{std::chrono::seconds{9'200'000'000LL}});
 }
+
+#ifdef __linux__
+
+namespace {
+
+// How many files and folders at or below `under` this process holds open.
+std::size_t open_under(const std::filesystem::path& under) {
+    std::size_t made = 0;
+
+    for (const std::filesystem::directory_entry& one : std::filesystem::directory_iterator{"/proc/self/fd"}) {
+        std::error_code ignored;
+        const std::string target = std::filesystem::read_symlink(one.path(), ignored).string();
+
+        if (target.starts_with(under.string())) ++made;
+    }
+
+    return made;
+}
+
+}
+
+// A listing of the disk let go with its folder still open (after a first portion, the rest not
+// read), and a file let go open, are closed on the pool for blocking calls, not by the loop that
+// lets them go: while every thread of that pool is held both stay open, and once it is free
+// nothing is left open.
+TRIAL("Disk: a listing and a file let go are closed off the loop") {
+    const std::filesystem::path where = std::filesystem::temp_directory_path() / ("tal-letgo-" + std::to_string(::getpid()));
+
+    std::filesystem::create_directories(where);
+
+    for (int at = 0; at < 20; ++at) std::ofstream{where / (std::to_string(at) + ".txt")} << "x";
+
+    tal::Loop loop;
+    const std::shared_ptr<tal::fs::Files> files = tal::fs::Files::builtin();
+    std::optional<tal::fs::Listing> listing = files->listing(tal::Path{where.string()}, 5);
+
+    SAME(tal::wait(loop, listing->next()).size(), std::size_t{5});
+
+    std::optional<tal::fs::File> file = tal::wait(loop, files->open(tal::Path{(where / "0.txt").string()}, tal::fs::Mode::read));
+
+    SAME(open_under(where), std::size_t{2});
+
+    // Every thread of the pool held, so that a close that went there has to wait.
+    std::promise<void> freed;
+    const std::shared_future<void> free = freed.get_future().share();
+    std::atomic<int> held{0};
+
+    for (int thread = 0; thread < 16; ++thread)
+        tal::io().post([free, &held] {
+            ++held;
+            free.wait();
+        });
+
+    UNTIL(loop, held.load() == 16);
+
+    listing.reset();
+    file.reset();
+
+    SAME(open_under(where), std::size_t{2});
+
+    freed.set_value();
+
+    UNTIL(loop, tal::io().idle() && open_under(where) == 0);
+
+    std::filesystem::remove_all(where);
+}
+
+#endif
 
 #endif
 
