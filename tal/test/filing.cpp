@@ -1617,9 +1617,9 @@ std::size_t open_under(const std::filesystem::path& under) {
 }
 
 // A listing of the disk let go with its folder still open (after a first portion, the rest not
-// read), and a file let go open, are closed on the pool for blocking calls, not by the loop that
-// lets them go: while every thread of that pool is held both stay open, and once it is free
-// nothing is left open.
+// read), and a file let go open, by a work of the loop, are closed on the pool for blocking calls,
+// not by the loop (built with TAL_LOOP_GUARD, closing them there would stop the trial): while every
+// thread of that pool is held both stay open, and once it is free nothing is left open.
 TRIAL("Disk: a listing and a file let go are closed off the loop") {
     const std::filesystem::path where = std::filesystem::temp_directory_path() / ("tal-letgo-" + std::to_string(::getpid()));
 
@@ -1650,8 +1650,12 @@ TRIAL("Disk: a listing and a file let go are closed off the loop") {
 
     UNTIL(loop, held.load() == 16);
 
-    listing.reset();
-    file.reset();
+    tal::wait(loop, [&]() -> tal::Task<void> {
+        listing.reset();
+        file.reset();
+
+        co_return;
+    }());
 
     SAME(open_under(where), std::size_t{2});
 

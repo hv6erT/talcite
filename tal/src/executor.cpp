@@ -13,6 +13,13 @@
 #include "tal/task.hpp"
 #include "tal/trouble.hpp"
 
+#include "looped.hpp"
+
+#ifdef TAL_LOOP_GUARD
+#include <cstdio>
+#include <cstdlib>
+#endif
+
 namespace tal {
 
 namespace {
@@ -31,9 +38,27 @@ std::mutex program_guard;
 constexpr std::chrono::milliseconds slow_work{100};
 #endif
 
-// Runs `one`; built with TAL_SLOW_TURNS, a work that held the loop `slow_work` or more is told to
-// the log as a warning, with how long, by the system's clock whatever the loop's clock is.
+// How many works of a loop this thread is running now, one inside another when a work waits on the
+// loop itself (`tal::wait`): a thread running one is a loop's thread (`detail::on_loop`).
+thread_local int looping = 0;
+
+// While it lives, this thread counts as running a work of a loop (`looping`).
+class Looping {
+public:
+    Looping() { ++looping; }
+
+    Looping(const Looping&) = delete;
+    Looping& operator=(const Looping&) = delete;
+
+    ~Looping() { --looping; }
+};
+
+// Runs `one`, the thread counted as a loop's thread meanwhile (`Looping`); built with
+// TAL_SLOW_TURNS, a work that held the loop `slow_work` or more is told to the log as a warning,
+// with how long, by the system's clock whatever the loop's clock is.
 void run_work(Work& one) {
+    const Looping looped;
+
 #ifdef TAL_SLOW_TURNS
     const auto from = std::chrono::steady_clock::now();
 
@@ -44,6 +69,30 @@ void run_work(Work& one) {
     if (spent >= slow_work) tal::log(Level::warning, "One work held the loop " + std::to_string(spent.count()) + " ms.");
 #else
     one();
+#endif
+}
+
+}
+
+namespace detail {
+
+// Whether this thread is running a work of a loop now: the thread that must never wait on the
+// system, since nothing else of the program it drives answers meanwhile.
+bool on_loop() { return looping > 0; }
+
+// Stops the program when the call `call`, one that may wait on the system (a disk, a share, a
+// process), comes on a loop's thread (`on_loop`), saying which on the standard error: built with
+// TAL_LOOP_GUARD (`TAL_OFF_LOOP`), so that a trial falls where the loop would stand still. Such a
+// call belongs on the pool for blocking calls (`io`).
+void off_loop(const char* call) {
+#ifdef TAL_LOOP_GUARD
+    if (!on_loop()) return;
+
+    (void)std::fprintf(stderr, "tal: %s was called on the thread of a loop; it belongs on the pool for blocking calls.\n", call);
+    (void)std::fflush(stderr);
+    std::abort();
+#else
+    (void)call;
 #endif
 }
 

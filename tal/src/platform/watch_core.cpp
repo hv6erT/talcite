@@ -14,6 +14,7 @@
 #include "tal/fs.hpp"
 
 #include "core.hpp"
+#include "../looped.hpp"
 
 #ifdef _WIN32
 
@@ -731,12 +732,15 @@ private:
                 post = at->second;
 
                 if (post->going || fine == 0) {
-                    CloseHandle(post->handle);
                     posts_.erase(at);
 
                     ended = true;
                 }
             }
+
+            // Closed past the lock: closing the handle of a folder of a share waits on the server,
+            // and a loop letting a watch go (`drop`) takes the lock meanwhile.
+            if (ended) CloseHandle(post->handle);
 
             // The read was broken off by the system, not by us: the share disconnected
             // (ERROR_NETNAME_DELETED), the directory disappeared. The watch must not simply fall
@@ -1466,6 +1470,8 @@ namespace core {
 
 // Watches a folder that is there, the whole tree below it when `deep`.
 std::shared_ptr<fs::Watching> watched(const path& where, bool deep) {
+    TAL_OFF_LOOP("watched");
+
     auto heard = std::make_shared<Heard>();
 
     heard->where = where;
@@ -1478,6 +1484,8 @@ std::shared_ptr<fs::Watching> watched(const path& where, bool deep) {
 // Watches several folders that are there, each without the tree below it, as one watch: what any
 // of them hears comes out of it, and the watches of the folders end with it.
 std::shared_ptr<fs::Watching> watched_together(const std::vector<path>& folders) {
+    TAL_OFF_LOOP("watched_together");
+
     struct Joined : fs::Watching {
         std::vector<std::shared_ptr<Heard>> heard;
     };

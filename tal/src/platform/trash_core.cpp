@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core.hpp"
+#include "../looped.hpp"
 
 #ifdef _WIN32
 
@@ -208,6 +209,8 @@ std::error_code failure_of(HRESULT result) { return std::error_code{static_cast<
 // separators. It gives where the bin keeps the entry ($R… in $Recycle.Bin), or nothing when the
 // shell did not say.
 path trashed_at(const path& where) {
+    TAL_OFF_LOOP("trashed_at");
+
     const Apartment apartment;
 
     if (!apartment.held()) throw ::tal::Trouble{failure_of(apartment.trouble()), "Cannot reach the recycle bin.", core::told(where).text()};
@@ -259,6 +262,8 @@ path trashed_at(const path& where) {
 // Forgets an entry given back from the recycle bin or removed from it, `kept` being its $R… there:
 // the bin's record of it, the $I… beside it of the same tail, goes. One already gone is no trouble.
 void forget_trashed_at(const path& kept) {
+    TAL_OFF_LOOP("forget_trashed_at");
+
     std::wstring named = kept.filename().native();
 
     if (named.size() < 2 || named.rfind(L"$R", 0) != 0) return;
@@ -358,6 +363,8 @@ namespace {
 
 // The user's own bins: $Recycle.Bin\<SID> of each fixed or removable drive that has one.
 std::vector<path> trashes_at() {
+    TAL_OFF_LOOP("trashes_at");
+
     const std::wstring sid = own_sid();
     std::vector<path> made;
 
@@ -373,11 +380,17 @@ std::vector<path> trashes_at() {
 }
 
 // Where the records of the user's bins lie: in the bins themselves, beside their entries.
-std::vector<path> trash_records_at() { return trashes_at(); }
+std::vector<path> trash_records_at() {
+    TAL_OFF_LOOP("trash_records_at");
+
+    return trashes_at();
+}
 
 // What the user's bins hold, from their records ($I…). A record that cannot be read, or whose
 // entry is gone, is passed.
 std::vector<Thrown> thrown_at() {
+    TAL_OFF_LOOP("thrown_at");
+
     std::vector<Thrown> made;
 
     for (const path& bin : trashes_at()) {
@@ -519,6 +532,8 @@ void make_private(const path& where) {
 // free name, then the entry renamed into `files` under the same name, which it gives. A rename that
 // fails takes the `.trashinfo` back, so the trash never tells of something it does not hold.
 path trashed_at(const path& where) {
+    TAL_OFF_LOOP("trashed_at");
+
     const auto [trash, relative] = trash_for(where);
 
     make_private(trash / "files");
@@ -577,6 +592,8 @@ path trashed_at(const path& where) {
 // Forgets an entry given back from the trash or removed from it, `kept` being where `files` held
 // it: its `.trashinfo` goes. One already gone is no trouble.
 void forget_trashed_at(const path& kept) {
+    TAL_OFF_LOOP("forget_trashed_at");
+
     const path info = kept.parent_path().parent_path() / "info" / (kept.filename().native() + ".trashinfo");
 
     (void)::unlink(info.c_str());
@@ -738,6 +755,8 @@ namespace {
 // The user's trashes that are there: the home trash and, on each local medium, `.Trash/$uid` (in a
 // `.Trash` the administrator made, sticky and real) and `.Trash-$uid`.
 std::vector<path> trashes_at() {
+    TAL_OFF_LOOP("trashes_at");
+
     std::vector<path> made;
     const auto add = [&made](const path& one) {
         if (real_folder(one) && std::find(made.begin(), made.end(), one) == made.end()) made.push_back(one);
@@ -761,6 +780,8 @@ std::vector<path> trashes_at() {
 
 // Where the records of the user's trashes lie: their folders `info` that are there.
 std::vector<path> trash_records_at() {
+    TAL_OFF_LOOP("trash_records_at");
+
     std::vector<path> made;
 
     for (const path& trash : trashes_at())
@@ -772,6 +793,8 @@ std::vector<path> trash_records_at() {
 // What the user's trashes hold, from their `.trashinfo`. One that cannot be read, or whose entry is
 // gone, is passed.
 std::vector<Thrown> thrown_at() {
+    TAL_OFF_LOOP("thrown_at");
+
     std::vector<Thrown> made;
 
     for (const path& trash : trashes_at()) {

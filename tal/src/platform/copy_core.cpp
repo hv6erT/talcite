@@ -13,6 +13,7 @@
 #include "tal/text.hpp"
 
 #include "core.hpp"
+#include "../looped.hpp"
 
 #ifdef _WIN32
 
@@ -504,6 +505,8 @@ bool unsupported(DWORD why) {
                 // Zero before the end is not the end of the file but a system that did not keep
                 // to this path (generated files, some FUSE file systems); the rest goes our way.
                 if (went && *went > 0) {
+    TAL_OFF_LOOP("spliced_on");
+
                     at += *went;
                     at_byte(at);
 
@@ -549,6 +552,8 @@ bool unsupported(DWORD why) {
 // the name taken all the same (`Taken`) is the conflict settled, as anywhere else. Returns where
 // the file went, empty when it was skipped, and nothing when cancelled.
 [[nodiscard]] std::optional<path> placed_at(const path& from, const path& to, Tally tally, Conflict how, Placing placing) {
+    TAL_OFF_LOOP("placed_at");
+
     if (placing.fresh) {
         try {
             if (!file_at(from, to, tally, placing)) return std::nullopt;
@@ -1025,6 +1030,8 @@ namespace core {
 
 // Reads the whole file in installments; a cancelled read stops between them.
 Bytes read_whole(const path& where) {
+    TAL_OFF_LOOP("read_whole");
+
     const std::shared_ptr<Handle> one = open_at(where, Mode::read);
     const std::uintmax_t whole = sized(*one);
     const std::size_t rata = chunk_at(where);
@@ -1055,6 +1062,8 @@ Bytes read_whole(const path& where) {
 // installments. The file made, beside or in place, has `rights` from its creation when they are
 // given (`open_at`).
 bool write_whole(const path& where, const Bytes& what, Conflict how, std::optional<std::uint16_t> rights, bool atomic) {
+    TAL_OFF_LOOP("write_whole");
+
     const path at_all = settled_on(where, how);
 
     if (at_all.empty()) return false;
@@ -1081,6 +1090,8 @@ bool write_whole(const path& where, const Bytes& what, Conflict how, std::option
 // Copies a file or a folder, with progress in bytes (for a folder, its files' bytes plus one per
 // entry); `how` settles a conflict with an existing target.
 void copy_whole(const path& from, const path& to, Progress* progress, Conflict how) {
+    TAL_OFF_LOOP("copy_whole");
+
     Counted held{progress};
 
     if (!copy_at(from, to, held, how)) throw Cancelled{};
@@ -1091,6 +1102,8 @@ void copy_whole(const path& from, const path& to, Progress* progress, Conflict h
 // refusal is an error: a file open in a player must not end up as a 40 GB copy, present twice.
 // A folder overwritten with a folder merges with it, also entry by entry.
 void move_whole(const path& from, const path& to, Conflict how, Progress* progress) {
+    TAL_OFF_LOOP("move_whole");
+
     Counted held{progress};
 
     if (kind_at(from) == Kind::none) throw ::tal::Trouble{::tal::Kind::missing, "Nothing to move.", core::told(from).text()};
@@ -1115,6 +1128,8 @@ void move_whole(const path& from, const path& to, Conflict how, Progress* progre
 // Removes a file or a whole folder, the deepest entries first, since a folder goes only when
 // empty; a cancelled removal stops between entries.
 void erase_whole(const path& where) {
+    TAL_OFF_LOOP("erase_whole");
+
     std::vector<Entry> among;
 
     if (kind_at(where) == Kind::folder) among = walk_at(where);

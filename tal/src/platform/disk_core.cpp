@@ -17,6 +17,7 @@
 #include "tal/text.hpp"
 
 #include "core.hpp"
+#include "../looped.hpp"
 
 #ifdef _WIN32
 
@@ -174,6 +175,8 @@ DWORD attributes_beyond(const path& where) {
 // Whether anything exists at the path, including entries the system cannot follow and paths beyond
 // the Windows length limit.
 bool exists_at(const path& where) {
+    TAL_OFF_LOOP("exists_at");
+
     std::error_code why;
 
     if (stood::exists(long_form(where), why)) return true;
@@ -190,6 +193,8 @@ bool exists_at(const path& where) {
 // The kind of the entry itself, without following a symlink; `Kind::none` when there is nothing or
 // it cannot be asked about.
 Kind kind_at(const path& where) {
+    TAL_OFF_LOOP("kind_at");
+
     std::error_code trouble;
 
     const stood::file_status told = stood::symlink_status(long_form(where), trouble);
@@ -224,6 +229,8 @@ Kind kind_at(const path& where) {
 // dot), and read-only is taken from the owner's write permission. POSIX has no system flag, and we
 // do not pretend it has.
 Attributes attributes_at(const path& where) {
+    TAL_OFF_LOOP("attributes_at");
+
     Attributes made;
 
 #ifdef _WIN32
@@ -255,6 +262,8 @@ Attributes attributes_at(const path& where) {
 // Sets the hidden, read-only and system attributes on Windows. On POSIX only read-only can be set:
 // it removes every write permission, and clearing it gives the owner write permission back.
 void set_attributes_at(const path& where, Attributes what) {
+    TAL_OFF_LOOP("set_attributes_at");
+
 #ifdef _WIN32
 
     const std::wstring named = longly(where);
@@ -299,6 +308,8 @@ void set_attributes_at(const path& where, Attributes what) {
 
 // Whether both paths lead to the same file; throws when they cannot be compared.
 bool equivalent_at(const path& one, const path& two) {
+    TAL_OFF_LOOP("equivalent_at");
+
     std::error_code trouble;
 
     const bool told = stood::equivalent(long_form(one), long_form(two), trouble);
@@ -310,6 +321,8 @@ bool equivalent_at(const path& one, const path& two) {
 // Creates a hard link or a symlink at `where` pointing to `onto`; a symlink to a directory is
 // created as a directory symlink, which Windows distinguishes.
 void link_at(const path& where, const path& onto, bool hard) {
+    TAL_OFF_LOOP("link_at");
+
     std::error_code trouble;
 
     if (hard) stood::create_hard_link(long_form(onto), long_form(where), trouble);
@@ -409,6 +422,8 @@ FILETIME filetime_of(Instant when) {
 // clock and loses everything below a second. The precision is the system's: nanoseconds on POSIX,
 // hundreds of nanoseconds on Windows, and a copy carries it over whole.
 Instant instant_at(const path& where) {
+    TAL_OFF_LOOP("instant_at");
+
 #ifdef _WIN32
     WIN32_FILE_ATTRIBUTE_DATA told{};
 
@@ -433,6 +448,8 @@ Instant instant_at(const path& where) {
 
 // The write time rounded down to whole seconds.
 std::chrono::sys_seconds modified_at(const path& where) {
+    TAL_OFF_LOOP("modified_at");
+
     return std::chrono::floor<std::chrono::seconds>(instant_at(where));
 }
 
@@ -552,6 +569,8 @@ path plain_form(const path& where) {
 // system says it from an open handle (`GetFinalPathNameByHandleW`), since `std::filesystem` given a
 // prefixed path does not resolve it the same way in every library; elsewhere `canonical`.
 path real_at(const path& where, std::error_code& trouble) {
+    TAL_OFF_LOOP("real_at");
+
     trouble.clear();
 
 #ifdef _WIN32
@@ -605,6 +624,8 @@ path real_at(const path& where, std::error_code& trouble) {
 
 // What kind of medium the path lies on: a fixed disk, a network share, removable, optical or other.
 Mount mount_at(const path& where) {
+    TAL_OFF_LOOP("mount_at");
+
 #ifdef _WIN32
 
     if (unc_at(where)) return Mount::remote;
@@ -682,6 +703,8 @@ Mount mount_at(const path& where) {
 // Makes a rename inside the directory durable on POSIX by syncing the directory; on Windows
 // MOVEFILE_WRITE_THROUGH does this.
 void sync_folder([[maybe_unused]] const path& where) {
+    TAL_OFF_LOOP("sync_folder");
+
 #ifndef _WIN32
     const int folder = ::open(where.empty() ? "." : where.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 
@@ -697,6 +720,8 @@ void sync_folder([[maybe_unused]] const path& where) {
 // Whether the medium under the path is FAT (FAT16, FAT32); the check before a copy asks about the 4
 // GiB limit.
 bool fat_at(const path& where) {
+    TAL_OFF_LOOP("fat_at");
+
     const path here = present_at(where);
 
 #ifdef _WIN32
@@ -727,6 +752,8 @@ bool fat_at(const path& where) {
 
 // Whether both paths lie on one volume; then a move is a rename and needs no space.
 bool together_at(const path& one, const path& two) {
+    TAL_OFF_LOOP("together_at");
+
     const path left = present_at(one);
     const path right = present_at(two);
 
@@ -752,6 +779,8 @@ bool together_at(const path& one, const path& two) {
 // How much free space the medium under the path (or under its nearest existing ancestor) has;
 // nothing when the system does not say.
 std::optional<std::uintmax_t> room_at(const path& where) {
+    TAL_OFF_LOOP("room_at");
+
     std::error_code trouble;
 
     const stood::space_info told = spaced(long_form(present_at(where)), trouble);
@@ -764,6 +793,8 @@ std::optional<std::uintmax_t> room_at(const path& where) {
 // The read chunk for the medium under the path: the same on a fixed disk and on a network share,
 // smaller on removable and optical media. Cancellation works between chunks, not inside them.
 std::size_t chunk_at(const path& where) {
+    TAL_OFF_LOOP("chunk_at");
+
     switch (mount_at(where)) {
         case Mount::remote: return afar;
         case Mount::removable:
@@ -958,6 +989,8 @@ std::error_code last_error() {
 // not exist does not exist here either: it comes back with `Kind::none`, like an entry that cannot
 // be asked about.
 Entry entry_at(const path& where) {
+    TAL_OFF_LOOP("entry_at");
+
     std::error_code ignored;
 
     return noted(stood::directory_entry{where, ignored});
@@ -1210,6 +1243,8 @@ std::vector<Entry> found_in(const path& where, bool quiet) {
 // root has no entry of its own to find (`rooted`). An entry that does not exist does not exist here
 // either: it comes back with `Kind::none`.
 Entry entry_at(const path& where) {
+    TAL_OFF_LOOP("entry_at");
+
     WIN32_FIND_DATAW told{};
 
     const HANDLE looking = FindFirstFileExW(longly(where).c_str(), FindExInfoBasic, &told,
@@ -1263,6 +1298,8 @@ namespace {
 // "Not a directory." for anything else. A directory that cannot be opened or read to the end is a
 // refusal with the place, on every system (`found_in`). Stops early when the work is cancelled.
 std::vector<Entry> list_at(const path& where) {
+    TAL_OFF_LOOP("list_at");
+
     if (!folder_at(where)) throw ::tal::Trouble{::tal::Kind::other, "Not a directory.", core::told(where).text()};
 
     std::vector<Entry> made = found_in(where, false);
@@ -1285,6 +1322,8 @@ struct Reader::Held {
 // Opens the directory `where` to read it a part at a time; one that cannot be opened is a refusal
 // with the place, as for `found_in`.
 Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>()) {
+    TAL_OFF_LOOP("Reader::Reader");
+
     held_->looking = FindFirstFileExW(patterned(where).c_str(), FindExInfoBasic, &held_->told, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
 
     if (held_->looking == INVALID_HANDLE_VALUE) throw ::tal::Trouble{core::last_error(), "Cannot open the directory.", core::told(where).text()};
@@ -1294,6 +1333,8 @@ Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>(
 
 // Closes the search.
 Reader::~Reader() {
+    TAL_OFF_LOOP("Reader::~Reader");
+
     if (held_->looking != INVALID_HANDLE_VALUE) FindClose(held_->looking);
 }
 
@@ -1301,6 +1342,8 @@ Reader::~Reader() {
 // ERROR_NO_MORE_FILES ends the reading: anything else breaking it off is a refusal, never a short
 // end. A cancelled reading gives what it got.
 std::vector<Entry> Reader::more(std::size_t most) {
+    TAL_OFF_LOOP("Reader::more");
+
     std::vector<Entry> made;
 
     while (!over_ && made.size() < most && !stopped()) {
@@ -1336,6 +1379,8 @@ struct Reader::Held {
 // Opens the directory `where` to read it a part at a time; one that cannot be opened is a refusal
 // with the place, as for `found_in`.
 Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>()) {
+    TAL_OFF_LOOP("Reader::Reader");
+
     std::error_code trouble;
 
     held_->at = stood::directory_iterator{where, trouble};
@@ -1344,12 +1389,14 @@ Reader::Reader(const path& where) : where_(where), held_(std::make_unique<Held>(
 }
 
 // Closes the directory.
-Reader::~Reader() = default;
+Reader::~Reader() { TAL_OFF_LOOP("Reader::~Reader"); }
 
 // The next at most `most` entries, without "." and ".."; none at the end. As in `found_in`, a
 // reading broken off in the middle is a refusal, never a short end. A cancelled reading gives what
 // it got.
 std::vector<Entry> Reader::more(std::size_t most) {
+    TAL_OFF_LOOP("Reader::more");
+
     std::vector<Entry> made;
     std::error_code trouble;
 
@@ -1378,6 +1425,8 @@ std::vector<Entry> Reader::more(std::size_t most) {
 // even at the root, because copying and moving a tree must not follow a link out of it. A
 // cancelled reading gives what it got; the caller asks `stopped`.
 std::vector<Entry> list_whole_at(const path& where) {
+    TAL_OFF_LOOP("list_whole_at");
+
     if (kind_at(where) != Kind::folder) throw ::tal::Trouble{::tal::Kind::other, "Not a directory.", core::told(where).text()};
 
     std::vector<Entry> made = found_in(where, false);
@@ -1392,6 +1441,8 @@ std::vector<Entry> list_whole_at(const path& where) {
 // root (`folder_at`); deeper down it stays an entry, because a link to an ancestor would close a
 // loop.
 std::vector<Entry> walk_at(const path& where) {
+    TAL_OFF_LOOP("walk_at");
+
     if (!folder_at(where)) throw ::tal::Trouble{::tal::Kind::other, "Not a directory.", core::told(where).text()};
 
     std::vector<Entry> made;
@@ -1423,6 +1474,8 @@ std::vector<Entry> walk_at(const path& where) {
 // a junction or a mount point, which `kind_at` may read as neither. A parent that someone else
 // creates in the meantime is fine too.
 void make_folder_at(const path& where) {
+    TAL_OFF_LOOP("make_folder_at");
+
     if (where.empty()) throw ::tal::Trouble{::tal::Kind::malformed, "Cannot create the directory.", core::told(where).text()};
 
     std::vector<path> missing;
@@ -1458,6 +1511,8 @@ void make_folder_at(const path& where) {
 // The emptiness is decided by the system in the removal itself, not by an earlier look, so an entry
 // that appears in between stays and the removal is refused.
 void remove_folder_at(const path& where) {
+    TAL_OFF_LOOP("remove_folder_at");
+
     const Kind what = kind_at(where);
 
     if (what == Kind::none) return;
@@ -1503,6 +1558,8 @@ path beside(const path& to, int at) {
 // Where to write given the collision policy: the target itself when free or overwritten, nothing
 // for skip, an error for fail, and the first free name beside it (up to 100) for rename.
 path settled_on(const path& to, Conflict how) {
+    TAL_OFF_LOOP("settled_on");
+
     if (kind_at(to) == Kind::none) return to;
 
     switch (how) {
@@ -1753,6 +1810,8 @@ std::optional<Push> posix_replaced(const path& from, const path& to) {
 
 // Whether the move only changes the letter case of the name (heat → Heat) within one directory.
 bool recased(const path& from, const path& to) {
+    TAL_OFF_LOOP("recased");
+
     const std::string one = told(from.filename()).text();
     const std::string two = told(to.filename()).text();
 
@@ -1775,6 +1834,8 @@ bool recased(const path& from, const path& to) {
 // server in tests. False when the second step failed; the first one is then undone.
 bool respelled_twice(const path& from, const path& to, const std::function<bool(const path&, const path&)>& move,
                      const std::function<bool(const path&)>& exact) {
+    TAL_OFF_LOOP("respelled_twice");
+
     if (exact(to)) return true;
 
     path aside = to;
@@ -1823,6 +1884,8 @@ namespace {
 // non-empty `where` means only a different medium, and the caller copies. Every other refusal is
 // reported here, because only a different medium allows moving by a copy.
 Shift shifted(const path& from, const path& to, Conflict how) {
+    TAL_OFF_LOOP("shifted");
+
     if (within(from, to)) throw ::tal::Trouble{::tal::Kind::other, "Cannot move an entry into itself.", core::told(from).text()};
 
     if (how == Conflict::overwrite) {
@@ -1873,11 +1936,17 @@ Shift shifted(const path& from, const path& to, Conflict how) {
 }
 
 // Replaces the target with a rename, durably; false when the system refused.
-bool replaced_at(const path& from, const path& to) { return replaced(from, to) == Push::done; }
+bool replaced_at(const path& from, const path& to) {
+    TAL_OFF_LOOP("replaced_at");
+
+    return replaced(from, to) == Push::done;
+}
 
 // Puts `from` under the name `to` in one step that never goes over what stands there (`pushed`);
 // false when the name is taken. Throws `Trouble` for any other refusal.
 bool placed_at(const path& from, const path& to) {
+    TAL_OFF_LOOP("placed_at");
+
     switch (pushed(from, to)) {
         case Push::done: return true;
         case Push::taken: return false;
@@ -1894,7 +1963,11 @@ namespace core {
 
 // Whether the path lies on a network share, by the same recognition of the medium that picks the
 // chunk size (`mount_at`); a share has no reliable notifications.
-bool afar_at(const path& where) { return mount_at(where) == Mount::remote; }
+bool afar_at(const path& where) {
+    TAL_OFF_LOOP("afar_at");
+
+    return mount_at(where) == Mount::remote;
+}
 
 #ifdef _WIN32
 
@@ -1903,6 +1976,8 @@ bool afar_at(const path& where) { return mount_at(where) == Mount::remote; }
 // has to appear at once. The details of each letter come from `volume_at`, separately, so a slow
 // medium slows down only itself.
 std::vector<path> roots_at() {
+    TAL_OFF_LOOP("roots_at");
+
     std::vector<path> made;
 
     const DWORD mask = GetLogicalDrives();
@@ -1915,6 +1990,8 @@ std::vector<path> roots_at() {
 
 // The letters of fixed and removable drives, by the kind Windows tells without asking the media.
 std::vector<path> local_roots_at() {
+    TAL_OFF_LOOP("local_roots_at");
+
     std::vector<path> made;
 
     for (path& root : roots_at()) {
@@ -1971,6 +2048,8 @@ namespace {
 // without it Windows reads C: as the current directory on that drive and does not recognize a share
 // at all.
 Volume volume_at(const path& where) {
+    TAL_OFF_LOOP("volume_at");
+
     Volume one;
 
     std::wstring root = where.wstring();
@@ -2035,6 +2114,8 @@ Volume volume_at(const path& where) {
 // Whether the medium of `where` takes no writing: mounted read-only, or one that cannot be written
 // at all (a disc, a card locked by its switch).
 [[nodiscard]] bool unwritable_at(const path& where) {
+    TAL_OFF_LOOP("unwritable_at");
+
     struct statvfs about {};
 
     return ::statvfs(where.c_str(), &about) == 0 && (about.f_flag & ST_RDONLY) != 0;
@@ -2227,6 +2308,8 @@ struct Mounted {
 // Only the mount points, from the table, without asking the media. A dead NFS share can hang a
 // question about space forever; `volume_at` asks each one separately, so only that one hangs.
 std::vector<path> roots_at() {
+    TAL_OFF_LOOP("roots_at");
+
     std::vector<path> made;
 
     for (const Mounted& one : mounted_at()) made.push_back(one.where);
@@ -2237,6 +2320,8 @@ std::vector<path> roots_at() {
 // The mount points of local media, by the kind of file system the table names, without asking the
 // media: a share of the network is left out.
 std::vector<path> local_roots_at() {
+    TAL_OFF_LOOP("local_roots_at");
+
     std::vector<path> made;
 
     for (const Mounted& one : mounted_at())
@@ -2278,6 +2363,8 @@ namespace {
 // The volume under a mount point. A path that is not a mount point gets what can be said about it
 // without the table: the kind and file system of the medium it lies on, and its own name.
 Volume volume_at(const path& where) {
+    TAL_OFF_LOOP("volume_at");
+
     Volume one;
 
     one.where = where;
@@ -2376,6 +2463,8 @@ std::vector<Volume> mounted_at() {
 // MNT_NOWAIT returns what the kernel already knows, without asking the media, so the list comes at
 // once.
 std::vector<path> roots_at() {
+    TAL_OFF_LOOP("roots_at");
+
     std::vector<path> made;
 
     for (const Volume& one : mounted_at()) made.push_back(one.where);
@@ -2386,6 +2475,8 @@ std::vector<path> roots_at() {
 // The mount points of local media, by what the kernel already knows: a share of the network is
 // left out.
 std::vector<path> local_roots_at() {
+    TAL_OFF_LOOP("local_roots_at");
+
     std::vector<path> made;
 
     for (const Volume& one : mounted_at())
@@ -2397,6 +2488,8 @@ std::vector<path> local_roots_at() {
 // The volume under a mount point from `getmntinfo`; any other path gets the kind, file system, name
 // and space of the medium it lies on.
 Volume volume_at(const path& where) {
+    TAL_OFF_LOOP("volume_at");
+
     for (Volume& one : mounted_at())
         if (one.where == where) {
             one.readonly = unwritable_at(where);
@@ -2430,13 +2523,23 @@ Volume volume_at(const path& where) {
 std::string format_at(const path&) { return {}; }
 
 // The only root of portable POSIX.
-std::vector<path> roots_at() { return {path{"/"}}; }
+std::vector<path> roots_at() {
+    TAL_OFF_LOOP("roots_at");
+
+    return {path{"/"}};
+}
 
 // The only root of portable POSIX, taken as local.
-std::vector<path> local_roots_at() { return {path{"/"}}; }
+std::vector<path> local_roots_at() {
+    TAL_OFF_LOOP("local_roots_at");
+
+    return {path{"/"}};
+}
 
 // The volume at the path: its name, kind of medium and space.
 Volume volume_at(const path& where) {
+    TAL_OFF_LOOP("volume_at");
+
     Volume one;
 
     one.where = where;
@@ -2466,6 +2569,8 @@ Volume volume_at(const path& where) {
 // longest root from the mount table that begins the path. A path outside all roots (it should not
 // happen, but the table may be incomplete) gets its own root.
 path mounting_at(const path& where) {
+    TAL_OFF_LOOP("mounting_at");
+
 #ifdef _WIN32
     std::wstring room(32768, L'\0');
 
@@ -2523,6 +2628,8 @@ path mounting_at(const path& where) {
 // FILE_FLAG_BACKUP_SEMANTICS, which `std::filesystem` from MinGW does not do, so it would not set a
 // directory's time at all.
 void stamp_at(const path& where, Instant when) {
+    TAL_OFF_LOOP("stamp_at");
+
 #ifdef _WIN32
     const HANDLE one = CreateFileW(longly(where).c_str(), FILE_WRITE_ATTRIBUTES,
                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -2551,6 +2658,8 @@ void stamp_at(const path& where, Instant when) {
 // Windows the nearest part that exists is resolved by the system (`real_at`) and the rest joined to
 // it as written.
 path canonical_at(const path& where) {
+    TAL_OFF_LOOP("canonical_at");
+
 #ifdef _WIN32
     const path whole = whole_of(where);
 
@@ -2762,6 +2871,8 @@ std::optional<path> asked_folder(fs::Known which) {
 // A known folder only when it really is on disk: an entry in the system settings whose directory
 // nobody created is not a place one can enter. The folder for temporary files is the system's.
 std::optional<path> known_at(fs::Known which) {
+    TAL_OFF_LOOP("known_at");
+
     std::optional<path> made = which == fs::Known::temp ? std::optional<path>{temp()} : asked_folder(which);
     std::error_code ignored;
 

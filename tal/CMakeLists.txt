@@ -20,7 +20,7 @@ endif()
 # depends on nothing but the standard library and the system's own libraries.
 find_package(Threads REQUIRED)
 
-add_library(tal-core STATIC src/framing.cpp src/archive.cpp src/archives.cpp src/basics.cpp src/checksums.cpp src/fourier.cpp src/crypto.cpp src/executor.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/packing.cpp src/task.cpp
+add_library(tal-core STATIC src/framing.cpp src/archive.cpp src/archives.cpp src/basics.cpp src/checksums.cpp src/fourier.cpp src/crypto.cpp src/executor.cpp src/stalls.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/packing.cpp src/task.cpp
   src/collate.cpp src/composing.cpp src/json.cpp src/language.cpp src/mending.cpp src/settings.cpp src/text.cpp src/texts.cpp src/unicode.cpp src/wording.cpp src/xml.cpp src/zip.cpp
   src/platform/bell.cpp src/platform/child_core.cpp src/platform/sealed_core.cpp src/hexing.cpp src/placed.cpp src/progress.cpp src/platform/cipher_core.cpp src/platform/crypto_core.cpp src/platform/copy_core.cpp src/platform/disk.cpp src/platform/disk_core.cpp src/platform/file_core.cpp
   src/platform/language_core.cpp
@@ -72,6 +72,15 @@ option(TAL_SLOW_TURNS "Works that hold a loop 100 ms or more told to the log" OF
 
 if(TAL_SLOW_TURNS)
   target_compile_definitions(tal-core PRIVATE TAL_SLOW_TURNS)
+endif()
+
+# A guard, off unless asked for: a call that may wait on the system (a disk, a share, a process)
+# made on the thread of a loop stops the program, saying which (TAL_LOOP_GUARD). Trials built with
+# it fall where a program would stand still on a slow disk or a sleeping share.
+option(TAL_LOOP_GUARD "Calls that may wait on the system stop the program on a loop's thread" OFF)
+
+if(TAL_LOOP_GUARD)
+  target_compile_definitions(tal-core PRIVATE TAL_LOOP_GUARD)
 endif()
 
 # tal-texts, the generator of a program's texts, run while the program is built: out of the

@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "core.hpp"
+#include "../looped.hpp"
 
 #ifdef _WIN32
 
@@ -40,11 +41,17 @@ namespace tal::platform {
 // Closes the descriptor or the handle, if any, and forgets it.
 void Handle::close() {
 #ifdef _WIN32
-    if (handle != nullptr && handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+    if (handle != nullptr && handle != INVALID_HANDLE_VALUE) {
+        TAL_OFF_LOOP("Handle::close");
+        CloseHandle(handle);
+    }
 
     handle = nullptr;
 #else
-    if (handle >= 0) ::close(handle);
+    if (handle >= 0) {
+        TAL_OFF_LOOP("Handle::close");
+        ::close(handle);
+    }
 
     handle = -1;
 #endif
@@ -60,6 +67,8 @@ namespace core {
 // other failure. A file it creates gets the POSIX `rights` before its first byte, exactly, whatever
 // the umask; Windows has no such rights, and a file there takes its folder's access list.
 std::shared_ptr<Handle> open_at(const path& where, Mode how, std::optional<std::uint16_t> rights) {
+    TAL_OFF_LOOP("open_at");
+
     auto made = std::make_shared<Handle>();
     made->where = where;
     made->mode = how;
@@ -115,6 +124,8 @@ std::shared_ptr<Handle> open_at(const path& where, Mode how, std::optional<std::
 // fewer than asked only at the end of the file. The bytes land where the caller wants them, so a
 // whole file read in installments is not copied a second time.
 std::size_t read_into(const Handle& held, std::uintmax_t at, std::span<std::byte> into) {
+    TAL_OFF_LOOP("read_into");
+
     std::size_t got = 0;
 
     while (got < into.size()) {
@@ -148,6 +159,8 @@ std::size_t read_into(const Handle& held, std::uintmax_t at, std::span<std::byte
 // Reads up to `much` bytes from offset `at` into a new buffer; the result is shorter only at the
 // end of the file.
 Bytes read_at(const Handle& held, std::uintmax_t at, std::size_t much) {
+    TAL_OFF_LOOP("read_at");
+
     Bytes made(much);
 
     made.resize(read_into(held, at, made));
@@ -157,6 +170,8 @@ Bytes read_at(const Handle& held, std::uintmax_t at, std::size_t much) {
 
 // Writes all of `what` at offset `at`, looping over short writes, and returns the byte count.
 std::size_t write_from(const Handle& held, std::uintmax_t at, std::span<const std::byte> what) {
+    TAL_OFF_LOOP("write_from");
+
     std::size_t put = 0;
 
     while (put < what.size()) {
@@ -188,7 +203,11 @@ std::size_t write_from(const Handle& held, std::uintmax_t at, std::span<const st
 }
 
 // Writes all of `what` at offset `at` and returns the byte count.
-std::size_t write_at(const Handle& held, std::uintmax_t at, const Bytes& what) { return write_from(held, at, what); }
+std::size_t write_at(const Handle& held, std::uintmax_t at, const Bytes& what) {
+    TAL_OFF_LOOP("write_at");
+
+    return write_from(held, at, what);
+}
 
 // Making the data durable. A write ends in the system's memory; only this call waits until the data
 // is on the medium, also on a network share, where `FlushFileBuffers` becomes a FLUSH command to
@@ -196,6 +215,8 @@ std::size_t write_at(const Handle& held, std::uintmax_t at, const Bytes& what) {
 // copy moved between media could delete the source before the target really existed. On macOS
 // `fsync` does not flush the disk's own cache; only F_FULLFSYNC does.
 void sync_at(const Handle& held) {
+    TAL_OFF_LOOP("sync_at");
+
 #ifdef _WIN32
     if (FlushFileBuffers(held.handle) == 0) throw ::tal::Trouble{core::last_error(), "Cannot flush the file.", core::told(held.where).text()};
 #else
@@ -210,6 +231,8 @@ void sync_at(const Handle& held) {
 // Sets the file's last write time, to the 100 ns tick on Windows and to the nanosecond on POSIX;
 // the access time is left alone.
 void stamp_on(const Handle& held, Instant when) {
+    TAL_OFF_LOOP("stamp_on");
+
 #ifdef _WIN32
     const std::uint64_t much = ticks_of(when);
 
@@ -235,6 +258,8 @@ void stamp_on(const Handle& held, Instant when) {
 // (EOPNOTSUPP, EXDEV, EINVAL) and copying continues the ordinary way. Returns true when the clone
 // succeeded.
 bool cloned_on([[maybe_unused]] const Handle& from, [[maybe_unused]] const Handle& to) {
+    TAL_OFF_LOOP("cloned_on");
+
 #if defined(TALCITE_LINUX_FS) && defined(FICLONE)
     return ::ioctl(to.handle, FICLONE, from.handle) == 0;
 #else
@@ -250,6 +275,8 @@ bool cloned_on([[maybe_unused]] const Handle& from, [[maybe_unused]] const Handl
 std::optional<std::size_t> spliced_on([[maybe_unused]] const Handle& from,
                                       [[maybe_unused]] const Handle& to, [[maybe_unused]] std::uintmax_t at,
                                       [[maybe_unused]] std::size_t much) {
+    TAL_OFF_LOOP("spliced_on");
+
 #if defined(TALCITE_LINUX_FS)
     auto there = static_cast<off64_t>(at);
     auto here = static_cast<off64_t>(at);
@@ -272,6 +299,8 @@ std::optional<std::size_t> spliced_on([[maybe_unused]] const Handle& from,
 
 // The current size of the open file in bytes.
 std::uintmax_t sized(const Handle& held) {
+    TAL_OFF_LOOP("sized");
+
 #ifdef _WIN32
     LARGE_INTEGER told{};
 
@@ -329,6 +358,8 @@ Facet facet_from(const BY_HANDLE_FILE_INFORMATION& told) {
 
 // What the open file is now: its length, its write time and which file it is on which medium.
 Facet facet_of(const Handle& held) {
+    TAL_OFF_LOOP("facet_of");
+
 #ifdef _WIN32
     BY_HANDLE_FILE_INFORMATION told{};
 
@@ -346,6 +377,8 @@ Facet facet_of(const Handle& held) {
 
 // What stands at the path now, as `facet_of` tells it; nothing when nothing can be read there.
 std::optional<Facet> facet_at(const path& where) {
+    TAL_OFF_LOOP("facet_at");
+
 #ifdef _WIN32
     const HANDLE handle = CreateFileW(longly(where).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                       nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);

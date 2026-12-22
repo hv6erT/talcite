@@ -15,6 +15,7 @@
 #include "tal/text.hpp"
 
 #include "core.hpp"
+#include "../looped.hpp"
 #include "offload.hpp"
 
 #ifdef _WIN32
@@ -337,7 +338,10 @@ struct Grave {
             console = nullptr;
         }
 
-        if (one != nullptr && consoles().close != nullptr) consoles().close(one);
+        if (one == nullptr || consoles().close == nullptr) return;
+
+        TAL_OFF_LOOP("ClosePseudoConsole");
+        consoles().close(one);
     }
 
     // Closes the pseudoconsole, the process and the job handles.
@@ -1808,6 +1812,8 @@ void make_nonblocking(std::initializer_list<int> ours) {
 #ifdef _WIN32
 
 void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> terminal) {
+    TAL_OFF_LOOP("spawn");
+
     Plumbing ends;
 
     make_plumbing(ends, what, ahead, terminal, held);
@@ -1894,6 +1900,8 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 #else
 
 void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> terminal) {
+    TAL_OFF_LOOP("spawn");
+
     // Put together before any descriptor, so that a failure here leaves none open.
     const Startup start{what};
 
@@ -2032,6 +2040,8 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 #ifdef _WIN32
 
 std::int64_t loosed(const Command& what) {
+    TAL_OFF_LOOP("loosed");
+
     if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
 
     Launch launch = commanded(what);
@@ -2068,6 +2078,8 @@ std::int64_t loosed(const Command& what) {
 #else
 
 [[nodiscard]] std::int64_t loosed(const Command& what) {
+    TAL_OFF_LOOP("loosed");
+
     if (what.program.empty()) throw ::tal::Trouble{core::last_error(), "No program given.", core::told(what.program).text()};
 
     const std::string program = found(what.program);
@@ -2272,10 +2284,12 @@ void stop_program(const std::shared_ptr<Grave>& grave) {
 // Hangs up the terminal of the program, as closing a terminal window does: SIGHUP to its whole
 // group on POSIX, and SIGCONT after it, so that a shell stopped meanwhile hears it too, hands it to
 // its jobs and ends; on Windows the pseudoconsole closes, which tells its programs the console is
-// gone. Does nothing once the program is buried.
+// gone: on the pool for blocking calls, since closing it waits until what is left of its output
+// has been read, and a loop hanging up (a terminal closed) must not wait for that. Does nothing
+// once the program is buried.
 void hang_up_program(const std::shared_ptr<Grave>& grave) {
 #ifdef _WIN32
-    grave->close_pseudoconsole();
+    io().post([grave] { grave->close_pseudoconsole(); });
 #else
     const std::lock_guard<std::mutex> kept{grave->guard};
 
