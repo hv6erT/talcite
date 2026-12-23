@@ -428,8 +428,14 @@ public:
     [[nodiscard]] bool writes(Format format) const override { return reads(format); }
 
     // A new archive of `format` written into `into` from what `from` gives (`zip_written`,
-    // `tar_written`).
-    Task<void> packed(fs::File into, Format format, Packing& from) override {
+    // `tar_written`); tal encrypts none.
+    Task<void> packed(fs::File into, Format format, Packing& from, std::optional<Lock> lock) override {
+        if (lock) {
+            crypto::wipe(lock->password);
+
+            throw Trouble{Kind::unsupported, "tal writes no encrypted archives itself."};
+        }
+
         if (!writes(format)) throw Trouble{Kind::unsupported, "Not an archive tal writes."};
 
         if (format == Format::zip) co_await archiving::zip_written(std::move(into), from);
@@ -994,11 +1000,41 @@ private:
     std::uint64_t file_left_ = 0;
 };
 
+// The password of `lock`, when there is one, wiped at the end of the scope.
+class Wiping {
+public:
+    explicit Wiping(std::optional<Lock>& lock) : lock_(lock) {}
+
+    // The password wiped.
+    ~Wiping() {
+        if (lock_) crypto::wipe(lock_->password);
+    }
+
+    Wiping(const Wiping&) = delete;
+    Wiping& operator=(const Wiping&) = delete;
+
+private:
+    std::optional<Lock>& lock_;
+};
+
 // A new archive of `format` written into `into` on `files` by `archiving` from what `packing`
-// gives: into a file made beside it first, then moved into its place, so that a failure leaves
-// nothing behind and nothing half written ever stands under the name.
-[[nodiscard]] Task<void> write_whole(Port<fs::Files> files, Port<Archiving> archiving, Format format, Path into, Packing& packing) {
+// gives, encrypted by `lock` when there is one: into a file made beside it first, then moved into
+// its place, so that a failure leaves nothing behind and nothing half written ever stands under
+// the name. A way to encrypt that `archiving` does not write is refused, never left out.
+[[nodiscard]] Task<void> write_whole(Port<fs::Files> files, Port<Archiving> archiving, Format format, Path into, Packing& packing, std::optional<Lock> lock) {
+    const Wiping wiping{lock};
+
     if (!archiving->writes(format)) throw Trouble{Kind::unsupported, "No archives of this kind are written here.", into.text()};
+
+    if (lock) {
+        const std::vector<Encryption> known = archiving->encrypts(format);
+
+        if (lock->password.empty()) throw Trouble{Kind::other, "An archive is not encrypted with an empty password.", into.text()};
+
+        if (std::find(known.begin(), known.end(), lock->encryption) == known.end()) throw Trouble{Kind::unsupported, "No archives of this kind are encrypted so here.", into.text()};
+
+        if (lock->names && !archiving->hides_names(format)) throw Trouble{Kind::unsupported, "No archives of this kind hide the names of their members here.", into.text()};
+    }
 
     if (co_await files->look(into)) throw Trouble{Kind::exists, "There is something there already.", into.text()};
 
@@ -1012,7 +1048,7 @@ private:
     try {
         fs::File file = co_await files->open(beside, fs::Mode::exclusive);
 
-        co_await archiving->packed(file, format, packing);
+        co_await archiving->packed(file, format, packing, lock);
         file.close();
         co_await files->move(beside, into, fs::Moving{fs::Conflict::fail});
     } catch (...) {
@@ -1044,12 +1080,25 @@ private:
     auto held = std::make_shared<Archive::Held>(Archive::Held{where, *format, {}, {}, archiving.shared(), nullptr, files});
     const fs::File file = co_await files->open(where, fs::Mode::read);
 
+    if (password) held->lock = Lock{*password};
+
     held->listed = co_await archiving->listed(file, where, *format, std::move(password));
+
+    if (held->lock) {
+        held->lock->encryption = held->listed->encryption;
+        held->lock->names = held->listed->names_hidden;
+    }
+
     finish_table(*held);
 
     co_return Archive{held};
 }
 
+}
+
+// The password the archive was opened with wiped.
+Archive::Held::~Held() {
+    if (lock) crypto::wipe(lock->password);
 }
 
 // What a reader listed goes with it.
@@ -1077,11 +1126,28 @@ bool Archiving::decrypts(Format format) const {
     return false;
 }
 
-// A new archive of `format` written into `into` from what `from` gives: refused as unsupported,
-// unless the reader writes archives.
-Task<void> Archiving::packed(fs::File into, Format format, Packing& from) {
+// The ways `format` can be written encrypted, the strongest first: none, unless the reader says so.
+std::vector<Encryption> Archiving::encrypts(Format format) const {
+    (void)format;
+
+    return {};
+}
+
+// Whether `format` can be written with the names of its members hidden too: by no reader unless it
+// says so.
+bool Archiving::hides_names(Format format) const {
+    (void)format;
+
+    return false;
+}
+
+// A new archive of `format` written into `into` from what `from` gives, encrypted by `lock` when
+// there is one: refused as unsupported, unless the reader writes archives.
+Task<void> Archiving::packed(fs::File into, Format format, Packing& from, std::optional<Lock> lock) {
     (void)into;
     (void)from;
+
+    if (lock) crypto::wipe(lock->password);
 
     return [](Format which) -> Task<void> {
         throw Trouble{Kind::unsupported, "This reader writes no archives of the format " + std::to_string(static_cast<int>(which)) + "."};
@@ -1106,6 +1172,20 @@ bool Chain::decrypts(Format format) const {
     const Archiving* const link = reading(format);
 
     return link != nullptr && link->decrypts(format);
+}
+
+// The ways the link that encrypts `format` encrypts it.
+std::vector<Encryption> Chain::encrypts(Format format) const {
+    const Archiving* const link = encrypting(format);
+
+    return link != nullptr ? link->encrypts(format) : std::vector<Encryption>{};
+}
+
+// Whether the link that encrypts `format` hides the names of its members too.
+bool Chain::hides_names(Format format) const {
+    const Archiving* const link = encrypting(format);
+
+    return link != nullptr && link->hides_names(format);
 }
 
 // The table of `file` read by the first link that reads `format`.
@@ -1141,13 +1221,15 @@ Task<std::unique_ptr<Unpacking>> Chain::unpacked(std::shared_ptr<const Listed> l
     return link->unpacked(std::move(listed), std::move(file), std::move(wanted));
 }
 
-// A new archive of `format` written by the first link that writes it.
-Task<void> Chain::packed(fs::File into, Format format, Packing& from) {
-    Archiving* const link = writing(format);
+// A new archive of `format` written by the first link that writes it, or, with a `lock`, by the
+// first that writes it encrypted.
+Task<void> Chain::packed(fs::File into, Format format, Packing& from, std::optional<Lock> lock) {
+    const Wiping wiping{lock};
+    Archiving* const link = lock ? encrypting(format) : writing(format);
 
-    if (link == nullptr) return Archiving::packed(std::move(into), format, from);
+    if (link == nullptr) return Archiving::packed(std::move(into), format, from, lock);
 
-    return link->packed(std::move(into), format, from);
+    return link->packed(std::move(into), format, from, lock);
 }
 
 // The first link that reads `format`, or none.
@@ -1162,6 +1244,14 @@ Archiving* Chain::reading(Format format) const {
 Archiving* Chain::writing(Format format) const {
     for (const std::shared_ptr<Archiving>& one : links_)
         if (one != nullptr && one->writes(format)) return one.get();
+
+    return nullptr;
+}
+
+// The first link that writes `format` encrypted, or none.
+Archiving* Chain::encrypting(Format format) const {
+    for (const std::shared_ptr<Archiving>& one : links_)
+        if (one != nullptr && one->writes(format) && !one->encrypts(format).empty()) return one.get();
 
     return nullptr;
 }
@@ -1273,15 +1363,17 @@ bool Archive::writable() const { return held_ != nullptr && held_->by->writes(he
 // one added under its name; bytes counted in `progress`. Gives the members left out (those that
 // cannot be unpacked, and links among what is added). The archive itself stays as it was. Throws
 // `Trouble`: unsupported for a format no reader writes and for an archive with encrypted members
-// (written anew, they would lose their password), exists when `into` is taken, and what reading
-// and writing meet; nothing is left at `into` then.
+// opened without their password, exists when `into` is taken, and what reading and writing meet;
+// nothing is left at `into` then. An encrypted archive is encrypted again, by the password it was
+// opened with and in its own way (any AES as AES-256), all its members now, and its names too when
+// they were hidden.
 Task<std::vector<Member>> Archive::rewritten(std::vector<Change> changes, Path into, Port<fs::Files> sources, Progress* progress) const {
     if (held_ == nullptr) throw Trouble{Kind::other, "The archive is empty."};
 
     return [](std::shared_ptr<Held> held, std::vector<Change> given, Path target, Port<fs::Files> from, Progress* counted) -> Task<std::vector<Member>> {
         Repacking repacking{held, given, std::move(from), counted};
 
-        co_await elsewhere(pool(), write_whole(held->files, Port<Archiving>{held->by}, held->format, std::move(target), repacking));
+        co_await elsewhere(pool(), write_whole(held->files, Port<Archiving>{held->by}, held->format, std::move(target), repacking, held->listed->encryption != Encryption::none ? held->lock : std::nullopt));
 
         co_return repacking.left();
     }(held_, std::move(changes), std::move(into), std::move(sources), progress);
@@ -1318,17 +1410,19 @@ std::optional<Format> format_of(const Path& name) {
 
 // A new archive of `format` written into `into` on `files` by `archiving` from `pieces` (files and
 // folders with everything under them, each under its name inside the archive), the bytes counted in
-// `progress`; written beside first and moved into place. Gives what was left out (links). Throws
-// `Trouble`: unsupported for a format the readers do not write, exists when `into` is taken, and
-// what reading and writing meet; nothing is left at `into` then.
-Task<std::vector<Member>> packed(Path into, Format format, std::vector<Piece> pieces, Port<fs::Files> files, Port<Archiving> archiving, Progress* progress) {
+// `progress`, encrypted by `lock` when there is one; written beside first and moved into place.
+// Gives what was left out (links). Throws `Trouble`: unsupported for a format the readers do not
+// write, or do not encrypt as `lock` says, exists when `into` is taken, and what reading and
+// writing meet; nothing is left at `into` then.
+Task<std::vector<Member>> packed(Path into, Format format, std::vector<Piece> pieces, Port<fs::Files> files, Port<Archiving> archiving, Progress* progress, std::optional<Lock> lock) {
+    const Wiping wiping{lock};
     std::vector<Change> changes;
 
     for (Piece& one : pieces) changes.push_back(Change{Change::Kind::add, std::move(one.inner), std::move(one.from), {}});
 
     Repacking repacking{nullptr, changes, files, progress};
 
-    co_await elsewhere(pool(), write_whole(files, archiving, format, std::move(into), repacking));
+    co_await elsewhere(pool(), write_whole(files, archiving, format, std::move(into), repacking, lock));
 
     co_return repacking.left();
 }

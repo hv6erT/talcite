@@ -1645,3 +1645,101 @@ TRIAL("Archive: written anew by changes, removed, renamed, replaced, added and m
     SAME(kind_of(loop, locked.rewritten({tal::archive::Change{tal::archive::Change::Kind::remove, Path{"open.txt"}, {}, {}}}, Path{"/home/unlocked.zip"}, files)), named(Kind::unsupported));
     OUGHT(!tal::wait(loop, memory->look(Path{"/home/unlocked.zip"})).has_value());
 }
+
+// Archives packed with a password: a chain hands the lock to the first link that writes the format
+// encrypted, past one that only writes it, and tells its ways to encrypt; an archive opened with a
+// password is written anew with the same lock (its way and hidden names as its table told them),
+// and a plain one without any, a password given for it or not. A lock no link can make is refused,
+// tal's own writer among them, and leaves nothing behind.
+TRIAL("Archives: packed and written anew with a password") {
+    struct Fake final : tal::archive::Archiving {
+        [[nodiscard]] std::string_view name() const override { return "fake"; }
+
+        [[nodiscard]] bool reads(Format format) const override { return format == Format::zip; }
+
+        [[nodiscard]] bool writes(Format format) const override { return format == Format::zip; }
+
+        [[nodiscard]] std::vector<tal::archive::Encryption> encrypts(Format format) const override {
+            return format == Format::zip ? std::vector<tal::archive::Encryption>{tal::archive::Encryption::zipcrypto} : std::vector<tal::archive::Encryption>{};
+        }
+
+        [[nodiscard]] bool hides_names(Format format) const override { return format == Format::zip; }
+
+        tal::Task<std::shared_ptr<const tal::archive::Listed>> listed(tal::fs::File file, Path where, Format format, std::optional<std::string> password) override {
+            (void)where;
+            (void)password;
+
+            auto made = std::make_shared<tal::archive::Listed>();
+
+            made->format = format;
+
+            if (tal::text::of(co_await file.read(0, 6)) == "locked") {
+                made->encryption = tal::archive::Encryption::zipcrypto;
+                made->names_hidden = true;
+            }
+
+            co_return made;
+        }
+
+        tal::Task<std::unique_ptr<tal::archive::Unpacking>> unpacked(std::shared_ptr<const tal::archive::Listed> listed, tal::fs::File file, std::vector<std::size_t> wanted) override {
+            (void)listed;
+            (void)file;
+            (void)wanted;
+
+            co_return nullptr;
+        }
+
+        tal::Task<void> packed(tal::fs::File into, Format format, tal::archive::Packing& from, std::optional<tal::archive::Lock> lock) override {
+            (void)format;
+
+            while (co_await from.next()) {
+            }
+
+            const std::string said = lock ? "locked " + lock->password + (lock->encryption == tal::archive::Encryption::zipcrypto ? " zipcrypto" : " other") + (lock->names ? " names" : "") : std::string{"plain"};
+
+            co_await into.write(0, tal::bytes(said));
+        }
+    };
+
+    tal::Loop loop;
+    auto memory = std::make_shared<tal::fs::Memory>();
+    const tal::Port<tal::fs::Files> files{memory};
+    const auto chain = std::make_shared<tal::archive::Chain>(std::vector<std::shared_ptr<tal::archive::Archiving>>{tal::archive::Archiving::builtin(), std::make_shared<Fake>()});
+    const tal::Port<tal::archive::Archiving> chained{chain};
+    const tal::Port<tal::archive::Archiving> fake{std::make_shared<Fake>()};
+    const auto text = [&loop, &memory](const char* name) { return tal::text::of(tal::wait(loop, memory->read(Path{name})).value()); };
+    const auto pack = [&](const tal::Port<tal::archive::Archiving>& by, const char* name, tal::archive::Lock lock) {
+        return tal::archive::packed(Path{name}, *tal::archive::format_of(Path{name}), {{Path{"/a.txt"}, Path{"a.txt"}}}, files, by, nullptr, std::move(lock));
+    };
+    const tal::archive::Lock lock{"Poirot", tal::archive::Encryption::zipcrypto, true};
+
+    tal::wait(loop, memory->write(Path{"/a.txt"}, tal::bytes("a")));
+
+    SAME(chain->encrypts(Format::zip).size(), std::size_t{1});
+    OUGHT(chain->hides_names(Format::zip) && chain->encrypts(Format::tar).empty() && !chain->hides_names(Format::tar));
+    OUGHT(tal::archive::Archiving::builtin()->encrypts(Format::zip).empty());
+
+    (void)tal::wait(loop, pack(chained, "/chained.zip", lock));
+
+    SAME(text("/chained.zip"), std::string{"locked Poirot zipcrypto names"});
+
+    const Archive locked = tal::wait(loop, tal::archive::opened(Path{"/chained.zip"}, files, fake, std::string{"Hastings"}));
+
+    (void)tal::wait(loop, locked.rewritten({}, Path{"/next.zip"}, files));
+
+    SAME(text("/next.zip"), std::string{"locked Hastings zipcrypto names"});
+
+    tal::wait(loop, memory->write(Path{"/open.zip"}, tal::bytes("plain")));
+
+    const Archive open = tal::wait(loop, tal::archive::opened(Path{"/open.zip"}, files, fake, std::string{"Hastings"}));
+
+    (void)tal::wait(loop, open.rewritten({}, Path{"/open-next.zip"}, files));
+
+    SAME(text("/open-next.zip"), std::string{"plain"});
+
+    SAME(kind_of(loop, pack(chained, "/no.zip", tal::archive::Lock{"Poirot", tal::archive::Encryption::aes256})), named(Kind::unsupported));
+    SAME(kind_of(loop, pack(chained, "/no.tar", lock)), named(Kind::unsupported));
+    SAME(kind_of(loop, pack(chained, "/no.zip", tal::archive::Lock{"", tal::archive::Encryption::zipcrypto})), named(Kind::other));
+    SAME(kind_of(loop, pack(tal::Port<tal::archive::Archiving>{tal::archive::Archiving::builtin()}, "/no.zip", lock)), named(Kind::unsupported));
+    OUGHT(!tal::wait(loop, memory->look(Path{"/no.zip"})).has_value() && !tal::wait(loop, memory->look(Path{"/no.tar"})).has_value());
+}

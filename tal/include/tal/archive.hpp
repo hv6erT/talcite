@@ -23,6 +23,14 @@ enum class Format { zip, tar, tar_gzip, tar_xz, tar_bzip2, tar_zstd, sevenzip, r
 
 enum class Refusal { none, unsafe, encrypted, method, link };
 
+enum class Encryption { none, aes256, zipcrypto };
+
+struct Lock {
+    std::string password;
+    Encryption encryption = Encryption::aes256;
+    bool names = false;
+};
+
 struct Member {
     Path name;
     fs::Type type = fs::Type::file;
@@ -63,6 +71,8 @@ struct Listed {
 
     Format format = Format::zip;
     std::vector<Member> members;
+    Encryption encryption = Encryption::none;
+    bool names_hidden = false;
 };
 
 class Unpacking {
@@ -103,11 +113,15 @@ public:
 
     [[nodiscard]] virtual bool decrypts(Format format) const;
 
+    [[nodiscard]] virtual std::vector<Encryption> encrypts(Format format) const;
+
+    [[nodiscard]] virtual bool hides_names(Format format) const;
+
     [[nodiscard]] virtual Task<std::shared_ptr<const Listed>> listed(fs::File file, Path where, Format format, std::optional<std::string> password) = 0;
 
     [[nodiscard]] virtual Task<std::unique_ptr<Unpacking>> unpacked(std::shared_ptr<const Listed> listed, fs::File file, std::vector<std::size_t> wanted) = 0;
 
-    [[nodiscard]] virtual Task<void> packed(fs::File into, Format format, Packing& from);
+    [[nodiscard]] virtual Task<void> packed(fs::File into, Format format, Packing& from, std::optional<Lock> lock);
 };
 
 class Chain final : public Archiving {
@@ -122,16 +136,22 @@ public:
 
     [[nodiscard]] bool decrypts(Format format) const override;
 
+    [[nodiscard]] std::vector<Encryption> encrypts(Format format) const override;
+
+    [[nodiscard]] bool hides_names(Format format) const override;
+
     [[nodiscard]] Task<std::shared_ptr<const Listed>> listed(fs::File file, Path where, Format format, std::optional<std::string> password) override;
 
     [[nodiscard]] Task<std::unique_ptr<Unpacking>> unpacked(std::shared_ptr<const Listed> listed, fs::File file, std::vector<std::size_t> wanted) override;
 
-    [[nodiscard]] Task<void> packed(fs::File into, Format format, Packing& from) override;
+    [[nodiscard]] Task<void> packed(fs::File into, Format format, Packing& from, std::optional<Lock> lock) override;
 
 private:
     [[nodiscard]] Archiving* reading(Format format) const;
 
     [[nodiscard]] Archiving* writing(Format format) const;
+
+    [[nodiscard]] Archiving* encrypting(Format format) const;
 
     std::vector<std::shared_ptr<Archiving>> links_;
     std::string name_;
@@ -176,7 +196,7 @@ private:
 [[nodiscard]] Task<Archive> opened(Path where, Port<fs::Files> files = Port<fs::Files>{}, Port<Archiving> archiving = Port<Archiving>{}, std::optional<std::string> password = std::nullopt);
 
 [[nodiscard]] Task<std::vector<Member>> packed(Path into, Format format, std::vector<Piece> pieces, Port<fs::Files> files = Port<fs::Files>{}, Port<Archiving> archiving = Port<Archiving>{},
-                                               Progress* progress = nullptr);
+                                               Progress* progress = nullptr, std::optional<Lock> lock = std::nullopt);
 
 class Gunzip {
 public:

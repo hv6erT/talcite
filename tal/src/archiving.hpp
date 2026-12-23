@@ -73,6 +73,8 @@ private:
 }
 
 struct Archive::Held {
+    ~Held();
+
     Path where;
     Format format = Format::zip;
     std::vector<Member> members;
@@ -80,6 +82,7 @@ struct Archive::Held {
     std::shared_ptr<Archiving> by;
     std::shared_ptr<const Listed> listed;
     Port<fs::Files> files;
+    std::optional<Lock> lock;
 };
 
 namespace archiving {

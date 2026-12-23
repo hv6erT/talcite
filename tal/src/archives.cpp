@@ -269,7 +269,8 @@ Archives::Key::Lock::~Lock() {
 // A key to the archive at `archive` locked by `password`: the archive is read with the password
 // while a copy of the key lives. The password is tried on the smallest member it locks (on the
 // smallest file when the names are locked too), up to 64 KiB of it, or all of it when it is
-// shorter, so that its CRC-32 is checked as well. Throws `Trouble`: denied when the password does
+// shorter, so that its CRC-32 is checked as well; in a 7z on one of the first, and up to 64 MiB,
+// since nothing but that sum tells a wrong password there. Throws `Trouble`: denied when the password does
 // not fit (damage met while trying it counts so too, since the old zip lock lets one wrong password
 // in 256 through its check), unsupported when the archive's reader reads no passwords, and what
 // reading the archive throws.
@@ -302,10 +303,18 @@ Task<Archives::Key> Archives::unlock(Path archive, std::string password) {
         if (std::any_of(members.begin(), members.end(), [](const archive::Member& one) { return one.refusal == archive::Refusal::encrypted; }))
             throw Trouble{Kind::unsupported, "The archive's reader leaves members locked by the password.", given.text()};
 
+        // In a 7z a member comes out only through those before it, so none far from its start is tried.
+        const bool solid = locked.format() == archive::Format::sevenzip;
+        constexpr std::uint64_t near = 64 * 1024 * 1024;
+        std::uint64_t before_it = 0;
         std::optional<std::size_t> tried;
 
         for (std::size_t at_one = 0; at_one < members.size(); ++at_one) {
             if (members[at_one].type != Type::file) continue;
+
+            if (solid && tried && before_it > near) break;
+
+            before_it += members[at_one].size;
 
             if (plain) {
                 const std::optional<std::size_t> before = plain->found(members[at_one].name);
@@ -317,7 +326,7 @@ Task<Archives::Key> Archives::unlock(Path archive, std::string password) {
         }
 
         if (tried) {
-            constexpr std::size_t most = 64 * 1024;
+            const std::size_t most = solid ? static_cast<std::size_t>(near) : 64 * 1024;
 
             try {
                 std::unique_ptr<archive::Unpacking> stream = co_await locked.unpacked({*tried});

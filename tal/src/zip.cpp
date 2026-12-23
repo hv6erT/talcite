@@ -303,6 +303,10 @@ Task<void> zip_read(Kept& held, fs::File file, std::uint64_t size) {
         read_extras(std::span<const std::byte>{table}.subspan(at + central_size + name, extra), told);
 
         held.members.push_back(member_of(told));
+
+        if (told.method == 99) held.encryption = Encryption::aes256;
+        else if ((told.flags & 0x0001) != 0 && held.encryption == Encryption::none) held.encryption = Encryption::zipcrypto;
+
         held.spots.push_back(Spot{told.offset + shift, told.packed, told.crc, static_cast<std::uint16_t>(told.method)});
 
         at += central_size + name + extra + comment;
