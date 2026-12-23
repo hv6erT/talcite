@@ -337,6 +337,50 @@ TRIAL("Dragging: given up, refused, or the taker gone") {
     OUGHT(!here.left->states().has(State::drag));
 }
 
+// The release kept back by the terminal: the first move with no button held gives the load up, as
+// does the terminal's window losing the focus; nothing is dropped, no basket keeps the state
+// `drag`, that move goes on to what lies under it, and the release that comes late makes no click.
+TRIAL("Dragging: a lost release ends the carrying at a move with no button or as the window blurs") {
+    Orchard here;
+    Document& document = here.document;
+    int clicks = 0;
+    const Hook clicked = here.left->on<tal::MouseEvent>([&](tal::MouseEvent& what) {
+        if (what.press == Press::click) ++clicks;
+    });
+
+    document.mouse(Press::down, MouseButton::left, Spot{2, 1});
+    document.mouse(Press::move, MouseButton::left, Spot{12, 1});
+
+    OUGHT(here.left->states().has(State::drag));
+    SAME(here.left->mice, 0);
+
+    document.mouse(Press::move, MouseButton::none, Spot{13, 1});
+
+    OUGHT(document.carried() == nullptr);
+    OUGHT(!here.left->states().has(State::drag));
+    SAME(here.left->mice, 1);
+
+    document.mouse(Press::up, MouseButton::left, Spot{13, 1});
+
+    OUGHT(here.left->got.empty());
+    SAME(clicks, 0);
+
+    here.tree->lift(std::make_shared<Apple>("again"));
+    document.mouse(Press::move, MouseButton::left, Spot{12, 1});
+    document.tell_window_focus(true);
+
+    OUGHT(document.carried() != nullptr);
+
+    document.tell_window_focus(false);
+
+    OUGHT(document.carried() == nullptr);
+    OUGHT(!here.left->states().has(State::drag));
+
+    document.mouse(Press::up, MouseButton::left, Spot{12, 1});
+
+    OUGHT(here.left->got.empty());
+}
+
 // The load hears once how each carrying of it ended: taken when dropped on a basket that took it,
 // not taken when released over nothing that takes it, given up by Esc or by a new press, or when
 // its taker went away; after the basket heard `Dropped`.

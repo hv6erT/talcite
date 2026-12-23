@@ -1006,7 +1006,8 @@ public:
     // Empty means "nothing to read, look around": the time passed, `interrupt` was called or the
     // size changed. The caller checks all three anyway, so the reason is not returned. An
     // interruption that came while nobody listened leaves its bell rung, so it ends the next
-    // hearing at once.
+    // hearing at once. What waits in the input is read whatever the patience, none included: a
+    // caller always late with its own times would otherwise never hear a key or the mouse again.
     [[nodiscard]] std::string hear(std::optional<std::chrono::milliseconds> patience) override {
         std::string made;
 
@@ -1025,6 +1026,7 @@ public:
 
         for (;;) {
             std::chrono::milliseconds slice = glancing;
+            bool last = false;
 
             if (patience.has_value()) {
                 const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1032,9 +1034,8 @@ public:
 
                 const std::chrono::milliseconds left = *patience - spent;
 
-                if (left.count() <= 0) return made;
-
-                slice = std::min(slice, left);
+                last = left.count() <= 0;
+                slice = std::clamp(left, std::chrono::milliseconds{0}, slice);
             }
 
             HANDLE watched[2] = {input, static_cast<HANDLE>(bell_.waited())};
@@ -1110,7 +1111,7 @@ public:
                 break;
             }
 
-            if (ready == WAIT_FAILED) return made;
+            if (ready == WAIT_FAILED || last) return made;
 
             if (told_.has_value() && measured() != told_) return made;
         }
@@ -1125,17 +1126,9 @@ public:
 
         if (ready <= 0) return made;
 
-        if ((watched[2].revents & POLLIN) != 0) {
-            bell_.clear();
+        if ((watched[2].revents & POLLIN) != 0) bell_.clear();
 
-            return made;
-        }
-
-        if ((watched[1].revents & POLLIN) != 0) {
-            drain_pipe(heard_);
-
-            return made;
-        }
+        if ((watched[1].revents & POLLIN) != 0) drain_pipe(heard_);
 
         if ((watched[0].revents & POLLIN) == 0) return made;
 

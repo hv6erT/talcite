@@ -458,11 +458,12 @@ void Document::take_mouse(Press press, MouseButton button, Spot screen, Mods mod
     pointer_ = screen;
 
     // While something is carried the pointer carries it: a move is over the nodes under it, the
-    // release drops it, a press (whose release was lost) gives it up and goes on as a press, and
-    // the wheel turns what lies under it. Nothing else of the mouse is told meanwhile, so no click
-    // comes of a drag.
+    // release drops it, and the wheel turns what lies under it. A press, or a move with no button
+    // held, means that the release was lost: it gives the load up, dropping nothing, and goes on as
+    // it would without one. Nothing else of the mouse is told meanwhile, so no click comes of a
+    // drag.
     if (carrying_) {
-        if (press == Press::move) {
+        if (press == Press::move && button != MouseButton::none) {
             carry_over(screen);
 
             return;
@@ -499,9 +500,8 @@ void Document::take_mouse(Press press, MouseButton button, Spot screen, Mods mod
             return;
         }
 
-        if (press != Press::down) return;
-
         end_carrying(false);
+        pressing_ = MouseButton::none;
     }
 
     if (press == Press::down) captured_ = nullptr;
@@ -823,9 +823,12 @@ void Document::set_home(Executor* home) {
 
 // Tells the document that the terminal's window gained the focus or lost it (`WindowFocused`,
 // `WindowBlurred`), at the document itself: the window is the whole document's, not a node's.
-// While a drop is checked it waits for it (`queue_after_drop`).
+// What is carried is given up as the focus goes: a terminal without it tells no more of the mouse,
+// the release among it. While a drop is checked it waits for it (`queue_after_drop`).
 void Document::tell_window_focus(bool focused) {
     if (queue_after_drop([this, focused] { tell_window_focus(focused); })) return;
+
+    if (!focused && carrying_) end_carrying(false);
 
     if (focused) {
         WindowFocused made;

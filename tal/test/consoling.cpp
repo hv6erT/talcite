@@ -147,6 +147,24 @@ TRIAL("System console: an interruption while nobody hears ends the next hearing,
     SAME(console->hear(1s), std::string{"ab"});
 }
 
+// A caller with no time left hears what waits already, and nothing when nothing does; an
+// interruption at the same time hides none of it.
+TRIAL("System console: what waits is heard without any patience, an interruption or not") {
+    Piped input;
+    const std::shared_ptr<Console> console = Console::builtin();
+
+    SAME(console->hear(0ms), std::string{});
+
+    input.say("ab");
+
+    SAME(console->hear(0ms), std::string{"ab"});
+
+    input.say("cd");
+    console->interrupt();
+
+    SAME(console->hear(0ms), std::string{"cd"});
+}
+
 #endif
 
 }

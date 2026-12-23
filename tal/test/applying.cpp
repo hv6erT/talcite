@@ -109,6 +109,13 @@ protected:
     }
 };
 
+// A node that begins to carry something at once.
+class Lifting : public Node {
+public:
+    // Begins to carry a load without a name.
+    void lift() { start_carrying(std::make_shared<tal::Carried>()); }
+};
+
 // The red node with the focus and its caret in the third column of the first row, as an editor
 // would have it, in a shape that can be changed.
 class Pointed : public Red {
@@ -430,6 +437,48 @@ TRIAL("App: the mouse without SGR asks for drags and the decimal encoding, hover
     OUGHT(holds(on, "\x1b[?1000h\x1b[?1002h\x1b[?1015h\x1b[?1003h"));
     OUGHT(!holds(on, "\x1b[?1006h"));
     OUGHT(holds(off, "\x1b[?1003l\x1b[?1015l\x1b[?1002l\x1b[?1000l"));
+}
+
+// While the document carries something the terminal is asked for the moves with no button held too,
+// and only then: the first of them gives the load up, and the drags are asked for again. An
+// application that hovers has them all the time, so nothing is asked anew.
+TRIAL("App: a carrying asks for the moves with no button held, for as long as it lasts") {
+    for (const bool hovering : {false, true}) {
+        Rig rig;
+        Lifting& lifting = rig.document.children().add<Lifting>();
+        Setup wish;
+
+        wish.mouse = Mouse::sgr;
+        wish.hover = hovering;
+
+        App app{wish, rig.console(), rig.time()};
+
+        app.show(rig.document);
+
+        (void)app.turn();
+
+        rig.line->written.clear();
+        lifting.lift();
+
+        (void)app.turn();
+
+        SAME(holds(rig.line->written, "\x1b[?1003h"), !hovering);
+
+        rig.line->written.clear();
+        rig.line->replies.emplace_back("\x1b[<32;3;1M");
+
+        (void)app.turn();
+
+        OUGHT(rig.document.carried() != nullptr);
+        OUGHT(!holds(rig.line->written, "\x1b[?1003"));
+
+        rig.line->replies.emplace_back("\x1b[<35;4;1M");
+
+        (void)app.turn();
+
+        OUGHT(rig.document.carried() == nullptr);
+        SAME(holds(rig.line->written, "\x1b[?1003l\x1b[?1002h"), !hovering);
+    }
 }
 
 // Hovering adds to mouse reports that are on; without them nobody would send that motion.

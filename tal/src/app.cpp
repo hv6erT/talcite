@@ -953,8 +953,34 @@ struct App::Held {
     // returns.
     int away = 0;
 
+    // Whether the terminal reports the moves of the mouse with no button held because the document
+    // carries something (`follow_carrying`).
+    bool watching = false;
+
     // The settings the terminal is dressed with now.
-    [[nodiscard]] Sending dressing() const { return sending(compat, wish, cell); }
+    [[nodiscard]] Sending dressing() const {
+        Sending made = sending(compat, wish, cell);
+
+        made.hover = made.hover || watching;
+
+        return made;
+    }
+
+    // While the document carries something, the terminal is asked for every move of the mouse
+    // (?1003): a release it kept to itself then shows by the first move with no button held, which
+    // ends the carrying. Turning ?1003 off turns off all tracking of moves in xterm and Windows
+    // Terminal, so the drags (?1002) are asked for again behind it.
+    void follow_carrying() {
+        const bool now = onto != nullptr && onto->carried() != nullptr;
+
+        if (now == watching || away > 0) return;
+
+        watching = now;
+
+        if (!entered || wish.hover.value_or(false) || dressing().mouse == Mouse::none) return;
+
+        console->write(watching ? "\x1b[?1003h" : "\x1b[?1003l\x1b[?1002h");
+    }
 
     // Tells the decoder the cell its pixel reports count by, and whether it follows measurements.
     void tune_decoder() {
@@ -1462,6 +1488,8 @@ bool App::turn() {
     held.onto->ring();
 
     (void)held.loop.turn();
+
+    held.follow_carrying();
 
     if (held.onto != nullptr && (held.onto->due() || held.shifted)) draw();
 
