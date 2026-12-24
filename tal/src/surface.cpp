@@ -363,12 +363,17 @@ void Canvas::frame(Area part, const Lines& lines, const Look& look) {
             for (int y = from_y; y <= to_y; ++y) (void)put({x, y}, lines.upright, look);
 }
 
-// Marks the cells of `part` as showing the picture `one` (none for a mark of 0); their letters
-// stay for a terminal that shows no pictures, and for the picture while it is not seen whole. A
-// picture of a mark already shown takes its place in every cell showing it.
+// Marks the cells of `part` as showing the picture `one` (none for a mark of 0); their letters stay
+// for a terminal that shows no pictures, and for the picture while it is not seen whole. A picture
+// of a mark already shown takes its place in every cell showing it. A picture marked whole, all its
+// cells at once, is told where it stands on the surface (`Picture::at`), its cells outside the clip
+// counted, so that one seen in part shows the right part; one marked piece by piece is not.
 void Canvas::mark_picture(Area part, Picture one) {
     const Area cut_part = cut(part);
     const std::uint32_t mark = one.mark;
+
+    if (part.size == one.size) one.at = Spot{origin_.x + part.at.x, origin_.y + part.at.y};
+    else one.at.reset();
 
     if (mark != 0) {
         auto& held = onto_->pictures_[mark];

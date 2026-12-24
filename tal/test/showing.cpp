@@ -17,9 +17,11 @@
 
 #include "tal/testing.hpp"
 
-// Pictures on the terminal: `App` sends pixels only for a picture seen whole, a sixel after the
-// cells it lies on and only when they changed, a kitty picture sent once and then only placed and
-// taken away. The scripted console shows every byte, so one sees when a picture goes and when not.
+#include "sixeling.hpp"
+
+// Pictures on the terminal: a sixel goes after the cells it lies on, only where they changed, a
+// kitty picture goes once, when seen whole, and then is only placed and taken away. The scripted
+// console shows every byte, so one sees when a picture goes and when not.
 
 namespace {
 
@@ -83,6 +85,16 @@ const std::string kitty_send = "\x1b_Ga=t,";
     return std::make_shared<const Pixels>(tal::media::Size{width, height}, std::move(made));
 }
 
+// The sixel of 3 by 2 cells of 10 by 20 pixels, all red.
+[[nodiscard]] std::shared_ptr<const std::string> red_sixel() {
+    tal::Bytes made;
+
+    for (int at = 0; at < 30 * 40; ++at)
+        for (const std::uint8_t one : {255, 0, 0, 255}) made.push_back(static_cast<std::byte>(one));
+
+    return encoded(tal::sixeling::sixel(Pixels{tal::media::Size{30, 40}, {Still{made, std::chrono::milliseconds{0}}}}, 0));
+}
+
 // The kitty command that sends frame `still` of `pixels` in one piece under the mark `mark`.
 [[nodiscard]] std::string sent_whole(std::uint32_t mark, const Pixels& pixels, std::size_t still) {
     return "\x1b_Ga=t,f=32,s=" + std::to_string(pixels.size().width) + ",v=" + std::to_string(pixels.size().height) + ",i=" + std::to_string(mark) +
@@ -99,7 +111,8 @@ const std::string kitty_send = "\x1b_Ga=t,";
 std::string taken(std::uint32_t mark, char how = 'i') { return "\x1b_Ga=d,d=" + std::string(1, how) + ",i=" + std::to_string(mark) + ",q=2\x1b\\"; }
 
 // A node over the whole screen on a blue paper, with a 3 by 2 picture of characters (▒) at `at`
-// and letters elsewhere; the picture can be moved, covered, replaced, or given no bytes.
+// and letters elsewhere; the picture can be moved, covered, replaced, given no bytes, or bytes of
+// another size than its cells, which cannot be cut by them (`uneven`).
 class Framed : public Node {
 public:
     Spot at{2, 1};
@@ -107,6 +120,7 @@ public:
     std::uint32_t mark = 5;
     bool covered = false;
     bool bare = false;
+    bool uneven = false;
     bool blank = false;
     std::vector<tal::Area> shapes;
     std::string elsewhere = " ";
@@ -137,7 +151,7 @@ protected:
         for (int y = 0; y < size.high; ++y)
             for (int x = 0; x < size.wide; ++x) (void)onto.put({at.x + x, at.y + y}, blank && x == 2 && y == 1 ? " " : "▒", paper(200, 100, 0));
 
-        const Picture picture{mark, size, bare ? nullptr : encoded("\x1bP0;1;0q\"1;1;30;40#0;2;100;0;0\x1b\\"), bare ? nullptr : pixels, still};
+        const Picture picture{mark, size, bare ? nullptr : uneven ? encoded("\x1bP0;1;0q\"1;1;7;40#0;2;100;0;0\x1b\\") : red_sixel(), bare ? nullptr : pixels, still};
 
         if (shapes.empty()) onto.mark_picture({at, size}, picture);
 
@@ -263,9 +277,13 @@ TRIAL("App: a picture in a row going out again after a word the terminal counts 
 }
 
 // Covering and uncovering change one cell of one row, and yet every row of the picture goes out
-// again: whether it shows whole depends on all of them, and so do the blank cells under it.
-TRIAL("App: a covered picture goes back to characters, uncovered it gets its pixels anew") {
+// again when it cannot be cut: whether it shows whole depends on all of them, and so do the blank
+// cells under it.
+TRIAL("App: a covered picture that cannot be cut goes back to characters, uncovered it goes anew") {
     Rig rig;
+
+    rig.root.uneven = true;
+    rig.root.paint_again();
 
     (void)rig.drawn();
 
@@ -288,12 +306,50 @@ TRIAL("App: a covered picture goes back to characters, uncovered it gets its pix
     OUGHT(holds(back, "\x1b[3;3H"));
 }
 
+// A picture covered in part keeps its pixels in the cells still seen: covering sends the letter
+// alone, uncovering the pixels of that cell alone, in one part from its place, whose last band
+// reaches into the cell below. Covered from the start it goes in the parts seen.
+TRIAL("App: a picture covered in part stays in pixels, uncovered it gets those of the cell alone") {
+    Rig rig;
+
+    (void)rig.drawn();
+
+    rig.root.covered = true;
+    rig.root.paint_again({{3, 1}, {1, 1}});
+
+    const std::string hidden = rig.drawn();
+
+    OUGHT(holds(hidden, "x"));
+    OUGHT(!holds(hidden, "▒"));
+    OUGHT(!holds(hidden, sixel_head));
+
+    rig.root.covered = false;
+    rig.root.paint_again({{3, 1}, {1, 1}});
+
+    const std::string back = rig.drawn();
+
+    SAME(counted(back, sixel_head), std::size_t{1});
+    OUGHT(holds(back, "\x1b[2;4H" + sixel_head + "\"1;1;10;24"));
+
+    rig.root.covered = true;
+    rig.root.mark = 6;
+    rig.root.paint_again();
+
+    const std::string parts = rig.drawn();
+
+    OUGHT(!holds(parts, "▒"));
+    OUGHT(holds(parts, "\x1b[2;3H" + sixel_head + "\"1;1;10;24"));
+    OUGHT(holds(parts, "\x1b[2;5H" + sixel_head + "\"1;1;10;24"));
+    OUGHT(holds(parts, "\x1b[3;3H" + sixel_head + "\"1;1;30;16"));
+}
+
 // A blank cell of the picture, blank in characters too, is written again when the picture is
 // covered: the screen holds the picture's pixels there, which only writing the cell erases. The
 // picture's blank cells go out in the paper the cells had.
 TRIAL("App: a covered picture writes its blank cells again, and they go in the cells' paper") {
     Rig rig;
 
+    rig.root.uneven = true;
     rig.root.blank = true;
     rig.root.paint_again();
 

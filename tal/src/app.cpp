@@ -23,6 +23,7 @@
 #include "ending.hpp"
 #include "hexing.hpp"
 #include "palette.hpp"
+#include "sixeling.hpp"
 #include "telling.hpp"
 #include "unicode.hpp"
 
@@ -43,25 +44,45 @@ int ended_code(Ending why) {
 #endif
 }
 
-// A picture seen whole at `at`, with what it shows.
+// A picture shown in pixels at `at`, with what it shows and which of its cells are seen: a sign for
+// each by rows, `whole` when all are.
 struct Placement {
     Spot at;
     Picture picture;
+    std::vector<char> seen{};
+    bool whole = true;
+
+    // The cells of the screen it stands in, seen or not.
+    [[nodiscard]] Area area() const { return Area{at, picture.size}; }
+
+    // The place of the cell `where` of the screen among its own.
+    [[nodiscard]] std::size_t index(Spot where) const {
+        return static_cast<std::size_t>(where.y - at.y) * static_cast<std::size_t>(picture.size.wide) + static_cast<std::size_t>(where.x - at.x);
+    }
 };
 
 // Whether two placements are the same picture at the same cell.
 [[nodiscard]] bool same_place(const Placement& one, const Placement& two) { return one.picture.mark == two.picture.mark && one.at == two.at; }
 
-// A frame as it goes to the terminal: the document's surface, with the pictures it shows whole in
-// pixels. A picture is seen whole when every cell of its rectangle carries its mark and no cell
-// elsewhere does, and the rectangle lies within `room`; its cells then go out blank, with the paper
-// they had and the picture's mark, so that they never equal an ordinary cell and comparing frames
-// sees every change between the picture and characters. A picture covered in even one cell (by a
-// window, a menu, a shadow, the edge of a scroll) stays in characters, and its cells lose the mark,
-// for the same reason. Without pictures in pixels every cell goes out as it is, without a mark.
+// Whether `all` has the picture of `one` at its cell.
+[[nodiscard]] bool stands(const std::vector<Placement>& all, const Placement& one) {
+    return std::any_of(all.begin(), all.end(), [&one](const Placement& other) { return same_place(one, other); });
+}
+
+// A frame as it goes to the terminal: the document's surface, with its pictures in pixels where the
+// terminal shows them. The cells that show one go out blank, with the paper they had and the
+// picture's mark, so that they never equal an ordinary cell and comparing frames sees every change
+// between the picture and characters.
+//
+// A picture is seen whole when every cell of its rectangle carries its mark and no cell elsewhere
+// does. One covered in part (by a window, a menu, the name of what is carried, the edge of a
+// scroll) shows in pixels where it is seen when it is a sixel that can be cut by the `cell` and the
+// surface knows where it stands (`Picture::at`). Any other stays in characters, and its cells lose
+// the mark, and so does one with a cell seen outside `room`. Without pictures in pixels every cell
+// goes out as it is, without a mark.
 class Frame {
 public:
-    Frame(const Surface& made, Graphics kind, Area room) : made_(made), bare_(cells(made.size())) {
+    Frame(const Surface& made, Graphics kind, Area room, Size cell) : made_(made), bare_(cells(made.size())) {
         if (kind == Graphics::none) return;
 
         struct Found {
@@ -90,23 +111,33 @@ public:
                 ++one->second.many;
             }
 
-        pictured_ = !found.empty();
-
         for (const auto& [mark, one] : found) {
             const Picture* const shown = made.picture(mark);
 
-            if (shown == nullptr || one.bounds.size != shown->size) continue;
+            if (shown == nullptr || one.bounds.common(room) != one.bounds) continue;
 
-            if (one.many != static_cast<std::size_t>(shown->size.wide) * static_cast<std::size_t>(shown->size.high)) continue;
+            const std::size_t all = static_cast<std::size_t>(shown->size.wide) * static_cast<std::size_t>(shown->size.high);
+            const bool whole = one.bounds.size == shown->size && one.many == all;
 
-            if (one.bounds.common(room) != one.bounds) continue;
+            if (!whole) {
+                if (kind != Graphics::sixel || !shown->at || !shown->sixel) continue;
+
+                if (one.bounds.common(Area{*shown->at, shown->size}) != one.bounds || !sixeling::divisible(*shown->sixel, shown->size, cell)) continue;
+            }
 
             if (kind == Graphics::kitty && (!shown->pixels || shown->still >= shown->pixels->stills().size())) continue;
 
-            for (int y = one.bounds.at.y; y < one.bounds.at.y + one.bounds.size.high; ++y)
-                for (int x = one.bounds.at.x; x < one.bounds.at.x + one.bounds.size.wide; ++x) bare_[index({x, y})] = mark;
+            Placement placed{whole ? one.bounds.at : *shown->at, *shown, std::vector<char>(all, 0), whole};
 
-            placed_.push_back(Placement{one.bounds.at, *shown});
+            for (int y = one.bounds.at.y; y < one.bounds.at.y + one.bounds.size.high; ++y)
+                for (int x = one.bounds.at.x; x < one.bounds.at.x + one.bounds.size.wide; ++x) {
+                    if (made.at({x, y}).picture != mark) continue;
+
+                    bare_[index({x, y})] = mark;
+                    placed.seen[placed.index({x, y})] = 1;
+                }
+
+            placed_.push_back(std::move(placed));
         }
     }
 
@@ -114,7 +145,7 @@ public:
     [[nodiscard]] Size size() const { return made_.size(); }
 
     // The cell at `where` as it goes out: blank with its paper and the mark where a picture shows
-    // whole, otherwise the surface's cell without a picture.
+    // in pixels, otherwise the surface's cell without a picture.
     [[nodiscard]] Cell at(Spot where) const {
         const Cell& one = made_.at(where);
 
@@ -138,10 +169,7 @@ public:
     // The address of the link `link`.
     [[nodiscard]] std::string_view address(std::uint32_t link) const { return made_.address(link); }
 
-    // Whether a cell shows a picture, seen whole or not, where pictures go in pixels.
-    [[nodiscard]] bool pictured() const { return pictured_; }
-
-    // The pictures seen whole, in the order their first cells come.
+    // The pictures shown in pixels, in the order their first cells come.
     [[nodiscard]] const std::vector<Placement>& placed() const { return placed_; }
 
 private:
@@ -156,7 +184,6 @@ private:
     const Surface& made_;
     std::vector<std::uint32_t> bare_;
     std::vector<Placement> placed_;
-    bool pictured_ = false;
 };
 
 // What the terminal shows after the last frame, cell by cell, with the address of each link it
@@ -206,6 +233,19 @@ public:
 
             if (one.link != 0) shown_[one.link] = std::string{made.address(one.link)};
         }
+    }
+
+    // Forgets what stands in the cells of the picture `one`, which goes or moves: none of them is
+    // the same as any cell of a frame until it is written again, since its pixels are there.
+    void forget_picture(const Placement& one) {
+        const Area gone = one.area().common(Area{{0, 0}, size_});
+
+        for (int y = gone.at.y; y < gone.at.y + gone.size.high; ++y)
+            for (int x = gone.at.x; x < gone.at.x + gone.size.wide; ++x) {
+                Cell& held = cells_[static_cast<std::size_t>(y) * static_cast<std::size_t>(size_.wide) + static_cast<std::size_t>(x)];
+
+                if (held.picture == one.picture.mark) held = Cell{{}, {}, one.picture.mark, 0};
+            }
     }
 
 private:
@@ -362,6 +402,72 @@ void append_removal(std::uint32_t mark, bool forget, std::string& into) {
     into += "\x1b_Ga=d,d=";
     into += forget ? 'I' : 'i';
     into += ",i=" + std::to_string(mark) + ",q=2\x1b\\";
+}
+
+// The rectangles that hold the cells marked in `cells`, a sign for each cell of `size` by rows, and
+// no other: the runs of each row, joined downward where they are alike.
+[[nodiscard]] std::vector<Area> rectangles(const std::vector<char>& cells, Size size) {
+    std::vector<Area> made;
+
+    for (int y = 0; y < size.high; ++y)
+        for (int x = 0; x < size.wide;) {
+            const auto marked = [&](int column) { return cells[static_cast<std::size_t>(y) * static_cast<std::size_t>(size.wide) + static_cast<std::size_t>(column)] != 0; };
+
+            if (!marked(x)) {
+                ++x;
+
+                continue;
+            }
+
+            const int from = x;
+
+            while (x < size.wide && marked(x)) ++x;
+
+            const auto above = std::find_if(made.begin(), made.end(), [&](const Area& one) {
+                return one.at.x == from && one.size.wide == x - from && one.at.y + one.size.high == y;
+            });
+
+            if (above != made.end()) ++above->size.high;
+            else made.push_back(Area{{from, y}, {x - from, 1}});
+        }
+
+    return made;
+}
+
+// Appends the pixels of the sixel `one` over its cells marked in `stale`, a sign for each by rows,
+// which the terminal shows without them, on a screen that takes sixels within `room`. The whole
+// sequence goes when all of the picture is seen and most of it is stale, or when its parts would
+// come out no shorter; otherwise only the parts, so that a small thing passing over a large picture
+// costs what it uncovers.
+void append_sixel(const Placement& one, const std::vector<char>& stale, Area room, Size cell, std::string& into) {
+    const std::string& sixel = *one.picture.sixel;
+    const Size size = one.picture.size;
+    const auto many = static_cast<std::size_t>(std::count_if(stale.begin(), stale.end(), [](char sign) { return sign != 0; }));
+    std::string parts;
+
+    if (many == 0) return;
+
+    if (!one.whole || (many * 2 <= stale.size() && sixeling::divisible(sixel, size, cell))) {
+        const Area screen{{room.at.x - one.at.x, room.at.y - one.at.y}, room.size};
+
+        for (const Area& part : rectangles(stale, size)) {
+            const sixeling::Cutting cutting = sixeling::cut_out(sixel, size, cell, part, one.seen, screen);
+
+            if (cutting.said.empty()) continue;
+
+            append_jump({one.at.x + part.at.x, one.at.y + cutting.row}, parts);
+            parts += cutting.said;
+        }
+
+        if (!one.whole || parts.size() < sixel.size()) {
+            into += parts;
+
+            return;
+        }
+    }
+
+    append_jump(one.at, into);
+    into += sixel;
 }
 
 // The longest address that goes to the terminal as a hyperlink, in bytes once escaped. Terminals
@@ -749,14 +855,15 @@ struct Pen {
     // possible; returns whether it did. A cursor jump costs several bytes, a character one. A short
     // gap between changed cells is cheaper to rewrite than to jump over, provided the rewritten
     // cells come out exactly as they already are: the same look and the same hyperlink as the
-    // current ones, no double-width character and nothing that is only its continuation.
+    // current ones, no double-width character and nothing that is only its continuation, and no
+    // picture, whose pixels writing the cell would erase.
     [[nodiscard]] bool bridged(int y, int from, int upto) const {
         if (upto - from > nearby) return false;
 
         for (int x = from; x < upto; ++x) {
             const Cell& one = made.at({x, y});
 
-            if (one.cluster.empty() || (x + 1 < made.size().wide && made.at({x + 1, y}).cluster.empty())) return false;
+            if (one.picture != 0 || one.cluster.empty() || (x + 1 < made.size().wide && made.at({x + 1, y}).cluster.empty())) return false;
 
             if (!(one.look == now) || known.of(one) != linked) return false;
         }
@@ -934,6 +1041,9 @@ struct App::Held {
     std::optional<Caret> shaped = usual;
 
     Size size{80, 25};
+
+    // The sixels standing after the last frame.
+    std::vector<Placement> sixels;
 
     // The kitty pictures standing after the last frame, and the frames whose pixels the terminal
     // holds under their marks, as long as someone here still holds them too.
@@ -1212,14 +1322,15 @@ void App::set_title(std::string_view said) {
 // Draws a frame of the document shown, which `turn` has checked: the document makes it, and only
 // the difference from the screen goes to the terminal, in a single write.
 //
-// Pictures go after the cells. A sixel lies on the cells under it and goes when one of its cells
-// changed (it is new, moved, another frame of an animation, uncovered, the screen cleared) or went
-// out again with the rest of its row: writing a cell erases the pixels under it, so the cells go
-// first and the picture over them. Its rectangle keeps off the last row, since after a sixel the
-// terminal moves the cursor below it, and below the last row there is only scrolling. A kitty
-// picture is no part of the text, so what decides is what stands: one gone or moved is taken away
-// before the cells, one new placed after them, its frame sent first when the terminal does not
-// hold it yet, and the terminal forgets a frame once nobody here holds its pixels.
+// Pictures go after the cells. A sixel lies on the cells under it, and writing a cell erases the
+// pixels under it, so the cells go first and the pixels over them: of every cell the picture is
+// seen in when it is new, moved or another frame of an animation, otherwise only of the cells
+// written now (uncovered, or gone out again with the rest of their row). It keeps off the last row,
+// since after a sixel the terminal moves the cursor below it, and below the last row there is only
+// scrolling. A kitty picture is no part of the text, so what decides is what stands: one gone or
+// moved is taken away before the cells, one new placed after them, its frame sent first when the
+// terminal does not hold it yet, and the terminal forgets a frame once nobody here holds its
+// pixels.
 void App::draw() {
     Held& held = *held_;
 
@@ -1227,7 +1338,8 @@ void App::draw() {
     const Surface& surface = held.onto->make_frame();
     const Size size = surface.size();
     const Graphics kind = held.able.graphics == Graphics::sixel && (held.able.cell.wide <= 0 || held.able.cell.high <= 0) ? Graphics::none : held.able.graphics;
-    const Frame made{surface, kind, Area{{0, 0}, {size.wide, kind == Graphics::sixel ? size.high - 1 : size.high}}};
+    const Area room{{0, 0}, {size.wide, kind == Graphics::sixel ? size.high - 1 : size.high}};
+    const Frame made{surface, kind, room, held.able.cell};
     std::string into;
 
     held.framed = held.onto->framed();
@@ -1241,6 +1353,7 @@ void App::draw() {
         if (!held.placed.empty()) into += "\x1b_Ga=d,d=a,q=2\x1b\\";
 
         held.placed.clear();
+        held.sixels.clear();
 
         into += "\x1b[0m\x1b[2J";
 
@@ -1255,22 +1368,39 @@ void App::draw() {
 
     for (const Placement& one : made.placed()) (kind == Graphics::sixel ? sixels : kitties).push_back(one);
 
-    // Whether a picture shows whole depends on all its rows, and so do the cells made blank for it,
-    // whichever rows were painted; with pictures every row is compared.
+    // The rows that may differ from the screen: those painted, and those of a picture that came,
+    // went or moved, since how all its cells go out hangs on it, whichever of them were painted.
     std::vector<int> rows;
 
-    if (reset || held.framed != before + 1 || made.pictured()) {
+    const auto take_rows = [&rows, size](const Area& one) {
+        for (int y = std::max(one.at.y, 0); y < std::min(one.at.y + one.size.high, size.high); ++y) rows.push_back(y);
+    };
+
+    // Those of the pictures of `some` that do not stand among `others`.
+    const auto take_changed = [&take_rows](const std::vector<Placement>& some, const std::vector<Placement>& others) {
+        for (const Placement& one : some)
+            if (!stands(others, one)) take_rows(one.area());
+    };
+
+    for (const Placement& one : held.sixels)
+        if (!stands(sixels, one)) held.standing.forget_picture(one);
+
+    if (reset || held.framed != before + 1) {
         for (int y = 0; y < made.size().high; ++y) rows.push_back(y);
     } else {
-        for (const Area& one : surface.damaged())
-            for (int y = one.at.y; y < one.at.y + one.size.high; ++y) rows.push_back(y);
+        for (const Area& one : surface.damaged()) take_rows(one);
+
+        take_changed(sixels, held.sixels);
+        take_changed(held.sixels, sixels);
+        take_changed(kitties, held.placed);
+        take_changed(held.placed, kitties);
 
         std::sort(rows.begin(), rows.end());
         rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
     }
 
     for (const Placement& one : held.placed)
-        if (std::none_of(kitties.begin(), kitties.end(), [&one](const Placement& kept) { return same_place(one, kept); })) append_removal(one.picture.mark, false, into);
+        if (!stands(kitties, one)) append_removal(one.picture.mark, false, into);
 
     Addresses known{made, held.able.links};
     Pen pen{made, known, held.able.colors, into, held.now, held.at, held.linked};
@@ -1286,25 +1416,30 @@ void App::draw() {
         held.linked = 0;
     }
 
-    std::erase_if(sixels, [&](const Placement& one) {
-        for (int y = one.at.y; y < one.at.y + one.picture.size.high; ++y)
-            for (int x = one.at.x; x < one.at.x + one.picture.size.wide; ++x)
-                if (!held.standing.shows(made, {x, y}) || x >= covered[static_cast<std::size_t>(y)]) return false;
-
-        return true;
-    });
-
     for (const Placement& one : sixels) {
         if (!one.picture.sixel) continue;
 
-        append_jump(one.at, into);
+        std::vector<char> stale = one.seen;
 
-        into += *one.picture.sixel;
-        held.at = Spot{-1, -1};
+        if (stands(held.sixels, one)) {
+            const Area on = one.area().common(room);
+
+            for (int y = on.at.y; y < on.at.y + on.size.high; ++y)
+                for (int x = on.at.x; x < on.at.x + on.size.wide; ++x)
+                    if (char& sign = stale[one.index({x, y})]; sign != 0 && x < covered[static_cast<std::size_t>(y)] && held.standing.shows(made, {x, y})) sign = 0;
+        }
+
+        const std::size_t written = into.size();
+
+        append_sixel(one, stale, room, held.able.cell, into);
+
+        if (into.size() != written) held.at = Spot{-1, -1};
     }
 
+    held.sixels = std::move(sixels);
+
     for (const Placement& one : kitties) {
-        if (std::any_of(held.placed.begin(), held.placed.end(), [&one](const Placement& was) { return same_place(was, one); })) continue;
+        if (stands(held.placed, one)) continue;
 
         if (std::none_of(held.sent.begin(), held.sent.end(), [&one](const auto& was) { return was.first == one.picture.mark; })) {
             append_kitty_frame(one.picture, into);

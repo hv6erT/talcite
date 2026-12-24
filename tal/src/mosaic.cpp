@@ -436,13 +436,17 @@ void draw_mosaic(Canvas& into, Spot at, const media::Pixels& one, std::size_t st
 
     if (columns <= 0 || rows <= 0) return;
 
+    // Only the cells this frame paints are made: something small passing over a large picture has a
+    // few of its cells painted again, not all.
+    const Area part = Area{at, {columns, rows}}.common(into.seen());
+
     const Bytes& bytes = one.stills()[still].rgba;
     const std::size_t much = static_cast<std::size_t>(step.wide) * static_cast<std::size_t>(step.high);
     const bool mono = colors == Colors::mono;
     const Ink ink = mono ? inked(bytes) : Ink{};
 
-    for (int row = 0; row < rows; ++row) {
-        for (int column = 0; column < columns; ++column) {
+    for (int row = part.at.y - at.y; row < part.at.y - at.y + part.size.high; ++row) {
+        for (int column = part.at.x - at.x; column < part.at.x - at.x + part.size.wide; ++column) {
             std::array<Heap, 64> parts;
             std::array<bool, 64> covered{};
             Heap whole;

@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@ struct Picture {
     std::shared_ptr<const media::Pixels> pixels{};
     std::size_t still = 0;
     std::shared_ptr<const std::string> coded{};
+    std::optional<Spot> at{};
 };
 
 class Canvas;

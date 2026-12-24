@@ -376,3 +376,32 @@ TRIAL("Mosaic: palettes draw like full color") {
 
     for (const Colors colors : {Colors::palette, Colors::ansi}) SAME(one(held({2, 3}, bytes), Blocks::sextants, {}, colors, true).cell, full.cell);
 }
+
+// Drawn on a part of its cells only, as when a few of them are painted again, a picture gives there
+// what it gives drawn whole, and nothing beside; a part past its edges, or off it, among them.
+TRIAL("Mosaic: a part of the cells is drawn as in the whole") {
+    const Shape size{16, 18};
+    std::vector<std::uint8_t> bytes = flat(size, 0, 0, 0);
+
+    for (std::size_t at = 0; at < bytes.size(); ++at) bytes[at] = static_cast<std::uint8_t>(at % 4 == 3 ? (at % 28 == 3 ? 0 : 255) : at * 37 % 251);
+
+    const Pixels picture = held(size, bytes);
+    Surface whole{{12, 10}};
+
+    whole.canvas({{0, 0}, {12, 10}}).fill({{0, 0}, {12, 10}}, papered(below));
+
+    const Surface plain = whole;
+    tal::Canvas onto = whole.canvas({{0, 0}, {12, 10}});
+
+    draw_mosaic(onto, {2, 1}, picture, 0, Blocks::sextants);
+
+    for (const tal::Area part : {tal::Area{{4, 2}, {3, 1}}, tal::Area{{0, 0}, {4, 3}}, tal::Area{{8, 5}, {4, 5}}, tal::Area{{0, 8}, {12, 2}}, tal::Area{{10, 0}, {2, 10}}}) {
+        Surface made = plain;
+        tal::Canvas some = made.canvas(part);
+
+        draw_mosaic(some, {2 - part.at.x, 1 - part.at.y}, picture, 0, Blocks::sextants);
+
+        for (int y = 0; y < 10; ++y)
+            for (int x = 0; x < 12; ++x) SAME(made.at({x, y}), (part.contains({x, y}) ? whole : plain).at({x, y}));
+    }
+}
