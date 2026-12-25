@@ -168,6 +168,10 @@ void remove_folder_at(const path& where);
 
 [[nodiscard]] path trashed_at(const path& where);
 
+#ifndef _WIN32
+[[nodiscard]] path reserved_in_trash_at(const path& where, bool at_home);
+#endif
+
 void forget_trashed_at(const path& kept);
 
 [[nodiscard]] std::vector<Thrown> thrown_at();

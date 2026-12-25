@@ -25,7 +25,9 @@
 #include "elevating.hpp"
 #include "framing.hpp"
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -35,8 +37,9 @@
 // TOKEN`. It connects to the program's local socket, refuses a listener that is not the program
 // (another process; under pkexec also a socket outside a folder of the person who asked), greets
 // with the token, and then does on the disk what the program asks (`elevating`), each request on
-// its own, cancelled or held when told, a copy or a move telling how far it came. When the
-// connection ends it ends too, so that nothing with those rights outlives the program.
+// its own, cancelled or held when told, a copy or a move telling how far it came, and holds the
+// files it opened until they are shut. When the connection ends it ends too, so that nothing with
+// those rights outlives the program; a file it was still making then goes.
 
 using namespace std::chrono_literals;
 
@@ -50,10 +53,56 @@ using tal::elevating::Sort;
 
 namespace {
 
+#ifdef _WIN32
+
+// Whom the process `process` runs as (TOKEN_USER); empty when the system refuses it.
+[[nodiscard]] std::vector<std::byte> person_of(HANDLE process) {
+    HANDLE token = nullptr;
+
+    if (process == nullptr || OpenProcessToken(process, TOKEN_QUERY, &token) == FALSE) return {};
+
+    DWORD needed = 0;
+
+    (void)GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+
+    std::vector<std::byte> made(needed);
+
+    if (needed == 0 || GetTokenInformation(token, TokenUser, made.data(), needed, &needed) == FALSE) made.clear();
+
+    CloseHandle(token);
+
+    return made;
+}
+
+// Whether the process `program` runs as the same person as we do: UAC also takes the password of
+// another account, whose recycle bin is its own.
+[[nodiscard]] bool same_person(std::uint32_t program) {
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, program);
+    const std::vector<std::byte> theirs = person_of(process);
+    const std::vector<std::byte> ours = person_of(GetCurrentProcess());
+
+    if (process != nullptr) CloseHandle(process);
+
+    return !theirs.empty() && !ours.empty() && EqualSid(reinterpret_cast<const TOKEN_USER*>(theirs.data())->User.Sid, reinterpret_cast<const TOKEN_USER*>(ours.data())->User.Sid) != FALSE;
+}
+
+#else
+
+// Beside Windows the program keeps the records of the person's trash itself and asks for a move:
+// thrown by us, an entry would go to the trash of the administrator.
+[[nodiscard]] bool same_person(std::uint32_t program) {
+    (void)program;
+
+    return false;
+}
+
+#endif
+
 // What the program asks for, the requests under way, and what goes back to it.
 class Serving : public std::enable_shared_from_this<Serving> {
 public:
-    Serving(tal::Stream stream, tal::Port<tal::fs::Files> disk) : stream_(std::move(stream)), disk_(std::move(disk)), unframing_("The program", tal::elevating::widest + tal::framing::head) {}
+    Serving(tal::Stream stream, tal::Port<tal::fs::Files> disk, std::uint32_t program)
+        : stream_(std::move(stream)), disk_(std::move(disk)), program_(program), unframing_("The program", tal::elevating::widest + tal::framing::head) {}
 
     Serving(const Serving&) = delete;
     Serving& operator=(const Serving&) = delete;
@@ -63,7 +112,17 @@ public:
     void send(Sort sort, std::uint32_t id, Bytes payload);
 
 private:
+    struct Held {
+        tal::fs::File file;
+        Path where;
+        bool making = false;
+    };
+
     void take(tal::framing::Frame frame);
+
+    [[nodiscard]] const tal::fs::File& held(std::uint64_t number) const;
+
+    [[nodiscard]] static Task<void> abandon(std::shared_ptr<Serving> self);
 
     [[nodiscard]] static Task<void> answer(std::shared_ptr<Serving> self, Sort sort, std::uint32_t id, tal::elevating::Request request);
 
@@ -75,9 +134,12 @@ private:
 
     tal::Stream stream_;
     tal::Port<tal::fs::Files> disk_;
+    std::uint32_t program_;
     tal::framing::Unframing unframing_;
     std::map<std::uint32_t, Pending<void>> cancels_;
     std::map<std::uint32_t, std::shared_ptr<tal::Pause>> pauses_;
+    std::map<std::uint64_t, Held> files_;
+    std::uint64_t next_file_ = 1;
     std::deque<Bytes> outgoing_;
     bool writing_ = false;
     Scope works_;
@@ -104,6 +166,40 @@ Task<void> Serving::serve(std::shared_ptr<Serving> self) {
 
     self->works_.cancel();
     self->stream_.close();
+
+    Task<void> abandoning = abandon(self);
+
+    co_await std::move(abandoning);
+}
+
+// Lets the files still open go, those being made with what was written of them: the program that
+// made them can finish them no more, nor take them away.
+Task<void> Serving::abandon(std::shared_ptr<Serving> self) {
+    std::map<std::uint64_t, Held> left = std::move(self->files_);
+
+    self->files_.clear();
+
+    for (auto& [number, one] : left) {
+        one.file.close();
+
+        if (!one.making) continue;
+
+        try {
+            Task<void> removing = self->disk_->remove(one.where);
+
+            co_await std::move(removing);
+        } catch (const Trouble&) {
+        }
+    }
+}
+
+// The file opened under `number`. Throws `Trouble` missing when none is.
+const tal::fs::File& Serving::held(std::uint64_t number) const {
+    const auto found = files_.find(number);
+
+    if (found == files_.end()) throw Trouble{tal::Kind::missing, "The helper has no such file open."};
+
+    return found->second.file;
 }
 
 // Takes the frame `frame`: a request begins (`answer`), a cancel ends one, hold and release pause
@@ -128,6 +224,14 @@ void Serving::take(tal::framing::Frame frame) {
     }
 
     tal::elevating::Request request = tal::elevating::request_of(sort, frame.payload);
+
+    // Shut at once, in the order the program asks: what it asks next may be about that very file.
+    if (sort == Sort::shut) {
+        files_.erase(request.file);
+        send(Sort::done, frame.id, {});
+
+        return;
+    }
 
     if (cancels_.contains(frame.id)) throw Trouble{tal::Kind::malformed, "The program broke the protocol: a request of a number under way."};
 
@@ -160,7 +264,9 @@ Task<void> Serving::answer(std::shared_ptr<Serving> self, Sort sort, std::uint32
 }
 
 // Does the request `id` of `sort` on the disk and answers it: done, its entry, entries or volume,
-// or the trouble met. A copy or a move tells how far it came on the way, and rests while held.
+// the file opened, a piece of it or its size, or the trouble met. It throws only into the trash of
+// the person who runs the program (`same_person`): of another it would be out of sight. A copy or a
+// move tells how far it came on the way, and rests while held.
 Task<void> Serving::carry_out(std::shared_ptr<Serving> self, Sort sort, std::uint32_t id, tal::elevating::Request request) {
     const auto progress = std::make_shared<tal::Progress>();
     const std::shared_ptr<tal::Pause> pause = self->pauses_.at(id);
@@ -249,6 +355,66 @@ Task<void> Serving::carry_out(std::shared_ptr<Serving> self, Sort sort, std::uin
 
                 answered = Sort::volume;
                 reply = tal::elevating::volume_said(found);
+
+                break;
+            }
+            case Sort::open: {
+                Task<tal::fs::File> opening = disk->open(request.first, request.mode);
+                tal::fs::File file = co_await std::move(opening);
+                const std::uint64_t number = self->next_file_++;
+
+                self->files_.emplace(number, Held{std::move(file), request.first, request.mode == tal::fs::Mode::exclusive});
+                answered = Sort::opened;
+                reply = tal::elevating::number_said(number);
+
+                break;
+            }
+            case Sort::read: {
+                const tal::fs::File file = self->held(request.file);
+                Task<Bytes> reading = file.read(request.at, static_cast<std::size_t>(request.most));
+                const Bytes piece = co_await std::move(reading);
+
+                answered = Sort::piece;
+                reply = tal::elevating::piece_said(piece);
+
+                break;
+            }
+            case Sort::fill: {
+                const tal::fs::File file = self->held(request.file);
+                Task<void> filling = file.write(request.at, std::move(request.bytes));
+
+                co_await std::move(filling);
+
+                break;
+            }
+            case Sort::size: {
+                const tal::fs::File file = self->held(request.file);
+                Task<std::uint64_t> sizing = file.size();
+
+                answered = Sort::sized;
+                reply = tal::elevating::number_said(co_await std::move(sizing));
+
+                break;
+            }
+            case Sort::flush: {
+                const tal::fs::File file = self->held(request.file);
+                Task<void> flushing = file.flush();
+
+                co_await std::move(flushing);
+
+                break;
+            }
+            case Sort::trash: {
+                if (!same_person(self->program_)) throw Trouble{tal::Kind::unsupported, "The trash here is another person's.", request.first.text()};
+
+                Task<tal::fs::Trashed> throwing = disk->trash(request.first);
+                const tal::fs::Trashed thrown = co_await std::move(throwing);
+                std::optional<tal::fs::Entry> kept;
+
+                if (!thrown.kept.empty()) kept = tal::fs::Entry{.where = thrown.kept};
+
+                answered = Sort::entry;
+                reply = tal::elevating::entry_said(kept);
 
                 break;
             }
@@ -413,7 +579,7 @@ Task<int> run(Told told) {
         co_return 2;
     }
 
-    const auto serving = std::make_shared<Serving>(std::move(connection.stream), tal::Port<tal::fs::Files>{tal::fs::Files::builtin()});
+    const auto serving = std::make_shared<Serving>(std::move(connection.stream), tal::Port<tal::fs::Files>{tal::fs::Files::builtin()}, told.parent);
     const tal::elevating::Hello hello{tal::elevating::version, told.token};
 
     serving->send(Sort::hello, 0, tal::elevating::greeted(hello));

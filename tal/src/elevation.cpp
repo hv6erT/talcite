@@ -25,6 +25,8 @@
 #include "elevating.hpp"
 #include "framing.hpp"
 #include "hexing.hpp"
+#include "platform/core.hpp"
+#include "platform/offload.hpp"
 
 #ifdef _WIN32
 
@@ -32,8 +34,6 @@
 
 #include <objbase.h>
 #include <shellapi.h>
-
-#include "platform/offload.hpp"
 
 #else
 
@@ -84,6 +84,8 @@ public:
     [[nodiscard]] Task<Reply> asked(Sort sort, Bytes payload, Progress* progress, Pause* pause, bool held);
 
     [[nodiscard]] Task<void> ended();
+
+    void shut(std::uint64_t file);
 
     void close() { stream_.close(); }
 
@@ -180,6 +182,14 @@ Task<void> Helper::ended() {
     co_await std::move(waited);
 }
 
+// Tells the helper to shut the file `file`; nothing waits for its answer.
+void Helper::shut(std::uint64_t file) {
+    elevating::Request request;
+
+    request.file = file;
+    send(Sort::shut, next_++, elevating::asked(Sort::shut, request));
+}
+
 // Reads the frames of the helper until the connection ends or breaks, every answer to its request;
 // then whatever waits learns that the helper has ended.
 Task<void> Helper::read_on(std::shared_ptr<Helper> self) {
@@ -252,8 +262,8 @@ void Helper::send(Sort sort, std::uint32_t id, Bytes payload) {
 }
 
 // Takes the frame `frame` of the helper: its hello, the progress of a request or its answer. An
-// answer to a request taken back is dropped. Throws `Trouble` malformed for a frame the program
-// never asks for.
+// answer to a request taken back is dropped, a file it opened shut. Throws `Trouble` malformed for
+// a frame the program never asks for.
 void Helper::take(framing::Frame frame) {
     const auto sort = static_cast<Sort>(frame.sort);
 
@@ -281,10 +291,15 @@ void Helper::take(framing::Frame frame) {
         return;
     }
 
-    if (sort != Sort::done && sort != Sort::failed && sort != Sort::entry && sort != Sort::entries && sort != Sort::volume)
+    if (sort != Sort::done && sort != Sort::failed && sort != Sort::entry && sort != Sort::entries && sort != Sort::volume && sort != Sort::opened &&
+        sort != Sort::piece && sort != Sort::sized)
         throw Trouble{Kind::malformed, "The helper broke the protocol: an answer of no name."};
 
-    if (found == waiting_.end()) return;
+    if (found == waiting_.end()) {
+        if (sort == Sort::opened) shut(elevating::number_of(frame.payload));
+
+        return;
+    }
 
     Pending<Reply> reply = found->second.reply;
 
@@ -328,32 +343,122 @@ void expect(const Reply& reply, Sort wanted) {
     if (reply.sort != wanted) throw Trouble{Kind::malformed, "The helper broke the protocol: an answer of another sort."};
 }
 
-// The files of the helper: the changes, and the looks that go with them, made with its rights.
-// Reading, listing and watching are not its work. Each request is put together at once, before
-// anything waits, so that the paths it was given by reference may go.
+// A request about the open file `file`.
+[[nodiscard]] elevating::Request about(std::uint64_t file) {
+    elevating::Request made;
+
+    made.file = file;
+
+    return made;
+}
+
+// A file the helper holds open: read and written through it a piece at a time, and shut there once
+// it is let go.
+class Lent : public Opened {
+public:
+    Lent(std::shared_ptr<Helper> helper, std::uint64_t file) : helper_(std::move(helper)), file_(file) {}
+
+    ~Lent() override { helper_->shut(file_); }
+
+    // At most `most` bytes from `at`, fewer only at the end.
+    [[nodiscard]] Task<Bytes> read(std::uint64_t at, std::size_t most) override {
+        return [](std::shared_ptr<Helper> helper, std::uint64_t file, std::uint64_t from, std::size_t left) -> Task<Bytes> {
+            Bytes made;
+
+            while (left > 0) {
+                elevating::Request request = about(file);
+
+                request.at = from + made.size();
+                request.most = std::min(left, elevating::portion);
+
+                const auto wanted = static_cast<std::size_t>(request.most);
+                Task<Reply> asking = helper->asked(Sort::read, elevating::asked(Sort::read, request), nullptr, nullptr, false);
+                const Reply reply = co_await std::move(asking);
+
+                expect(reply, Sort::piece);
+
+                const Bytes piece = elevating::piece_of(reply.payload);
+
+                made.insert(made.end(), piece.begin(), piece.end());
+                left -= std::min(left, piece.size());
+
+                if (piece.size() < wanted) break;
+            }
+
+            co_return made;
+        }(helper_, file_, at, most);
+    }
+
+    // Writes `what` at `at`, or at the end when appending.
+    [[nodiscard]] Task<void> write(std::uint64_t at, Bytes what) override {
+        return [](std::shared_ptr<Helper> helper, std::uint64_t file, std::uint64_t from, Bytes bytes) -> Task<void> {
+            for (std::size_t put = 0; put < bytes.size() || put == 0; put += elevating::portion) {
+                const std::size_t much = std::min(bytes.size() - put, elevating::portion);
+                elevating::Request request = about(file);
+
+                request.at = from + put;
+                request.bytes.assign(bytes.begin() + static_cast<std::ptrdiff_t>(put), bytes.begin() + static_cast<std::ptrdiff_t>(put + much));
+
+                Task<Reply> asking = helper->asked(Sort::fill, elevating::asked(Sort::fill, request), nullptr, nullptr, false);
+                const Reply reply = co_await std::move(asking);
+
+                expect(reply, Sort::done);
+            }
+        }(helper_, file_, at, std::move(what));
+    }
+
+    // The size of the file now.
+    [[nodiscard]] Task<std::uint64_t> size() override {
+        return [](std::shared_ptr<Helper> helper, std::uint64_t file) -> Task<std::uint64_t> {
+            Task<Reply> asking = helper->asked(Sort::size, elevating::asked(Sort::size, about(file)), nullptr, nullptr, false);
+            const Reply reply = co_await std::move(asking);
+
+            expect(reply, Sort::sized);
+
+            co_return elevating::number_of(reply.payload);
+        }(helper_, file_);
+    }
+
+    // Waits until what was written is on the medium.
+    [[nodiscard]] Task<void> flush() override {
+        return [](std::shared_ptr<Helper> helper, std::uint64_t file) -> Task<void> {
+            Task<Reply> asking = helper->asked(Sort::flush, elevating::asked(Sort::flush, about(file)), nullptr, nullptr, false);
+            const Reply reply = co_await std::move(asking);
+
+            expect(reply, Sort::done);
+        }(helper_, file_);
+    }
+
+private:
+    std::shared_ptr<Helper> helper_;
+    std::uint64_t file_;
+};
+
+// The files of the helper: what changes the disk is made with its rights, what only reads it goes
+// as the person, on the disk of our own process, which reaches what the helper may not (a drive
+// mapped by the person, a share mounted for them alone); a look, a walk or a volume refused to the
+// person is asked of the helper too. What is thrown away goes to the trash of the person, never of
+// the administrator. Each request is put together at once, before anything waits, so that the
+// paths it was given by reference may go.
 class Lifted : public Files {
 public:
     explicit Lifted(std::shared_ptr<Helper> helper) : helper_(std::move(helper)) {}
 
     [[nodiscard]] std::string_view name() const override { return "elevated"; }
 
-    [[nodiscard]] Task<std::vector<Entry>> list(const Path& folder) override {
-        return refused<std::vector<Entry>>(Trouble{Kind::unsupported, "The helper with the rights of an administrator does not list folders.", folder.text()});
-    }
+    [[nodiscard]] Task<std::vector<Entry>> list(const Path& folder) override { return own_->list(folder); }
 
-    [[nodiscard]] Task<std::vector<Entry>> walk(const Path& folder) override { return walked(helper_, single(folder)); }
+    [[nodiscard]] Listing listing(const Path& folder, std::size_t most) override { return own_->listing(folder, most); }
 
-    [[nodiscard]] Task<std::optional<Entry>> look(const Path& one) override { return looked(helper_, single(one)); }
+    [[nodiscard]] Task<std::vector<Entry>> walk(const Path& folder) override { return walked(own_, helper_, folder); }
 
-    [[nodiscard]] Task<std::optional<Bytes>> read(const Path& file, Range part) override {
-        (void)part;
+    [[nodiscard]] Task<std::optional<Entry>> look(const Path& one) override { return looked(own_, helper_, one); }
 
-        return refused<std::optional<Bytes>>(Trouble{Kind::unsupported, "The helper with the rights of an administrator does not read files.", file.text()});
-    }
+    [[nodiscard]] Task<std::optional<Bytes>> read(const Path& file, Range part) override { return own_->read(file, part); }
 
     [[nodiscard]] Task<void> write(const Path& file, Bytes what, Writing how) override {
         if (what.size() > elevating::widest - 4096)
-            return refused<void>(Trouble{Kind::unsupported, "Too much to write through the helper with the rights of an administrator.", file.text()});
+            return refused<void>(Trouble{Kind::unsupported, "Too much to write at once through the helper with the rights of an administrator.", file.text()});
 
         elevating::Request request = single(file);
 
@@ -364,9 +469,13 @@ public:
     }
 
     [[nodiscard]] Task<File> open(const Path& file, Mode how) override {
-        (void)how;
+        if (how == Mode::read) return own_->open(file, how);
 
-        return refused<File>(Trouble{Kind::unsupported, "The helper with the rights of an administrator does not open files.", file.text()});
+        elevating::Request request = single(file);
+
+        request.mode = how;
+
+        return opened(helper_, std::move(request));
     }
 
     [[nodiscard]] Task<void> make(const Path& folder) override { return done(helper_, Sort::make, single(folder), nullptr, nullptr); }
@@ -390,7 +499,7 @@ public:
     }
 
     [[nodiscard]] Task<void> remove(const Path& what, Removing how) override {
-        if (how.trash) return refused<void>(Trouble{Kind::unsupported, "The helper with the rights of an administrator does not use the trash.", what.text()});
+        if (how.trash) return thrown_off(helper_, what);
 
         elevating::Request request = single(what);
 
@@ -398,6 +507,16 @@ public:
 
         return done(helper_, Sort::remove, std::move(request), nullptr, nullptr);
     }
+
+    [[nodiscard]] Task<Trashed> trash(const Path& what) override { return thrown(helper_, what); }
+
+    [[nodiscard]] Task<void> restore(const Trashed& one, Conflict how) override { return given_back(helper_, one, how); }
+
+    [[nodiscard]] Task<std::vector<Binned>> binned() override { return own_->binned(); }
+
+    [[nodiscard]] Task<void> erase(const Trashed& one) override { return erased(helper_, one); }
+
+    [[nodiscard]] Task<Watch> watch_trash() override { return own_->watch_trash(); }
 
     [[nodiscard]] Task<void> change(const Path& what, Changing how) override {
         elevating::Request request = single(what);
@@ -415,27 +534,15 @@ public:
         return done(helper_, Sort::link, std::move(request), nullptr, nullptr);
     }
 
-    [[nodiscard]] Task<Path> canonical(const Path& one) override {
-        return refused<Path>(Trouble{Kind::unsupported, "The helper with the rights of an administrator does not resolve paths.", one.text()});
-    }
+    [[nodiscard]] Task<Path> canonical(const Path& one) override { return own_->canonical(one); }
 
-    [[nodiscard]] Task<Volume> volume(const Path& one) override { return measured(helper_, single(one)); }
+    [[nodiscard]] Task<Volume> volume(const Path& one) override { return measured(own_, helper_, one); }
 
-    [[nodiscard]] Task<std::vector<Volume>> volumes() override {
-        return refused<std::vector<Volume>>(Trouble{Kind::unsupported, "The helper with the rights of an administrator does not list volumes."});
-    }
+    [[nodiscard]] Task<std::vector<Volume>> volumes() override { return own_->volumes(); }
 
-    [[nodiscard]] Task<std::optional<Path>> known(Known which) override {
-        (void)which;
+    [[nodiscard]] Task<std::optional<Path>> known(Known which) override { return own_->known(which); }
 
-        return refused<std::optional<Path>>(Trouble{Kind::unsupported, "The helper with the rights of an administrator knows no folders."});
-    }
-
-    [[nodiscard]] Task<Watch> watch(const Path& folder, bool deep) override {
-        (void)deep;
-
-        return refused<Watch>(Trouble{Kind::unsupported, "The helper with the rights of an administrator does not watch.", folder.text()});
-    }
+    [[nodiscard]] Task<Watch> watch(const Path& folder, bool deep) override { return own_->watch(folder, deep); }
 
 private:
     // A request about `one` alone.
@@ -457,9 +564,27 @@ private:
         expect(reply, Sort::done);
     }
 
-    // The entry the helper looked at, or none.
-    [[nodiscard]] static Task<std::optional<Entry>> looked(std::shared_ptr<Helper> helper, elevating::Request request) {
-        Task<Reply> asking = helper->asked(Sort::look, elevating::asked(Sort::look, request), nullptr, nullptr, false);
+    // The file `request` asks for, opened by the helper.
+    [[nodiscard]] static Task<File> opened(std::shared_ptr<Helper> helper, elevating::Request request) {
+        Task<Reply> asking = helper->asked(Sort::open, elevating::asked(Sort::open, request), nullptr, nullptr, false);
+        const Reply reply = co_await std::move(asking);
+
+        expect(reply, Sort::opened);
+
+        co_return File{std::make_shared<Lent>(std::move(helper), elevating::number_of(reply.payload))};
+    }
+
+    // The entry at `one` as the person sees it, else as the helper does, or none.
+    [[nodiscard]] static Task<std::optional<Entry>> looked(Port<Files> own, std::shared_ptr<Helper> helper, Path one) {
+        try {
+            Task<std::optional<Entry>> looking = own->look(one);
+
+            if (std::optional<Entry> found = co_await std::move(looking)) co_return found;
+        } catch (const Trouble& why) {
+            if (why.kind() != Kind::denied) throw;
+        }
+
+        Task<Reply> asking = helper->asked(Sort::look, elevating::asked(Sort::look, single(one)), nullptr, nullptr, false);
         const Reply reply = co_await std::move(asking);
 
         expect(reply, Sort::entry);
@@ -467,9 +592,17 @@ private:
         co_return elevating::entry_of(reply.payload);
     }
 
-    // Every entry below the folder the helper walked.
-    [[nodiscard]] static Task<std::vector<Entry>> walked(std::shared_ptr<Helper> helper, elevating::Request request) {
-        Task<Reply> asking = helper->asked(Sort::walk, elevating::asked(Sort::walk, request), nullptr, nullptr, false);
+    // Every entry below `folder`, walked by the person, or by the helper where they are refused.
+    [[nodiscard]] static Task<std::vector<Entry>> walked(Port<Files> own, std::shared_ptr<Helper> helper, Path folder) {
+        try {
+            Task<std::vector<Entry>> walking = own->walk(folder);
+
+            co_return co_await std::move(walking);
+        } catch (const Trouble& why) {
+            if (why.kind() != Kind::denied) throw;
+        }
+
+        Task<Reply> asking = helper->asked(Sort::walk, elevating::asked(Sort::walk, single(folder)), nullptr, nullptr, false);
         const Reply reply = co_await std::move(asking);
 
         expect(reply, Sort::entries);
@@ -477,9 +610,17 @@ private:
         co_return elevating::entries_of(reply.payload);
     }
 
-    // The volume the helper measured.
-    [[nodiscard]] static Task<Volume> measured(std::shared_ptr<Helper> helper, elevating::Request request) {
-        Task<Reply> asking = helper->asked(Sort::measure, elevating::asked(Sort::measure, request), nullptr, nullptr, false);
+    // The volume `one` lies on, measured by the person, or by the helper where they are refused.
+    [[nodiscard]] static Task<Volume> measured(Port<Files> own, std::shared_ptr<Helper> helper, Path one) {
+        try {
+            Task<Volume> measuring = own->volume(one);
+
+            co_return co_await std::move(measuring);
+        } catch (const Trouble& why) {
+            if (why.kind() != Kind::denied) throw;
+        }
+
+        Task<Reply> asking = helper->asked(Sort::measure, elevating::asked(Sort::measure, single(one)), nullptr, nullptr, false);
         const Reply reply = co_await std::move(asking);
 
         expect(reply, Sort::volume);
@@ -487,7 +628,103 @@ private:
         co_return elevating::volume_of(reply.payload);
     }
 
-    // `why` as the failure of a task giving `T`: not the helper's work.
+#ifdef _WIN32
+
+    // Throws `what` into the recycle bin of the person through the helper, telling where it went;
+    // it refuses as unsupported when it runs as another person, whose bin is another.
+    [[nodiscard]] static Task<Trashed> thrown(std::shared_ptr<Helper> helper, Path what) {
+        Task<Reply> asking = helper->asked(Sort::trash, elevating::asked(Sort::trash, single(what)), nullptr, nullptr, false);
+        const Reply reply = co_await std::move(asking);
+
+        expect(reply, Sort::entry);
+
+        const std::optional<Entry> kept = elevating::entry_of(reply.payload);
+
+        co_return Trashed{std::move(what), kept ? kept->where : Path{}};
+    }
+
+#else
+
+    // Throws `what` into the trash of the person: the record is theirs, made by our own process,
+    // and the helper moves the entry into the room it made. Where the person may make no trash on
+    // the medium, it goes to their home trash.
+    [[nodiscard]] static Task<Trashed> thrown(std::shared_ptr<Helper> helper, Path what) {
+        const Path kept = co_await platform::offloaded([what] {
+            const platform::path where = platform::core::native(what);
+
+            try {
+                return platform::core::told(platform::core::reserved_in_trash_at(where, false));
+            } catch (const Trouble&) {
+                return platform::core::told(platform::core::reserved_in_trash_at(where, true));
+            }
+        });
+
+        std::exception_ptr failed;
+
+        try {
+            elevating::Request request = single(what);
+
+            request.second = kept;
+
+            Task<void> moving = done(std::move(helper), Sort::move, std::move(request), nullptr, nullptr);
+
+            co_await std::move(moving);
+        } catch (const Trouble&) {
+            failed = std::current_exception();
+        }
+
+        if (failed) {
+            co_await platform::offloaded([kept] { platform::core::forget_trashed_at(platform::core::native(kept)); });
+            std::rethrow_exception(failed);
+        }
+
+        co_return Trashed{std::move(what), kept};
+    }
+
+#endif
+
+    // Throws `what` into the trash (`thrown`), telling nothing.
+    [[nodiscard]] static Task<void> thrown_off(std::shared_ptr<Helper> helper, Path what) {
+        Task<Trashed> throwing = thrown(std::move(helper), std::move(what));
+
+        (void)co_await std::move(throwing);
+    }
+
+    // Moves `one` out of the trash to where it was by the rule `how`, then takes its record away
+    // when it went.
+    [[nodiscard]] static Task<void> given_back(std::shared_ptr<Helper> helper, Trashed one, Conflict how) {
+        if (one.kept.empty()) throw Trouble{Kind::unsupported, "The trash did not say where it keeps this.", one.from.text()};
+
+        elevating::Request request = single(one.kept);
+
+        request.second = one.from;
+        request.conflict = how;
+
+        Task<void> moving = done(std::move(helper), Sort::move, std::move(request), nullptr, nullptr);
+
+        co_await std::move(moving);
+        co_await platform::offloaded([kept = one.kept] {
+            const platform::path where = platform::core::native(kept);
+
+            if (platform::core::kind_at(where) == platform::Kind::none) platform::core::forget_trashed_at(where);
+        });
+    }
+
+    // Removes `one` of the trash for good, then its record.
+    [[nodiscard]] static Task<void> erased(std::shared_ptr<Helper> helper, Trashed one) {
+        if (one.kept.empty()) throw Trouble{Kind::unsupported, "The trash did not say where it keeps this.", one.from.text()};
+
+        elevating::Request request = single(one.kept);
+
+        request.deep = true;
+
+        Task<void> removing = done(std::move(helper), Sort::remove, std::move(request), nullptr, nullptr);
+
+        co_await std::move(removing);
+        co_await platform::offloaded([kept = one.kept] { platform::core::forget_trashed_at(platform::core::native(kept)); });
+    }
+
+    // `why` as the failure of a task giving `T`.
     template <typename T>
     [[nodiscard]] static Task<T> refused(Trouble why) {
         co_await std::suspend_never{};
@@ -496,6 +733,7 @@ private:
     }
 
     std::shared_ptr<Helper> helper_;
+    Port<Files> own_{Files::builtin()};
 };
 
 // The bytes of `much` random bytes in small hexadecimal digits.

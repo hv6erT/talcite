@@ -1496,8 +1496,15 @@ TRIAL("Archives: unlocked by a password while a key lives") {
 
     OUGHT(files.key_of(Path{"/a.7z"}).held() && refusal("/a.7z") == Refusal::none);
 
+    // Over other files the same key opens it, while it lives; one made there says nothing here.
+    const std::shared_ptr<tal::fs::Archives> elsewhere = files.over(tal::Port<tal::fs::Files>{memory});
+
+    SAME(tal::text::of(tal::wait(loop, elsewhere->read(Path{"/a.7z/locked.txt"})).value()), std::string{"seven"});
+    OUGHT(elsewhere->key_of(Path{"/a.7z"}).held());
+
     copy.reset();
 
+    OUGHT(!elsewhere->key_of(Path{"/a.7z"}).held());
     OUGHT(!files.key_of(Path{"/a.7z"}).held());
     OUGHT(refusal("/a.7z") == tal::archive::Refusal::encrypted);
     SAME(kind_of(loop, files.list(Path{"/h.7z"})), named(Kind::denied));

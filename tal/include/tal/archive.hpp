@@ -251,6 +251,8 @@ public:
 
     [[nodiscard]] Key key_of(const Path& archive) const;
 
+    [[nodiscard]] std::shared_ptr<Archives> over(Port<Files> beneath) const;
+
     [[nodiscard]] Task<std::vector<Entry>> list(const Path& folder) override;
 
     [[nodiscard]] Listing listing(const Path& folder, std::size_t most = 256) override;

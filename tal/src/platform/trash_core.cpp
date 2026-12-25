@@ -484,14 +484,17 @@ void make_private(const path& where) {
 }
 
 // The trash for what lies at `where`, and the folder its paths in `.trashinfo` are relative to
-// (empty for the home trash, whose paths are absolute).
-[[nodiscard]] std::pair<path, path> trash_for(const path& where) {
+// (empty for the home trash, whose paths are absolute); the home trash whatever its medium when
+// `at_home`.
+[[nodiscard]] std::pair<path, path> trash_for(const path& where, bool at_home) {
     const path home = home_trash();
+
+    if (at_home && home.empty()) throw ::tal::Trouble{::tal::Kind::unsupported, "There is no trash here.", core::told(where).text()};
 
     if (!home.empty()) {
         make_private(home);
 
-        if (device_of(home) == device_of(where)) return {home, {}};
+        if (at_home || device_of(home) == device_of(where)) return {home, {}};
     }
 
     const path top = top_of(where);
@@ -528,13 +531,13 @@ void make_private(const path& where) {
 
 }
 
-// Throws the entry into the trash of its medium: first its `.trashinfo`, made exclusively under a
-// free name, then the entry renamed into `files` under the same name, which it gives. A rename that
-// fails takes the `.trashinfo` back, so the trash never tells of something it does not hold.
-path trashed_at(const path& where) {
-    TAL_OFF_LOOP("trashed_at");
+// Makes room in the trash for the entry at `where`: its `.trashinfo`, made exclusively under a free
+// name, and gives the place in `files` it is to be moved to. The trash is that of its medium, or
+// the home trash when `at_home`. A room not used is given up with `forget_trashed_at`.
+path reserved_in_trash_at(const path& where, bool at_home) {
+    TAL_OFF_LOOP("reserved_in_trash_at");
 
-    const auto [trash, relative] = trash_for(where);
+    const auto [trash, relative] = trash_for(where, at_home);
 
     make_private(trash / "files");
     make_private(trash / "info");
@@ -577,16 +580,27 @@ path trashed_at(const path& where) {
             continue;
         }
 
-        if (::rename(where.c_str(), into.c_str()) == 0) return into;
-
-        const std::error_code why = last_error();
-
-        ::unlink(info.c_str());
-
-        throw ::tal::Trouble{why, "Cannot move it to the trash.", core::told(where).text()};
+        return into;
     }
 
     throw ::tal::Trouble{::tal::Kind::full, "The trash has no free name for it.", core::told(where).text()};
+}
+
+// Throws the entry into the trash of its medium: room is made for it (`reserved_in_trash_at`), then
+// it is renamed into the place given. A rename that fails takes the `.trashinfo` back, so the trash
+// never tells of something it does not hold.
+path trashed_at(const path& where) {
+    TAL_OFF_LOOP("trashed_at");
+
+    const path into = reserved_in_trash_at(where, false);
+
+    if (::rename(where.c_str(), into.c_str()) == 0) return into;
+
+    const std::error_code why = last_error();
+
+    forget_trashed_at(into);
+
+    throw ::tal::Trouble{why, "Cannot move it to the trash.", core::told(where).text()};
 }
 
 // Forgets an entry given back from the trash or removed from it, `kept` being where `files` held

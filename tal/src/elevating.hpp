@@ -14,9 +14,11 @@
 
 namespace tal::elevating {
 
-inline constexpr std::uint32_t version = 1;
+inline constexpr std::uint32_t version = 2;
 
 inline constexpr std::size_t widest = std::size_t{64} << 20;
+
+inline constexpr std::size_t portion = std::size_t{8} << 20;
 
 inline constexpr std::string_view program = "tal-elevated";
 
@@ -28,6 +30,8 @@ enum class Sort : std::uint8_t {
     entry = 5,
     entries = 6,
     volume = 7,
+    opened = 8,
+    piece = 9,
     make = 10,
     move = 11,
     copy = 12,
@@ -38,12 +42,22 @@ enum class Sort : std::uint8_t {
     look = 17,
     walk = 18,
     measure = 19,
+    open = 20,
+    read = 21,
+    fill = 22,
+    size = 23,
+    flush = 24,
+    shut = 25,
+    trash = 26,
     cancel = 30,
     hold = 31,
     release = 32,
+    sized = 40,
 };
 
 [[nodiscard]] bool asks(Sort sort);
+
+[[nodiscard]] bool asks_of_open(Sort sort);
 
 struct Hello {
     std::uint32_t version = 0;
@@ -62,6 +76,10 @@ struct Request {
     bool deep = false;
     fs::Changing changing{};
     fs::Writing writing{};
+    fs::Mode mode = fs::Mode::read;
+    std::uint64_t file = 0;
+    std::uint64_t at = 0;
+    std::uint64_t most = 0;
     Bytes bytes;
 };
 
@@ -89,6 +107,14 @@ struct Advance {
 [[nodiscard]] Bytes entries_said(const std::vector<fs::Entry>& entries);
 
 [[nodiscard]] std::vector<fs::Entry> entries_of(std::span<const std::byte> payload);
+
+[[nodiscard]] Bytes number_said(std::uint64_t number);
+
+[[nodiscard]] std::uint64_t number_of(std::span<const std::byte> payload);
+
+[[nodiscard]] Bytes piece_said(std::span<const std::byte> piece);
+
+[[nodiscard]] Bytes piece_of(std::span<const std::byte> payload);
 
 [[nodiscard]] Bytes volume_said(const fs::Volume& volume);
 

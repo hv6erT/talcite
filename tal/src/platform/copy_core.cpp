@@ -869,6 +869,26 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
     return made;
 }
 
+// Gives `to`, moved from another medium, the owner, the group and the rights `from` has, when the
+// program runs as the administrator: a file of the system thrown into the trash and given back
+// must not become the administrator's, nor lose its rights. Anyone else owns what they move, as
+// ever, and so do all on Windows, where the folder says who may do what.
+void inherit_at(const path& from, const path& to) {
+#ifdef _WIN32
+    (void)from;
+    (void)to;
+#else
+    struct stat told {};
+
+    if (::geteuid() != 0 || ::lstat(from.c_str(), &told) != 0) return;
+
+    if (::lchown(to.c_str(), told.st_uid, told.st_gid) != 0 || S_ISLNK(told.st_mode)) return;
+
+    // Changing the owner takes the setuid and setgid bits away, so the rights come after it.
+    (void)::chmod(to.c_str(), told.st_mode & 07777);
+#endif
+}
+
 // One file or link; the bytes of a plain file go to `tally`. In a folder the move has just created
 // (`fresh`) nothing stands under the name, so the copy to another medium does not ask about it.
 // False when cancelled during the copy; the source then stays whole.
@@ -913,6 +933,8 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
 
         where = *went;
     }
+
+    inherit_at(from, where);
 
     // The copy is on the medium; its entry in the folder must be too, before the source goes, or a
     // power loss right after the removal could leave neither (POSIX; NTFS keeps the entry with the
@@ -1010,11 +1032,14 @@ bool copy_at(const path& from, const path& to, Counted& held, Conflict how) {
     for (auto at = folders.rbegin(); at != folders.rend(); ++at) {
         std::error_code ignored;
 
+        inherit_at(at->first, to / at->first.lexically_relative(from));
         stamp_at(to / at->first.lexically_relative(from), at->second);
         stood::remove(long_form(at->first), ignored);
     }
 
     std::error_code ignored;
+
+    if (!standing) inherit_at(from, to);
 
     stood::remove(long_form(from), ignored);
     stamp_at(to, stamp);

@@ -8,14 +8,16 @@
 #include "framing.hpp"
 
 // The protocol between a program and its helper with the rights of an administrator (tal-elevated,
-// `fs::Elevation`), version 1: frames of `framing`, one request and its answer under one number.
+// `fs::Elevation`), version 2: frames of `framing`, one request and its answer under one number.
 // The helper greets first with the version and the token it was started with; then each request
-// (make, move, copy, remove, change, link, write, look, walk, measure) is answered by done, failed
-// (the kind, the sentence, the path and the system's code of the trouble), an entry, entries or a
-// volume, a copy or a move telling how far it came (progress) on the way. The program may cancel
-// a request, or hold and release it. Everything is read as the words of a stranger: a path that is
-// not absolute, a sort, kind or conflict the protocol does not name, a frame longer or shorter than
-// what it says are refused.
+// (make, move, copy, remove, change, link, write, look, walk, measure, trash) is answered by done,
+// failed (the kind, the sentence, the path and the system's code of the trouble), an entry, entries
+// or a volume, a copy or a move telling how far it came (progress) on the way. A file is opened
+// (open, answered by the number it goes by from then on: opened) and then read, filled, sized,
+// flushed and shut by that number, a piece of at most `portion` bytes at a time. The program may
+// cancel a request, or hold and release it. Everything is read as the words of a stranger: a path
+// that is not absolute, a sort, kind, mode or conflict the protocol does not name, a frame longer
+// or shorter than what it says are refused.
 namespace tal::elevating {
 
 namespace {
@@ -94,6 +96,18 @@ void put_time(framing::Writing& into, std::chrono::system_clock::time_point when
     return static_cast<fs::Type>(one);
 }
 
+// The bytes that come next, after how many they are. Throws `Trouble` malformed for more than the
+// frame holds.
+[[nodiscard]] Bytes bytes_of(framing::Reading& from) {
+    const std::uint64_t much = from.u64();
+
+    if (much > widest) throw Trouble{Kind::malformed, std::string{from.speaker()} + " broke the protocol: bytes longer than the frame."};
+
+    const std::span<const std::byte> bytes = from.bytes(static_cast<std::size_t>(much));
+
+    return Bytes{bytes.begin(), bytes.end()};
+}
+
 // Writes the entry `one`.
 void put_entry(framing::Writing& into, const fs::Entry& one) {
     into.text(one.where.text()).u8(static_cast<std::uint8_t>(one.type)).u8(static_cast<std::uint8_t>(one.reach));
@@ -152,10 +166,15 @@ bool asks(Sort sort) {
         case Sort::write:
         case Sort::look:
         case Sort::walk:
-        case Sort::measure: return true;
-        default: return false;
+        case Sort::measure:
+        case Sort::open:
+        case Sort::trash: return true;
+        default: return asks_of_open(sort);
     }
 }
+
+// Whether `sort` is a request about a file opened before, by its number.
+bool asks_of_open(Sort sort) { return sort == Sort::read || sort == Sort::fill || sort == Sort::size || sort == Sort::flush || sort == Sort::shut; }
 
 // The payload of the hello `hello`.
 Bytes greeted(const Hello& hello) { return framing::Writing{}.u32(hello.version).text(hello.token).done(); }
@@ -173,9 +192,20 @@ Hello greeting(std::span<const std::byte> payload) {
 }
 
 // The payload of the request `request` of the sort `sort`: the paths, then what the sort needs (a
-// copy or a move whether it begins held).
+// copy or a move whether it begins held); of one about an open file its number, and where and how
+// much to read, or where to put what bytes.
 Bytes asked(Sort sort, const Request& request) {
     framing::Writing made;
+
+    if (asks_of_open(sort)) {
+        made.u64(request.file);
+
+        if (sort == Sort::read) made.u64(request.at).u64(request.most);
+
+        if (sort == Sort::fill) made.u64(request.at).u64(request.bytes.size()).bytes(request.bytes);
+
+        return made.done();
+    }
 
     made.text(request.first.text()).text(request.second.text());
 
@@ -183,6 +213,7 @@ Bytes asked(Sort sort, const Request& request) {
         case Sort::move:
         case Sort::copy: made.u8(static_cast<std::uint8_t>(request.conflict)).u8(request.held ? 1 : 0); break;
         case Sort::remove: made.u8(request.deep ? 1 : 0); break;
+        case Sort::open: made.u8(static_cast<std::uint8_t>(request.mode)); break;
         case Sort::change: {
             const fs::Changing& one = request.changing;
 
@@ -215,6 +246,22 @@ Request request_of(Sort sort, std::span<const std::byte> payload) {
     framing::Reading from{payload, program_said};
     Request made;
 
+    if (asks_of_open(sort)) {
+        made.file = from.u64();
+
+        if (sort == Sort::read || sort == Sort::fill) made.at = from.u64();
+
+        if (sort == Sort::read) made.most = from.u64();
+
+        if (made.most > portion) throw Trouble{Kind::malformed, std::string{from.speaker()} + " broke the protocol: more to read than a piece."};
+
+        if (sort == Sort::fill) made.bytes = bytes_of(from);
+
+        from.check_ended();
+
+        return made;
+    }
+
     made.first = path_of(from);
     made.second = path_of(from);
 
@@ -228,6 +275,15 @@ Request request_of(Sort sort, std::span<const std::byte> payload) {
 
             break;
         case Sort::remove: made.deep = flag_of(from); break;
+        case Sort::open: {
+            const std::uint8_t mode = from.u8();
+
+            if (mode > static_cast<std::uint8_t>(fs::Mode::append)) throw Trouble{Kind::malformed, std::string{from.speaker()} + " broke the protocol: a mode of no name."};
+
+            made.mode = static_cast<fs::Mode>(mode);
+
+            break;
+        }
         case Sort::change: {
             const bool attributed = flag_of(from);
             const fs::Attributes attributes = attributes_of(from.u8(), from.speaker());
@@ -257,13 +313,7 @@ Request request_of(Sort sort, std::span<const std::byte> payload) {
 
             if (righted) made.writing.rights = static_cast<std::uint16_t>(rights);
 
-            const std::uint64_t much = from.u64();
-
-            if (much > payload.size()) throw Trouble{Kind::malformed, std::string{from.speaker()} + " broke the protocol: bytes longer than the frame."};
-
-            const std::span<const std::byte> bytes = from.bytes(static_cast<std::size_t>(much));
-
-            made.bytes.assign(bytes.begin(), bytes.end());
+            made.bytes = bytes_of(from);
 
             break;
         }
@@ -359,6 +409,32 @@ std::vector<fs::Entry> entries_of(std::span<const std::byte> payload) {
     made.reserve(static_cast<std::size_t>(much));
 
     for (std::uint64_t one = 0; one < much; ++one) made.push_back(taken_entry(from));
+
+    from.check_ended();
+
+    return made;
+}
+
+// The payload of a frame that says a number: an opened file's, or its size.
+Bytes number_said(std::uint64_t number) { return framing::Writing{}.u64(number).done(); }
+
+// The number in `payload`.
+std::uint64_t number_of(std::span<const std::byte> payload) {
+    framing::Reading from{payload, helper_said};
+    const std::uint64_t made = from.u64();
+
+    from.check_ended();
+
+    return made;
+}
+
+// The payload of a piece of a file.
+Bytes piece_said(std::span<const std::byte> piece) { return framing::Writing{}.u64(piece.size()).bytes(piece).done(); }
+
+// The piece of a file in `payload`.
+Bytes piece_of(std::span<const std::byte> payload) {
+    framing::Reading from{payload, helper_said};
+    Bytes made = bytes_of(from);
 
     from.check_ended();
 

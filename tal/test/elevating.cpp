@@ -1,11 +1,19 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "tal/bytes.hpp"
 #include "tal/elevation.hpp"
@@ -27,7 +35,8 @@
 // The helper with the rights of an administrator: the protocol between a program and tal-elevated
 // read as the words of a stranger; the very helper started as the person (`unlifted`) doing the
 // changes on the disk, telling how far a copy came, cancelled and held, its troubles carried with
-// their kind and path, ended with the connection and started anew; tal-elevated refusing to be
+// their kind and path, ended with the connection and started anew, files written and read through
+// it in pieces, the person's trash there and back; tal-elevated refusing to be
 // started by hand or by another process; the scripted elevation of the programs' trials.
 
 namespace {
@@ -128,6 +137,33 @@ TRIAL("Elevating: the frames of the protocol read back as they were written") {
     SAME(tal::text::of(write.bytes), std::string{"Poirot"});
     OUGHT(!write.writing.atomic);
 
+    tal::elevating::Request opening;
+
+    opening.first = Path{"/o.zip"};
+    opening.mode = tal::fs::Mode::exclusive;
+
+    OUGHT(tal::elevating::request_of(Sort::open, tal::elevating::asked(Sort::open, opening)).mode == tal::fs::Mode::exclusive);
+
+    tal::elevating::Request filling;
+
+    filling.file = 7;
+    filling.at = 5'000'000'000;
+    filling.bytes = tal::bytes("Marple");
+
+    const tal::elevating::Request fill = tal::elevating::request_of(Sort::fill, tal::elevating::asked(Sort::fill, filling));
+
+    OUGHT(fill.file == 7 && fill.at == 5'000'000'000 && fill.first.empty());
+    SAME(tal::text::of(fill.bytes), std::string{"Marple"});
+
+    filling.most = 100;
+
+    const tal::elevating::Request read = tal::elevating::request_of(Sort::read, tal::elevating::asked(Sort::read, filling));
+
+    OUGHT(read.file == 7 && read.at == 5'000'000'000 && read.most == 100 && read.bytes.empty());
+    SAME(tal::elevating::request_of(Sort::shut, tal::elevating::asked(Sort::shut, filling)).file, std::uint64_t{7});
+    SAME(tal::text::of(tal::elevating::piece_of(tal::elevating::piece_said(tal::bytes("Marple")))), std::string{"Marple"});
+    SAME(tal::elevating::number_of(tal::elevating::number_said(42)), std::uint64_t{42});
+
     tal::fs::Entry entry;
 
     entry.where = Path{"/e.txt"};
@@ -193,6 +229,13 @@ TRIAL("Elevating: a frame that breaks the protocol is refused") {
     OUGHT(broken(Sort::remove, tal::framing::Writing{}.text("/a").text("").u8(2).done()));
     OUGHT(broken(Sort::make, tal::framing::Writing{}.text("/a").text("").u8(0).done()));
     OUGHT(broken(Sort::write, tal::framing::Writing{}.text("/a").text("").u8(0).u8(1).u8(0).u32(0).u64(1000).done()));
+    OUGHT(broken(Sort::open, tal::framing::Writing{}.text("/a").text("").u8(5).done()));
+    OUGHT(broken(Sort::read, tal::framing::Writing{}.u64(1).u64(0).u64(tal::elevating::portion + 1).done()));
+    OUGHT(broken(Sort::fill, tal::framing::Writing{}.u64(1).u64(0).u64(1000).done()));
+    OUGHT(broken(Sort::fill, tal::framing::Writing{}.u64(1).u64(0).u64(~std::uint64_t{0}).done()));
+    OUGHT(broken(Sort::shut, tal::framing::Writing{}.u64(1).u8(0).done()));
+    OUGHT(broken(Sort::flush, {}));
+    OUGHT(broken(Sort::sized, tal::framing::Writing{}.u64(1).done()));
 
     tal::framing::Unframing unframing{"The helper", 64};
     const tal::Bytes huge = tal::framing::framed(static_cast<std::uint8_t>(Sort::done), 1, tal::Bytes(100));
@@ -213,7 +256,7 @@ TRIAL("Elevating: a frame that breaks the protocol is refused") {
 // The helper started as the person does what is asked on the disk: it makes a folder, writes a
 // file, looks and walks, changes the attributes, copies telling the whole of it, moves, links
 // where the system lets it, measures the volume and removes; a trouble comes back with its kind
-// and path; reading is not its work.
+// and path; what only reads goes past it.
 TRIAL("Elevation: the helper started as the person changes the disk") {
     tal::Loop loop;
     Scratch scratch;
@@ -270,8 +313,8 @@ TRIAL("Elevation: the helper started as the person changes the disk") {
 
     OUGHT(missing.kind() == tal::Kind::missing);
     OUGHT(missing.where().find("nie-ma.txt") != std::string::npos);
-    OUGHT(refused(loop, files->read(scratch.at("Kopie/raport.txt"), {})) == tal::Kind::unsupported);
-    OUGHT(refused(loop, files->remove(scratch.at("Kopie"), tal::fs::Removing{true, true})) == tal::Kind::unsupported);
+    SAME(tal::wait(loop, files->read(scratch.at("Kopie/raport.txt"), {}))->size(), std::size_t{300000});
+    SAME(tal::wait(loop, files->list(scratch.at("Kopie"))).size(), std::size_t{1});
 
     tal::wait(loop, files->remove(scratch.at("Kopie"), tal::fs::Removing{false, true}));
 
@@ -316,7 +359,7 @@ TRIAL("Elevation: a request held and taken back, the helper ended and started an
     tal::wait(loop, elevation->ended());
 
     OUGHT(!elevation->running());
-    OUGHT(refused(loop, files->look(scratch.at("duzy.bin"))) == tal::Kind::broken);
+    OUGHT(refused(loop, files->make(scratch.at("Nowy"))) == tal::Kind::broken);
 
     const tal::Port<tal::fs::Files> again = tal::wait(loop, elevation->files());
 
@@ -326,6 +369,174 @@ TRIAL("Elevation: a request held and taken back, the helper ended and started an
     elevation->end();
     tal::wait(loop, elevation->ended());
 }
+
+// A file opened through the helper is written and read at any place, in as many pieces as it takes,
+// told its size, flushed, and shut before the move that follows. One the helper was still making
+// when it ended is gone; one that stood before it stays.
+TRIAL("Elevation: files written and read through the helper") {
+    tal::Loop loop;
+    Scratch scratch;
+    const std::shared_ptr<tal::fs::Elevation> elevation = tal::fs::Elevation::unlifted();
+    const tal::Port<tal::fs::Files> files = tal::wait(loop, elevation->files());
+    tal::Bytes whole(2 * tal::elevating::portion + 12345);
+
+    for (std::size_t at = 0; at < whole.size(); ++at) whole[at] = static_cast<std::byte>((at * 31) >> 3U);
+
+    tal::fs::File made = tal::wait(loop, files->open(scratch.at("nowy.part"), tal::fs::Mode::exclusive));
+
+    tal::wait(loop, made.write(0, whole));
+    tal::wait(loop, made.write(10, tal::bytes("Poirot")));
+    tal::wait(loop, made.write(whole.size(), {}));
+    tal::wait(loop, made.flush());
+    std::copy_n(tal::bytes("Poirot").begin(), 6, whole.begin() + 10);
+
+    SAME(tal::wait(loop, made.size()), std::uint64_t{whole.size()});
+    OUGHT(tal::wait(loop, made.read(0, whole.size() + 100)) == whole);
+    OUGHT(tal::wait(loop, made.read(whole.size(), 10)).empty());
+    OUGHT(refused(loop, files->open(scratch.at("nowy.part"), tal::fs::Mode::exclusive)) == tal::Kind::exists);
+
+    made.close();
+    tal::wait(loop, files->move(scratch.at("nowy.part"), scratch.at("nowy.zip"), tal::fs::Moving{}));
+
+    SAME(std::filesystem::file_size(scratch.made / "nowy.zip"), std::uintmax_t{whole.size()});
+
+    {
+        const tal::fs::File standing = tal::wait(loop, files->open(scratch.at("nowy.zip"), tal::fs::Mode::write));
+        const tal::fs::File unfinished = tal::wait(loop, files->open(scratch.at("reszta.part"), tal::fs::Mode::exclusive));
+
+        tal::wait(loop, unfinished.write(0, tal::bytes("half")));
+        OUGHT(std::filesystem::exists(scratch.made / "reszta.part"));
+
+        elevation->end();
+        tal::wait(loop, elevation->ended());
+
+        OUGHT(refused(loop, unfinished.write(4, tal::bytes("more"))) == tal::Kind::broken);
+    }
+
+    UNTIL(loop, !std::filesystem::exists(scratch.made / "reszta.part"));
+    OUGHT(std::filesystem::exists(scratch.made / "nowy.zip"));
+}
+
+#ifndef _WIN32
+
+// What the helper throws away goes to the trash of the person, with a record of theirs; it comes
+// back where it was, or is removed for good, the record going each time. A throwing that fails
+// leaves no record behind.
+TRIAL("Elevation: the trash of the person, there and back") {
+    tal::Loop loop;
+    Scratch scratch;
+    const char* before = std::getenv("XDG_DATA_HOME");
+    const std::optional<std::string> kept = before != nullptr ? std::optional<std::string>{before} : std::nullopt;
+    const std::string data = (scratch.made / "dane").string();
+    const std::shared_ptr<tal::fs::Elevation> elevation = tal::fs::Elevation::unlifted();
+    const tal::Port<tal::fs::Files> files = tal::wait(loop, elevation->files());
+    const auto records = [&data] {
+        std::error_code ignored;
+
+        return std::distance(std::filesystem::directory_iterator{std::filesystem::path{data} / "Trash" / "info", ignored}, std::filesystem::directory_iterator{});
+    };
+
+    std::filesystem::create_directories(data);
+    (void)::setenv("XDG_DATA_HOME", data.c_str(), 1);
+
+    tal::wait(loop, files->make(scratch.at("Folder")));
+    tal::wait(loop, files->write(scratch.at("Folder/a.txt"), tal::bytes("a")));
+
+    const tal::fs::Trashed thrown = tal::wait(loop, files->trash(scratch.at("Folder")));
+
+    OUGHT(!std::filesystem::exists(scratch.made / "Folder"));
+    OUGHT(thrown.kept.text().starts_with(Path::restored(std::filesystem::canonical(data).string()).text()));
+    SAME(records(), std::ptrdiff_t{1});
+
+    const std::vector<tal::fs::Binned> binned = tal::wait(loop, files->binned());
+
+    OUGHT(std::any_of(binned.begin(), binned.end(), [&](const tal::fs::Binned& one) { return one.trashed.from == scratch.at("Folder"); }));
+
+    tal::wait(loop, files->restore(thrown));
+
+    OUGHT(std::filesystem::exists(scratch.made / "Folder" / "a.txt"));
+    SAME(records(), std::ptrdiff_t{0});
+
+    const tal::fs::Trashed again = tal::wait(loop, files->trash(scratch.at("Folder")));
+
+    tal::wait(loop, files->erase(again));
+
+    OUGHT(!std::filesystem::exists(scratch.made / "dane" / "Trash" / "files" / "Folder"));
+    SAME(records(), std::ptrdiff_t{0});
+    OUGHT(refused(loop, files->trash(scratch.at("nie-ma"))) == tal::Kind::missing);
+    SAME(records(), std::ptrdiff_t{0});
+
+    if (kept) (void)::setenv("XDG_DATA_HOME", kept->c_str(), 1);
+    else (void)::unsetenv("XDG_DATA_HOME");
+
+    elevation->end();
+    tal::wait(loop, elevation->ended());
+}
+
+#ifdef __linux__
+
+// Thrown away from a medium where the person may make no trash, an entry goes to their home trash
+// across the media and comes back from it; the administrator who moves it leaves it its owner and
+// its rights. Nothing to try without a second medium the person may write on.
+TRIAL("Elevation: the home trash for a medium without one") {
+    const std::filesystem::path other = "/dev/shm";
+    const std::filesystem::path blocked = other / (".Trash-" + std::to_string(::getuid()));
+    struct stat here {};
+    struct stat there {};
+    Scratch scratch;
+
+    if (::stat(scratch.made.c_str(), &here) != 0 || ::stat(other.c_str(), &there) != 0 || here.st_dev == there.st_dev || ::access(other.c_str(), W_OK) != 0 || std::filesystem::exists(blocked)) return;
+
+    tal::Loop loop;
+    const char* before = std::getenv("XDG_DATA_HOME");
+    const std::optional<std::string> kept = before != nullptr ? std::optional<std::string>{before} : std::nullopt;
+    const std::shared_ptr<tal::fs::Elevation> elevation = tal::fs::Elevation::unlifted();
+    const tal::Port<tal::fs::Files> files = tal::wait(loop, elevation->files());
+    const std::filesystem::path folder = other / scratch.made.filename();
+    const bool root = ::geteuid() == 0;
+
+    (void)::setenv("XDG_DATA_HOME", (scratch.made / "dane").c_str(), 1);
+
+    // A file where the trash of the medium would be: the folder cannot be made.
+    tal::wait(loop, files->write(Path{blocked.string()}, {}));
+    tal::wait(loop, files->make(Path{folder.string()}));
+    tal::wait(loop, files->write(Path{(folder / "a.conf").string()}, tal::bytes("a")));
+    OUGHT(::chmod((folder / "a.conf").c_str(), 0640) == 0);
+
+    if (root) OUGHT(::chown((folder / "a.conf").c_str(), 1234, 4321) == 0 && ::chown(folder.c_str(), 1234, 4321) == 0);
+
+    const tal::fs::Trashed thrown = tal::wait(loop, files->trash(Path{folder.string()}));
+
+    OUGHT(!std::filesystem::exists(folder));
+    OUGHT(thrown.kept.text().starts_with(scratch.at("dane").text()));
+
+    const auto owned = [root](const std::filesystem::path& where, mode_t rights) {
+        struct stat told {};
+
+        return ::lstat(where.c_str(), &told) == 0 && (told.st_mode & 07777) == rights && (!root || (told.st_uid == 1234 && told.st_gid == 4321));
+    };
+
+    OUGHT(owned(std::filesystem::path{thrown.kept.text()} / "a.conf", 0640));
+
+    tal::wait(loop, files->restore(thrown));
+
+    OUGHT(owned(folder / "a.conf", 0640));
+
+    if (root) OUGHT(owned(folder, 0755));
+
+    tal::wait(loop, files->remove(Path{folder.string()}, tal::fs::Removing{false, true}));
+    tal::wait(loop, files->remove(Path{blocked.string()}));
+
+    if (kept) (void)::setenv("XDG_DATA_HOME", kept->c_str(), 1);
+    else (void)::unsetenv("XDG_DATA_HOME");
+
+    elevation->end();
+    tal::wait(loop, elevation->ended());
+}
+
+#endif
+
+#endif
 
 // tal-elevated started by hand, with arguments of another shape or by another process than the one
 // it names, refuses and ends at once.

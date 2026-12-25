@@ -266,6 +266,18 @@ Archives::Key::Lock::~Lock() {
     if (kept != held->kept.end() && kept->second.unlocked && kept->second.lock.expired()) held->kept.erase(kept);
 }
 
+// The same archives over the files `beneath`, which reach the same places another way (with other
+// rights): read by the same readers, and those unlocked here now read there with the same keys,
+// while they live.
+std::shared_ptr<Archives> Archives::over(Port<Files> beneath) const {
+    auto made = std::make_shared<Archives>(std::move(beneath), state_->archiving);
+    const std::lock_guard<std::mutex> held{state_->guard};
+
+    made->state_->locks = state_->locks;
+
+    return made;
+}
+
 // A key to the archive at `archive` locked by `password`: the archive is read with the password
 // while a copy of the key lives. The password is tried on the smallest member it locks (on the
 // smallest file when the names are locked too), up to 64 KiB of it, or all of it when it is
