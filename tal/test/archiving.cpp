@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -1775,4 +1777,173 @@ TRIAL("Archives: packed and written anew with a password") {
     SAME(kind_of(loop, pack(chained, "/no.zip", tal::archive::Lock{"", tal::archive::Encryption::zipcrypto})), named(Kind::other));
     SAME(kind_of(loop, pack(tal::Port<tal::archive::Archiving>{tal::archive::Archiving::builtin()}, "/no.zip", lock)), named(Kind::unsupported));
     OUGHT(!tal::wait(loop, memory->look(Path{"/no.zip"})).has_value() && !tal::wait(loop, memory->look(Path{"/no.tar"})).has_value());
+}
+
+namespace {
+
+// tal's own archives, packed and unpacked up to a piece that never comes: the `pieces` first pieces
+// of what is unpacked, or a few bytes of what is packed.
+struct Halting final : tal::archive::Archiving {
+    std::size_t pieces = 0;
+    std::atomic<bool> halted{false};
+
+    // What a member gives until the pieces run out.
+    struct Giving final : tal::archive::Unpacking {
+        Halting* by = nullptr;
+        std::unique_ptr<tal::archive::Unpacking> from;
+
+        tal::Task<std::optional<std::size_t>> next() override { return from->next(); }
+
+        tal::Task<std::optional<Bytes>> more() override {
+            if (by->pieces == 0) co_await halt(*by);
+
+            --by->pieces;
+
+            co_return co_await from->more();
+        }
+    };
+
+    // Waits for what never comes.
+    static tal::Task<void> halt(Halting& by) {
+        const tal::Pending<void> never;
+
+        by.halted = true;
+        co_await never.task();
+    }
+
+    [[nodiscard]] std::string_view name() const override { return "halting"; }
+
+    [[nodiscard]] bool reads(Format format) const override { return format == Format::zip; }
+
+    [[nodiscard]] bool writes(Format format) const override { return format == Format::zip; }
+
+    tal::Task<std::shared_ptr<const tal::archive::Listed>> listed(tal::fs::File file, Path where, Format format, std::optional<std::string> password) override {
+        return tal::archive::Archiving::builtin()->listed(std::move(file), std::move(where), format, std::move(password));
+    }
+
+    tal::Task<std::unique_ptr<tal::archive::Unpacking>> unpacked(std::shared_ptr<const tal::archive::Listed> listed, tal::fs::File file, std::vector<std::size_t> wanted) override {
+        auto made = std::make_unique<Giving>();
+
+        made->by = this;
+        made->from = co_await tal::archive::Archiving::builtin()->unpacked(std::move(listed), std::move(file), std::move(wanted));
+
+        co_return made;
+    }
+
+    tal::Task<void> packed(tal::fs::File into, Format format, tal::archive::Packing& from, std::optional<tal::archive::Lock> lock) override {
+        (void)format;
+        (void)from;
+        (void)lock;
+
+        co_await into.write(0, tal::bytes("half of an archive"));
+        co_await halt(*this);
+    }
+};
+
+// `work` run to its end, what it gives let go.
+template <typename T>
+tal::Task<void> run_through(tal::Task<T> work) {
+    (void)co_await std::move(work);
+}
+
+// The program up to a halt of `by` in the work `made` starts, which is then cancelled, and the
+// program ends at once.
+void stop_halfway(Halting& by, const std::function<tal::Task<void>()>& made) {
+    tal::Loop loop;
+    tal::Scope scope{loop};
+
+    scope.run(made());
+
+    UNTIL(loop, by.halted.load());
+
+    scope.cancel();
+}
+
+}
+
+// A packing and an extraction cancelled halfway leave nothing, even when the program ends right
+// after: not the hidden file under way, nor the files and folders already made; what someone else
+// put into a folder made meanwhile stays, and so does that folder. An extraction into a folder that
+// stood before leaves the files it finished and takes away only the one under way.
+TRIAL("Archive: a packing and an extraction cancelled halfway leave nothing half written") {
+    const Desk desk;
+    const auto halting = std::make_shared<Halting>();
+    const tal::Port<tal::archive::Archiving> archiving{halting};
+
+    desk.put("kept.txt", tal::bytes("Poirot"));
+    desk.put("a.zip", zipped({Entry{"one.txt", "first"}, Entry{"deep/two.txt", "second"}, Entry{"deep/three.txt", "third"}}));
+
+    const std::vector<std::string> before{"a.zip", "kept.txt"};
+
+    stop_halfway(*halting, [&] { return run_through(tal::archive::packed(desk.at("b.zip"), Format::zip, {{desk.at("kept.txt"), Path{"kept.txt"}}}, {}, archiving)); });
+
+    SAME(desk.listed(), before);
+
+    // Each member is a piece and its end, so the fifth piece is the one of the third member.
+    const auto extract = [&desk, &archiving]() -> tal::Task<void> {
+        const Archive archive = co_await tal::archive::opened(desk.at("a.zip"), {}, archiving);
+        std::vector<Pick> picks{Pick{Path{}, desk.at("out")}};
+
+        (void)co_await archive.extracted(std::move(picks), tal::fs::Conflict::replace);
+    };
+
+    halting->pieces = 4;
+    halting->halted = false;
+    stop_halfway(*halting, extract);
+
+    SAME(desk.listed(), before);
+
+    halting->pieces = 4;
+    halting->halted = false;
+    stop_halfway(*halting, [&]() -> tal::Task<void> {
+        std::filesystem::create_directories(std::filesystem::path{desk.at("out").text()});
+
+        return extract();
+    });
+
+    SAME(desk.listed(), (std::vector<std::string>{"a.zip", "kept.txt", "out"}));
+    SAME(desk.listed("out"), (std::vector<std::string>{"deep", "one.txt"}));
+    SAME(desk.listed("out/deep"), std::vector<std::string>{"two.txt"});
+    SAME(desk.got("out/deep/two.txt"), std::string{"second"});
+
+    std::filesystem::remove_all(std::filesystem::path{desk.at("out").text()});
+
+    halting->pieces = 4;
+    halting->halted = false;
+
+    {
+        tal::Loop loop;
+        tal::Scope scope{loop};
+
+        scope.run(extract());
+
+        UNTIL(loop, halting->halted.load());
+
+        desk.put("out/deep/mine.txt", tal::bytes("mine"));
+        scope.cancel();
+    }
+
+    SAME(desk.listed("out"), std::vector<std::string>{"deep"});
+    SAME(desk.listed("out/deep"), std::vector<std::string>{"mine.txt"});
+}
+
+// A name as long as a folder takes leaves no room for the hidden file beside it, which lends its
+// end; the file comes out under its whole name all the same.
+TRIAL("Archive: a member and an archive with the longest names a folder takes") {
+    const Desk desk;
+    tal::Loop loop;
+    std::string longest;
+
+    while (longest.size() < 250) longest += "ż";
+
+    longest += ".zip";
+    desk.put("a.zip", zipped({Entry{longest, "Poirot"}}));
+
+    const Archive archive = tal::wait(loop, tal::archive::opened(desk.at("a.zip")));
+
+    OUGHT(tal::wait(loop, archive.extracted({Pick{Path{}, desk.at("out")}}, tal::fs::Conflict::fail)).empty());
+    SAME(desk.got("out/" + longest), std::string{"Poirot"});
+
+    OUGHT(tal::wait(loop, tal::archive::packed(desk.at(longest), Format::zip, {{desk.at("a.zip"), Path{"a.zip"}}})).empty());
+    SAME(desk.listed(), (std::vector<std::string>{"a.zip", "out", longest}));
 }

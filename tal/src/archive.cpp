@@ -1,5 +1,6 @@
 #include "archiving.hpp"
 #include "deflating.hpp"
+#include "undoing.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,12 +22,12 @@
 //
 // Extracting writes through `tal::fs`: a file appears under its name only whole, written beside it
 // and moved there, a conflict settled as a copy settles it, and what the extraction made goes again
-// when it does not finish, unless it went into places that stood before. The bytes are checked as
-// they come: a zip member against its CRC-32 and size, so a damaged member never stays on disk
-// looking whole. A tar is read in its own order, in one pass for all the picks, since through gzip
-// no member is reached but through the ones before it. Before the first byte the whole must fit:
-// an archive that unpacks to more than the target holds, a zip bomb among them, is refused instead
-// of filling the disk, and no member comes out larger than it says.
+// when it does not finish, a cancelled one too (`fs::Undoing`), unless it went into places that
+// stood before. The bytes are checked as they come: a zip member against its CRC-32 and size, so a
+// damaged member never stays on disk looking whole. A tar is read in its own order, in one pass for
+// all the picks, since through gzip no member is reached but through the ones before it. Before the
+// first byte the whole must fit: an archive that unpacks to more than the target holds, a zip bomb
+// among them, is refused instead of filling the disk, and no member comes out larger than it says.
 namespace tal::archive {
 
 namespace archiving {
@@ -255,34 +256,6 @@ Task<std::optional<Path>> settled_on(Port<fs::Files> files, Path to, fs::Conflic
 
     co_return to;
 }
-
-// What an extraction made on its files, taken away again when it does not finish, last first;
-// unless what it went into stood before, where taking anything away could take what was there.
-class Undoing {
-public:
-    // An undoing on `files` that acts only when `whole` says every target was new.
-    Undoing(Port<fs::Files> files, bool whole) : files_(std::move(files)), whole_(whole) {}
-
-    // Remembers that `one` was made.
-    void note_made(Path one) { made_.push_back(std::move(one)); }
-
-    // Takes back what was made, as well as it goes.
-    Task<void> roll_back() {
-        if (!whole_) co_return;
-
-        for (auto at = made_.rbegin(); at != made_.rend(); ++at) {
-            try {
-                co_await files_->remove(*at, fs::Removing{.trash = false, .deep = true});
-            } catch (const Trouble&) {
-            }
-        }
-    }
-
-private:
-    Port<fs::Files> files_;
-    bool whole_;
-    std::vector<Path> made_;
-};
 
 // The bytes of one zip member of the table `kept`: stored as they are, deflated through the
 // inflater, the whole checked against the size and the CRC-32 of the directory. A member that
@@ -558,8 +531,10 @@ Task<void> check_fits_at(Port<fs::Files> files, Path to, std::uint64_t bytes, st
 
 // The member `member` written on `files` from the current member of `pump` to `to`, the conflict
 // settled by `how`: written beside and moved there whole, then given its time and rights. A member
-// skipped still counts as done, its bytes drained. A failure takes the half-written file away.
-Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& pump, Path to, fs::Conflict how, Progress* progress, Undoing& undoing) {
+// skipped still counts as done, its bytes drained. What it makes is noted in `undoing`: the file
+// beside until it is moved, and the file in its place when it is new and `whole` says that the
+// extraction goes again as a whole.
+Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& pump, Path to, fs::Conflict how, Progress* progress, fs::Undoing& undoing, bool whole) {
     const std::optional<Path> where = co_await settled_on(files, to, how);
 
     if (!where) {
@@ -573,53 +548,41 @@ Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& 
 
     const std::optional<fs::Entry> before = co_await files->look(*where);
     const bool fresh = !before;
-    const Bytes drawn = crypto::random(6);
-    std::string mark;
+    const Path beside = fs::hidden_beside(*where);
 
-    for (const std::byte one : drawn) mark += "0123456789abcdef"[std::to_integer<unsigned>(one) >> 4], mark += "0123456789abcdef"[std::to_integer<unsigned>(one) & 15];
+    undoing.note_making(beside);
 
-    const Path beside = where->parent() / ("." + std::string{where->name()} + "." + mark + ".part");
-    std::exception_ptr failed;
+    fs::File file = co_await files->open(beside, fs::Mode::exclusive);
 
-    try {
-        fs::File file = co_await files->open(beside, fs::Mode::exclusive);
-        std::uint64_t at = 0;
-        std::uint64_t given = 0;
+    undoing.note_made();
 
-        for (;;) {
-            std::optional<Bytes> some = co_await pump.more();
+    std::uint64_t at = 0;
+    std::uint64_t given = 0;
 
-            if (!some) break;
+    for (;;) {
+        std::optional<Bytes> some = co_await pump.more();
 
-            const std::size_t much = some->size();
+        if (!some) break;
 
-            given += much;
+        const std::size_t much = some->size();
 
-            if (given > member.size) throw Trouble{Kind::malformed, "A member is longer than the archive says: " + member.stored + ".", to.text()};
+        given += much;
 
-            co_await file.write(at, std::move(*some));
-            at += much;
+        if (given > member.size) throw Trouble{Kind::malformed, "A member is longer than the archive says: " + member.stored + ".", to.text()};
 
-            if (progress != nullptr) progress->add(much);
-        }
+        co_await file.write(at, std::move(*some));
+        at += much;
 
-        co_await file.flush();
-        file.close();
-        co_await files->move(beside, *where, fs::Moving{how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail});
-    } catch (...) {
-        failed = std::current_exception();
+        if (progress != nullptr) progress->add(much);
     }
 
-    if (failed) {
-        try {
-            co_await files->remove(beside);
-        } catch (const Trouble&) {
-        }
+    co_await file.flush();
+    file.close();
 
-        std::rethrow_exception(failed);
-    }
+    if (fresh && whole) undoing.note_making(*where);
 
-    if (fresh) undoing.note_made(*where);
+    co_await files->move(beside, *where, fs::Moving{how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail});
+    undoing.note_moved();
 
     fs::Changing changing;
 
@@ -635,7 +598,7 @@ Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& 
 // The extraction of `given` from `held` by `how`, counted in `progress`; the members left out as
 // refused. The files come from the archive's reader in the order it reads them; a member picked
 // twice is written once and copied to its other places.
-[[nodiscard]] Task<std::vector<Member>> extracting(std::shared_ptr<Archive::Held> held, std::vector<Pick> given, fs::Conflict how, Progress* progress) {
+[[nodiscard]] Task<std::vector<Member>> extracting(std::shared_ptr<Archive::Held> held, std::vector<Pick> given, fs::Conflict how, Progress* progress, Executor& home) {
     const Port<fs::Files> files = held->files;
     std::vector<Pick> picks;
     bool whole = true;
@@ -671,7 +634,7 @@ Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& 
 
     if (progress != nullptr) progress->expect(plan.bytes);
 
-    Undoing undoing{files, whole};
+    fs::Undoing undoing{files, home};
     std::exception_ptr failed;
 
     try {
@@ -682,8 +645,11 @@ Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& 
 
             if (there) throw Trouble{Kind::exists, "Something other than a folder stands where a folder goes.", one.to.text()};
 
+            if (whole) undoing.note_making(one.to);
+
             co_await files->make(one.to);
-            undoing.note_made(one.to);
+
+            if (whole) undoing.note_made();
         }
 
         std::map<std::size_t, std::vector<std::size_t>> jobs;
@@ -709,7 +675,7 @@ Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& 
                 const Job& first = plan.files[found->second.front()];
                 const Member& member = held->members[first.member];
 
-                co_await write_member(files, member, *unpacking, first.to, how, progress, undoing);
+                co_await write_member(files, member, *unpacking, first.to, how, progress, undoing, whole);
 
                 for (std::size_t at = 1; at < found->second.size(); ++at) {
                     const Job& again = plan.files[found->second[at]];
@@ -717,11 +683,13 @@ Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& 
 
                     if (!to) continue;
 
-                    const bool fresh = !(co_await files->look(*to));
+                    const bool noted = whole && !(co_await files->look(*to));
+
+                    if (noted) undoing.note_making(*to);
 
                     co_await files->copy(first.to, *to, fs::Copying{how == fs::Conflict::replace ? fs::Conflict::replace : fs::Conflict::fail});
 
-                    if (fresh) undoing.note_made(*to);
+                    if (noted) undoing.note_made();
                 }
 
                 jobs.erase(found);
@@ -752,6 +720,8 @@ Task<void> write_member(Port<fs::Files> files, const Member& member, Unpacking& 
         co_await undoing.roll_back();
         std::rethrow_exception(failed);
     }
+
+    undoing.keep();
 
     co_return plan.refused;
 }
@@ -1019,9 +989,10 @@ private:
 
 // A new archive of `format` written into `into` on `files` by `archiving` from what `packing`
 // gives, encrypted by `lock` when there is one: into a file made beside it first, then moved into
-// its place, so that a failure leaves nothing behind and nothing half written ever stands under
-// the name. A way to encrypt that `archiving` does not write is refused, never left out.
-[[nodiscard]] Task<void> write_whole(Port<fs::Files> files, Port<Archiving> archiving, Format format, Path into, Packing& packing, std::optional<Lock> lock) {
+// its place, so that nothing half written ever stands under the name, and a failure or a
+// cancellation leaves nothing behind (what is left of a cancelled one goes on `home`). A way to
+// encrypt that `archiving` does not write is refused, never left out.
+[[nodiscard]] Task<void> write_whole(Port<fs::Files> files, Port<Archiving> archiving, Format format, Path into, Packing& packing, std::optional<Lock> lock, Executor& home) {
     const Wiping wiping{lock};
 
     if (!archiving->writes(format)) throw Trouble{Kind::unsupported, "No archives of this kind are written here.", into.text()};
@@ -1038,31 +1009,31 @@ private:
 
     if (co_await files->look(into)) throw Trouble{Kind::exists, "There is something there already.", into.text()};
 
-    std::string mark;
-
-    for (const std::byte one : crypto::random(6)) mark += "0123456789abcdef"[std::to_integer<unsigned>(one) >> 4], mark += "0123456789abcdef"[std::to_integer<unsigned>(one) & 15];
-
-    const Path beside = into.parent() / ("." + std::string{into.name()} + "." + mark + ".part");
+    const Path beside = fs::hidden_beside(into);
+    fs::Undoing undoing{files, home};
     std::exception_ptr failed;
 
     try {
+        undoing.note_making(beside);
+
         fs::File file = co_await files->open(beside, fs::Mode::exclusive);
+
+        undoing.note_made();
 
         co_await archiving->packed(file, format, packing, lock);
         file.close();
+        undoing.note_making(into);
         co_await files->move(beside, into, fs::Moving{fs::Conflict::fail});
     } catch (...) {
         failed = std::current_exception();
     }
 
     if (failed) {
-        try {
-            co_await files->remove(beside);
-        } catch (const Trouble&) {
-        }
-
+        co_await undoing.roll_back();
         std::rethrow_exception(failed);
     }
+
+    undoing.keep();
 }
 
 // The archive at `where` on `files` opened by `archiving` and its table read (`finish_table`); the
@@ -1293,11 +1264,14 @@ std::vector<std::size_t> Archive::within(const Path& folder) const {
 // refused, renamed, or merged with what stands there when replacing), and then for each file in it.
 // Gives the members left out as refused; a pick that names nothing (missing), a folder that cannot
 // be made, damage and a file that cannot be written are troubles, and what this extraction made
-// goes again; an empty archive is the caller's trouble (other).
+// goes again, as it does when the extraction is cancelled; an empty archive is the caller's trouble
+// (other).
 Task<std::vector<Member>> Archive::extracted(std::vector<Pick> picks, fs::Conflict how, Progress* progress) const {
     if (held_ == nullptr) throw Trouble{Kind::other, "The archive is empty."};
 
-    co_return co_await elsewhere(pool(), extracting(held_, std::move(picks), how, progress));
+    Executor& home = co_await detail::Here{};
+
+    co_return co_await elsewhere(pool(), extracting(held_, std::move(picks), how, progress, home));
 }
 
 // The bytes of the members `members` (places among `members()`), as the archive's reader gives
@@ -1373,7 +1347,9 @@ Task<std::vector<Member>> Archive::rewritten(std::vector<Change> changes, Path i
     return [](std::shared_ptr<Held> held, std::vector<Change> given, Path target, Port<fs::Files> from, Progress* counted) -> Task<std::vector<Member>> {
         Repacking repacking{held, given, std::move(from), counted};
 
-        co_await elsewhere(pool(), write_whole(held->files, Port<Archiving>{held->by}, held->format, std::move(target), repacking, held->listed->encryption != Encryption::none ? held->lock : std::nullopt));
+        Executor& home = co_await detail::Here{};
+
+        co_await elsewhere(pool(), write_whole(held->files, Port<Archiving>{held->by}, held->format, std::move(target), repacking, held->listed->encryption != Encryption::none ? held->lock : std::nullopt, home));
 
         co_return repacking.left();
     }(held_, std::move(changes), std::move(into), std::move(sources), progress);
@@ -1422,7 +1398,9 @@ Task<std::vector<Member>> packed(Path into, Format format, std::vector<Piece> pi
 
     Repacking repacking{nullptr, changes, files, progress};
 
-    co_await elsewhere(pool(), write_whole(files, archiving, format, std::move(into), repacking, lock));
+    Executor& home = co_await detail::Here{};
+
+    co_await elsewhere(pool(), write_whole(files, archiving, format, std::move(into), repacking, lock, home));
 
     co_return repacking.left();
 }

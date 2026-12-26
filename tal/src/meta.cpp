@@ -14,6 +14,7 @@
 
 #include "checking.hpp"
 #include "tagging.hpp"
+#include "undoing.hpp"
 
 // Embedded metadata, ported from talcite-adapters' tags: the readers are our own, in tal-media,
 // and run on the pool as coroutines that wait only where they reach into the file (`Walk::need`,
@@ -479,9 +480,10 @@ Task<Check> checked(Path where, Progress& progress, Port<fs::Files> files) {
 // which is written; the plan is made on the pool (an Ogg file's pages renumbered read whole); the
 // new file is written beside that one under a hidden name, the pieces the plan keeps copied from
 // the file, the rest written anew; then, when the file has kept its size and its time of change,
-// the new one takes its rights and its place. What goes wrong on the way removes the new file and
-// leaves the old one as it was. Throws `Trouble`: the plan's (unsupported, malformed), unsupported
-// for what is not a file, busy when the file changed meanwhile, and the files' own.
+// the new one takes its rights and its place. What goes wrong on the way, or a cancellation,
+// removes the new file and leaves the old one as it was. Throws `Trouble`: the plan's (unsupported,
+// malformed), unsupported for what is not a file, busy when the file changed meanwhile, and the
+// files' own.
 Task<void> write_edit(Path where, Edit edit, std::vector<Change> changes, Port<fs::Files> files) {
     where = co_await files->canonical(where);
 
@@ -495,25 +497,17 @@ Task<void> write_edit(Path where, Edit edit, std::vector<Change> changes, Port<f
     Borrowed from{source};
     const bool sidecar = before->size == 0 && text::lowered(where.extension()) == "xmp";
     const std::vector<tagging::Piece> plan = co_await elsewhere(pool(), sidecar ? tagging::sidecar_plan(from, 0, edit, changes) : tagging::planned(from, edit, changes));
-    std::optional<Path> temporary;
+    Executor& home = co_await detail::Here{};
+    const Path beside = fs::hidden_beside(where);
+    fs::Undoing undoing{files, home};
     fs::File out;
-
-    for (int attempt = 0; attempt < 16 && !temporary; ++attempt) {
-        const Path candidate = where.parent() / ("." + std::string{where.name()} + ".tal-" + std::to_string(attempt));
-
-        try {
-            out = co_await files->open(candidate, fs::Mode::exclusive);
-            temporary = candidate;
-        } catch (const Trouble& why) {
-            if (why.kind() != Kind::exists) throw;
-        }
-    }
-
-    if (!temporary) throw Trouble{Kind::exists, "No free name for the new file beside " + where.text() + "."};
-
     std::exception_ptr failed;
 
     try {
+        undoing.note_making(beside);
+        out = co_await files->open(beside, fs::Mode::exclusive);
+        undoing.note_made();
+
         std::uint64_t at = 0;
 
         for (const tagging::Piece& one : plan) {
@@ -544,23 +538,20 @@ Task<void> write_edit(Path where, Edit edit, std::vector<Change> changes, Port<f
 
         if (!now || now->size != before->size || now->modified != before->modified) throw Trouble{Kind::busy, "The file changed while it was being written."};
 
-        if (before->rights) co_await files->change(*temporary, fs::Changing{.rights = before->rights});
+        if (before->rights) co_await files->change(beside, fs::Changing{.rights = before->rights});
 
-        co_await files->move(*temporary, where, fs::Moving{fs::Conflict::replace});
+        co_await files->move(beside, where, fs::Moving{fs::Conflict::replace});
     } catch (...) {
         failed = std::current_exception();
     }
 
-    if (!failed) co_return;
-
-    out.close();
-
-    try {
-        co_await files->remove(*temporary);
-    } catch (const Trouble&) {
+    if (failed) {
+        out.close();
+        co_await undoing.roll_back();
+        std::rethrow_exception(failed);
     }
 
-    std::rethrow_exception(failed);
+    undoing.keep();
 }
 
 }

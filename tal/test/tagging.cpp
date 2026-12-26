@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cctype>
 #include <chrono>
@@ -4351,6 +4352,50 @@ TRIAL("Meta: the whole way through a file on a disk in memory, the program's por
     }
 
     SAME(said, std::string{no_picture});
+}
+
+// An edit cancelled just before the new file takes the place of the old one leaves the old one as
+// it was and nothing beside it.
+TRIAL("Tags: a write cancelled halfway leaves the file as it was and nothing beside it") {
+    struct Halting final : tal::fs::Memory {
+        std::atomic<bool> halted{false};
+
+        tal::Task<void> move(const tal::Path&, const tal::Path&, tal::fs::Moving) override {
+            return [](std::atomic<bool>& reached) -> tal::Task<void> {
+                const tal::Pending<void> never;
+
+                reached = true;
+                co_await never.task();
+            }(halted);
+        }
+    };
+
+    const auto memory = std::make_shared<Halting>();
+    const tal::Port<tal::fs::Files> files{memory};
+    const tal::Path file{"/a.xmp"};
+    meta::Edit edit;
+
+    edit.title = "Poirot";
+
+    tal::Loop loop;
+
+    tal::wait(loop, memory->write(file, tal::Bytes{}));
+
+    {
+        tal::Scope scope{loop};
+
+        scope.run(meta::write_edit(file, edit, {}, files));
+
+        UNTIL(loop, memory->halted.load());
+        SAME(tal::wait(loop, memory->list(tal::Path{"/"})).size(), std::size_t{2});
+
+        scope.cancel();
+
+        UNTIL(loop, !scope.busy());
+    }
+
+    UNTIL(loop, tal::wait(loop, memory->list(tal::Path{"/"})).size() == 1);
+    SAME(tal::wait(loop, memory->look(file))->size, std::uint64_t{0});
 }
 
 namespace {
