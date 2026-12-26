@@ -850,8 +850,9 @@ struct Seen {
 
 // One Tag of the Tags, given to the stream whose UID its Targets name: the statistics mkvmerge
 // writes for a track (BPS, NUMBER_OF_FRAMES, NUMBER_OF_BYTES, in decimal), the duration ffmpeg and
-// mkvmerge write (DURATION, `clocked_tag`), and the encoder ffmpeg writes (ENCODER) of a sound or
-// subtitles, a picture's coming from its SEI. Other tags are passed.
+// mkvmerge write (DURATION, `clocked_tag`), and the encoder ffmpeg writes (ENCODER), a picture's
+// only when its SEI names none: the encoders of graphics cards and those of AV1 leave no other
+// trace. Other tags are passed.
 [[nodiscard]] Task<void> read_statistics(Walk& body, Seen& seen, Gathered& out) {
     std::optional<std::uint64_t> uid;
     std::vector<std::pair<std::string, std::string>> said;
@@ -898,7 +899,7 @@ struct Seen {
 
     for (const auto& [name, value] : said) {
         if (name == "DURATION") stream.duration = clocked_tag(value);
-        else if (name == "ENCODER" && stream.kind != Stream::Kind::video && !value.empty()) stream.encoder = value;
+        else if (name == "ENCODER" && !value.empty() && (stream.kind != Stream::Kind::video || stream.encoder.empty())) stream.encoder = value;
 
         std::uint64_t number = 0;
         const auto [end, fault] = std::from_chars(value.data(), value.data() + value.size(), number);

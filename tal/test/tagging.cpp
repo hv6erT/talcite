@@ -2512,6 +2512,7 @@ TRIAL("Meta: Matroska streams — picture, sounds and subtitles from the track e
     picture.colour = meta::Colour{.primaries = 9, .transfer = 16, .matrix = 9, .full_range = false};
     picture.duration = std::chrono::milliseconds{100};
     picture.scan = meta::Scan::progressive;
+    picture.encoder = "Lavc libx265";
 
     meta::Stream lector = stream(Kind::audio, "ac3", "pol");
     lector.codec_id = "A_AC3";
@@ -2850,9 +2851,10 @@ TRIAL("Meta: Matroska profiles — hvcC, avcC and av1C in CodecPrivate") {
 
 // The statistics mkvmerge writes into the Tags, found where the SeekHead says: the bitrate, the
 // frames, the bytes and the duration (to the nearest millisecond) of the track whose UID the
-// Targets name; a duration written otherwise says nothing. Values that are no numbers, a
-// bitrate of nothing or over 32 bits, a UID of no track and a Tag without Targets are passed; a
-// SeekHead that points past the file or at something else gives nothing, and the file is whole.
+// Targets name; a duration written otherwise says nothing; the encoder ffmpeg names. Values that
+// are no numbers, a bitrate of nothing or over 32 bits, a UID of no track and a Tag without Targets
+// are passed; a SeekHead that points past the file or at something else gives nothing, and the file
+// is whole.
 TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
     const std::string info = element("1549a966", element("2ad7b1", "0f4240"));
     const std::string tracks = tracks_of(track_of(1, 1, "V_MPEGH/ISO/HEVC", element("73c5", "1234")) + track_of(2, 2, "A_AC3", element("73c5", "5678")) +
@@ -2878,6 +2880,12 @@ TRIAL("Meta: Matroska statistics — the Tags where the SeekHead says") {
     }
 
     OUGHT(!got.damaged);
+
+    const std::string named = element("1254c367", tag_of(0x1234, {{"ENCODER", "Lavc60.31.102 hevc_nvenc"}}) + tag_of(0x5678, {{"ENCODER", "Lavc60.31.102 ac3"}}));
+    const meta::Description made = described(mkv_of(seek_head_of("1254c367", at) + info + tracks + named));
+
+    SAME(made.streams.at(0).encoder, std::string{"Lavc60.31.102 hevc_nvenc"});
+    SAME(made.streams.at(1).encoder, std::string{"Lavc60.31.102 ac3"});
 
     const std::string odd = element("1254c367", tag_of(0x1234, {{"BPS", "0"}}) + tag_of(0x5678, {{"BPS", "4294967296"}}));
     const meta::Description nothing = described(mkv_of(seek_head_of("1254c367", at) + info + tracks + odd));
@@ -2935,6 +2943,7 @@ TRIAL("Meta: MP4 streams — the sample entries, hvcC, colr, btrt, esds and the 
     picture.bytes = 23;
     picture.duration = std::chrono::milliseconds{100};
     picture.scan = meta::Scan::progressive;
+    picture.encoder = "Lavc libx265";
 
     meta::Stream sound = stream(Kind::audio, "aac", "pol");
     sound.codec_id = "mp4a";
@@ -3142,6 +3151,28 @@ TRIAL("Meta: MP4 tracks — tkhd, stts and stsz") {
     }
 
     OUGHT(!got.damaged);
+}
+
+// The name of the compressor of a sample entry, its length in the first byte: ffmpeg writes the
+// encoder it used there, other programs the name of the format, which is none.
+TRIAL("Meta: MP4 tracks — the encoder ffmpeg names as the compressor") {
+    const auto named = [](const std::string& said) {
+        std::string entry = visual_of("avc1", 64, 48);
+        std::string field = be_hex(said.size(), 1);
+
+        for (const char one : said) field += be_hex(static_cast<unsigned char>(one), 1);
+
+        field.resize(64, '0');
+
+        // The field stands before the depth and what was never defined, the last four bytes.
+        entry.replace(entry.size() - 72, 64, field);
+
+        return described(mp4_of("isom", trak_of(1, 1, "vide", 1000, 1000, entry, {}))).streams.at(0).encoder;
+    };
+
+    SAME(named("Lavc60.31.102 h264_nvenc"), std::string{"Lavc60.31.102 h264_nvenc"});
+    SAME(named("AVC Coding"), std::string{});
+    SAME(named(""), std::string{});
 }
 
 // The table of stsz is summed up to two million entries; past them the samples are counted only.

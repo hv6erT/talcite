@@ -8,7 +8,6 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -428,13 +427,16 @@ struct Living {
 
             if (told.render == "hog") {
                 const std::size_t much = std::size_t{512} << 20;
-                auto* taken = new (std::nothrow) unsigned char[much];
+                // Taken through a pointer the compiler cannot see behind: clang does not take memory
+                // that is only written to.
+                void* (*const volatile take)(std::size_t) = std::malloc;
+                auto* const taken = static_cast<unsigned char*>(take(much));
 
                 if (taken == nullptr) co_return 5;
 
                 for (std::size_t at = 0; at < much; at += 4096) taken[at] = 1;
 
-                delete[] taken;
+                std::free(taken);
             }
 
             if (told.render == "wide" || told.render == "tall") {
