@@ -273,6 +273,10 @@ Task<void> zip_written(fs::File into, Packing& from) {
         // whole.
         std::optional<Bytes> whole;
 
+        // A "mimetype" that comes first is the mark of an EPUB or an OpenDocument: stored as it is,
+        // with nothing between its name and its bytes, so that its place in the file tells the kind.
+        const bool mark = central.empty() && !made.folder && name == "mimetype";
+
         if (!made.folder && one->size <= small_file) {
             Bytes given;
 
@@ -288,7 +292,7 @@ Task<void> zip_written(fs::File into, Packing& from) {
 
             packed.insert(packed.end(), rest.begin(), rest.end());
             made.crc = inflating::crc32(0, given);
-            made.method = packed.size() < given.size() ? 8 : 0;
+            made.method = !mark && packed.size() < given.size() ? 8 : 0;
             made.packed = made.method == 8 ? packed.size() : given.size();
             whole = made.method == 8 ? std::move(packed) : std::move(given);
         }
@@ -311,7 +315,7 @@ Task<void> zip_written(fs::File into, Packing& from) {
 
         Bytes extra;
 
-        put_stamp(extra, made.seconds);
+        if (!mark) put_stamp(extra, made.seconds);
 
         std::size_t wide_at = 0;
 

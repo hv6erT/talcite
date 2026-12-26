@@ -1653,6 +1653,32 @@ TRIAL("Archive: written anew by changes, removed, renamed, replaced, added and m
     OUGHT(!tal::wait(loop, memory->look(Path{"/home/unlocked.zip"})).has_value());
 }
 
+// A "mimetype" that comes first is stored with nothing between its name and its bytes, as EPUB and
+// OpenDocument want it; one that comes later is a member as any other.
+TRIAL("Archive: a mimetype that comes first is stored bare") {
+    tal::Loop loop;
+    auto memory = std::make_shared<tal::fs::Memory>();
+    const tal::Port<tal::fs::Files> files{memory};
+    const tal::Port<tal::archive::Archiving> builtin{tal::archive::Archiving::builtin()};
+    const std::string kind(100, 'a');
+
+    tal::wait(loop, memory->make(Path{"/home"}));
+    tal::wait(loop, memory->write(Path{"/home/mimetype"}, tal::bytes(kind)));
+    (void)tal::wait(loop, tal::archive::packed(Path{"/home/first.zip"}, Format::zip, {{Path{"/home/mimetype"}, Path{"mimetype"}}, {Path{"/home/mimetype"}, Path{"text"}}}, files, builtin));
+    (void)tal::wait(loop, tal::archive::packed(Path{"/home/later.zip"}, Format::zip, {{Path{"/home/mimetype"}, Path{"a"}}, {Path{"/home/mimetype"}, Path{"mimetype"}}}, files, builtin));
+
+    const auto text = [&](const std::string& where) { return tal::text::of(tal::wait(loop, memory->read(Path{where})).value_or(tal::Bytes{})); };
+
+    SAME(text("/home/first.zip").substr(30, 108), "mimetype" + kind);
+    OUGHT(text("/home/first.zip").find("text" + kind) == std::string::npos);
+    OUGHT(text("/home/later.zip").find("mimetype" + kind) == std::string::npos);
+
+    const Archive written = tal::wait(loop, tal::archive::opened(Path{"/home/first.zip"}, files, builtin));
+
+    SAME(member_text(loop, written, "mimetype"), kind);
+    SAME(member_text(loop, written, "text"), kind);
+}
+
 // Archives packed with a password: a chain hands the lock to the first link that writes the format
 // encrypted, past one that only writes it, and tells its ways to encrypt; an archive opened with a
 // password is written anew with the same lock (its way and hidden names as its table told them),
