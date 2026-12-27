@@ -1,6 +1,7 @@
 #include "tal/process.hpp"
 
 #include "platform/core.hpp"
+#include "platform/starting.hpp"
 
 #include "tal/trouble.hpp"
 
@@ -10,6 +11,25 @@
 // its coroutine, and its streams end either way.
 
 namespace tal {
+
+namespace platform {
+
+// Refuses what cannot be had together, before anything starts: a program tied to us is our child,
+// so it is not let loose, opened or lifted; one with the rights of an administrator is named by its
+// whole path, so that nobody puts another in its place, and gets nothing but its arguments, since
+// neither UAC nor polkit passes the rest on.
+void refuse_contradictory(const ::tal::Command& what) {
+    if (what.tied && what.mode != ::tal::Mode::piped && what.mode != ::tal::Mode::terminal) throw Trouble{::tal::Kind::malformed, "Only a program on pipes or in a terminal can be tied to this one.", what.program.text()};
+
+    if (what.mode != ::tal::Mode::lifted) return;
+
+    if (!what.program.absolute()) throw Trouble{::tal::Kind::malformed, "A program with the rights of an administrator is named by its whole path.", what.program.text()};
+
+    if (!what.environment.empty() || !what.folder.empty() || what.memory != 0 || what.merged)
+        throw Trouble{::tal::Kind::malformed, "A program with the rights of an administrator takes only arguments.", what.program.text()};
+}
+
+}
 
 // A process over what the adapter gave, with its three streams.
 Process::Process(std::shared_ptr<Spawned> held, Stream input, Stream output, Stream errors)
@@ -47,7 +67,12 @@ Task<Output> Process::run(Command what, Bytes input) {
     co_return Output{exit, std::move(output), std::move(errors)};
 }
 
-// Starts a program through the default adapter.
+// Starts a program through the default adapter. A `tied` one is killed by the system the moment we
+// end, however we do, held or not: on Windows with all it started, on Linux and FreeBSD alone;
+// where the system cannot promise it, the program does not start (`Kind::unsupported`). Letting the
+// process go never ends it. A program `Mode::lifted` runs with the rights of an administrator once
+// the person agrees, with no streams of ours; a refusal is `Kind::refused`, thrown here on Windows
+// and by `ended()` elsewhere, since polkit answers only by the end of its own program.
 Task<Process> Process::start(Command what) {
     const Port<Processes> processes;
 
@@ -136,12 +161,14 @@ struct Acting : Spawned {
     std::int64_t number = 0;
     std::shared_ptr<Running> running;
     std::shared_ptr<Scope> scope;
+    bool lifted = false;
     Pending<Exit> exit;
     Shared<Exit> exited;
 
-    // A program with the given number, its streams and the scope its coroutine runs in.
-    Acting(std::int64_t given, std::shared_ptr<Running> streams, std::shared_ptr<Scope> held, Executor& where)
-        : number(given), running(std::move(streams)), scope(std::move(held)), exited(exit.task(), where) {}
+    // A program with the given number, its streams, the scope its coroutine runs in and whether it
+    // has the rights of an administrator.
+    Acting(std::int64_t given, std::shared_ptr<Running> streams, std::shared_ptr<Scope> held, bool rights, Executor& where)
+        : number(given), running(std::move(streams)), scope(std::move(held)), lifted(rights), exited(exit.task(), where) {}
 
     // The number of the program.
     [[nodiscard]] std::int64_t id() const override { return number; }
@@ -150,10 +177,16 @@ struct Acting : Spawned {
     Task<Exit> ended() override { return exited.get(); }
 
     // A scripted program stops at once.
-    void stop() override { end_by_signal(stopping_signal); }
+    void stop() override {
+        refuse_lifted();
+        end_by_signal(stopping_signal);
+    }
 
     // Ends the program by force.
-    void kill() override { end_by_signal(killing_signal); }
+    void kill() override {
+        refuse_lifted();
+        end_by_signal(killing_signal);
+    }
 
     // A scripted program hung up ends at once, as by SIGHUP.
     void hang_up() override { end_by_signal(hanging_signal); }
@@ -168,6 +201,8 @@ struct Acting : Spawned {
 
     // The program sees it is held; its coroutine goes on, and minds that itself.
     void hold() override {
+        refuse_lifted();
+
         if (running != nullptr) running->held = true;
     }
 
@@ -178,12 +213,19 @@ struct Acting : Spawned {
 
     // The program sees its allowance.
     void allow(const Allowance& allowance) override {
+        refuse_lifted();
+
         if (running == nullptr) return;
 
         running->cores = allowance.cores;
         running->share = allowance.share;
         running->frugal = allowance.frugal;
         running->priority = allowance.priority;
+    }
+
+    // Refuses what nobody without the rights of an administrator may do to a program with them.
+    void refuse_lifted() const {
+        if (lifted) throw Trouble{Kind::denied, "A program with the rights of an administrator is not ours to end, hold or limit."};
     }
 
     // Cancels the coroutine, ends its streams and settles the exit as killed by `signal`.
@@ -200,14 +242,20 @@ struct Acting : Spawned {
     }
 };
 
-// Runs a script to its end: its code, or lost when it fails; its streams end with it.
-Task<void> run_script(std::shared_ptr<Running> running, Task<int> script, Pending<Exit> exit) {
+// Runs a script to its end: its code, or lost when it fails; its streams end with it. The trouble a
+// program `lifted` fails with is told to whoever waits for its end, as a refusal of the rights is.
+Task<void> run_script(std::shared_ptr<Running> running, Task<int> script, Pending<Exit> exit, bool lifted) {
     Exit made;
+    std::exception_ptr refusal;
 
     try {
         made.code = co_await std::move(script);
     } catch (const Cancelled&) {
         throw;
+    } catch (const Trouble&) {
+        made.ended = Exit::Ended::lost;
+
+        if (lifted) refusal = std::current_exception();
     } catch (...) {
         made.ended = Exit::Ended::lost;
     }
@@ -215,10 +263,13 @@ Task<void> run_script(std::shared_ptr<Running> running, Task<int> script, Pendin
     running->output.close();
     running->errors.close();
     running->input.close();
-    exit.settle(made);
+
+    if (refusal) exit.fail(refusal);
+    else exit.settle(made);
 }
 
-// Where the streams of a detached program go: what it writes is dropped, and it reads nothing.
+// Where the streams of a detached or a lifted program go: what it writes is dropped, and it reads
+// nothing.
 struct Sink : Channel {
     // Nothing to read.
     Task<Bytes> read(std::size_t) override {
@@ -265,7 +316,7 @@ Scripted::~Scripted() {
     }
 
     for (const auto& weak : held)
-        if (const auto one = weak.lock()) one->kill();
+        if (const auto one = std::static_pointer_cast<Acting>(weak.lock())) one->end_by_signal(killing_signal);
 
     for (const auto& one : all) one->cancel();
 }
@@ -285,9 +336,11 @@ std::vector<Command> Scripted::started() const {
 }
 
 // Starts the script of the program: piped and in a terminal with its streams, detached on its own
-// with none, and opened without any script at all.
+// with none, lifted with none and its end told, and opened without any script at all.
 Task<Process> Scripted::start(Command what) {
     return [](std::shared_ptr<State> state, Command command) -> Task<Process> {
+        platform::refuse_contradictory(command);
+
         std::shared_ptr<Script> script;
         std::int64_t number = 0;
 
@@ -312,7 +365,7 @@ Task<Process> Scripted::start(Command what) {
         }
 
         if (command.mode == Mode::opened) {
-            const auto acting = std::make_shared<Acting>(0, nullptr, nullptr, *state->where);
+            const auto acting = std::make_shared<Acting>(0, nullptr, nullptr, false, *state->where);
 
             acting->exit.settle(Exit{Exit::Ended::lost, 0, 0});
 
@@ -324,16 +377,18 @@ Task<Process> Scripted::start(Command what) {
         auto [our_errors, script_errors] = detail::piped();
         const auto running = std::make_shared<Running>();
         const bool detached = command.mode == Mode::detached;
+        const bool lifted = command.mode == Mode::lifted;
+        const bool silent = detached || lifted;
 
         running->command = command;
-        running->input = detached ? ended_stream() : script_input;
-        running->output = detached ? Stream{std::make_shared<Sink>()} : script_output;
-        running->errors = detached ? running->output : command.merged ? script_output : script_errors;
+        running->input = silent ? ended_stream() : script_input;
+        running->output = silent ? Stream{std::make_shared<Sink>()} : script_output;
+        running->errors = silent ? running->output : command.merged ? script_output : script_errors;
         running->columns = command.columns;
         running->rows = command.rows;
 
         const auto scope = std::make_shared<Scope>(*state->where);
-        const auto acting = std::make_shared<Acting>(number, running, scope, *state->where);
+        const auto acting = std::make_shared<Acting>(number, running, scope, lifted, *state->where);
 
         {
             const std::lock_guard<std::mutex> kept{state->guard};
@@ -342,13 +397,15 @@ Task<Process> Scripted::start(Command what) {
             state->acting.push_back(acting);
         }
 
-        scope->run(run_script(running, script->run(*running), acting->exit));
+        scope->run(run_script(running, script->run(*running), acting->exit, lifted));
 
         if (detached) {
             acting->exit.settle(Exit{Exit::Ended::lost, 0, 0});
 
             co_return Process{acting, deaf_stream(), ended_stream(), ended_stream()};
         }
+
+        if (lifted) co_return Process{acting, deaf_stream(), ended_stream(), ended_stream()};
 
         co_return Process{acting, our_input, our_output, command.merged ? ended_stream() : our_errors};
     }(state_, std::move(what));

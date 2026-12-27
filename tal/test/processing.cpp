@@ -3,6 +3,8 @@
 #include <csignal>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +27,7 @@
 
 #include "tal/testing.hpp"
 
+#include "platform/starting.hpp"
 #include "quieting.hpp"
 
 #ifdef __linux__
@@ -1057,6 +1060,208 @@ TRIAL("System: a frugal program is clamped to a lower clock, and no longer once 
 
     child.kill();
     (void)tal::wait(loop, child.ended());
+}
+
+#endif
+
+namespace {
+
+// A file of the trial's own that a program ticks into, taken away at the end.
+struct Ticked {
+    std::filesystem::path made = std::filesystem::temp_directory_path() / ("tal-ticked-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+
+    Ticked() = default;
+
+    ~Ticked() {
+        std::error_code ignored;
+
+        std::filesystem::remove(made, ignored);
+    }
+
+    Ticked(const Ticked&) = delete;
+    Ticked& operator=(const Ticked&) = delete;
+
+    // Its path in UTF-8.
+    [[nodiscard]] std::string named() const {
+        const std::u8string spelled = made.u8string();
+
+        return {spelled.begin(), spelled.end()};
+    }
+
+    // How much was ticked so far; 0 when nothing was yet.
+    [[nodiscard]] std::uintmax_t size() const {
+        std::error_code failed;
+        const std::uintmax_t much = std::filesystem::file_size(made, failed);
+
+        return failed ? 0 : much;
+    }
+
+    // Whether the program goes on ticking.
+    [[nodiscard]] bool growing() const {
+        const std::uintmax_t before = size();
+
+        std::this_thread::sleep_for(500ms);
+
+        return size() > before;
+    }
+};
+
+}
+
+#if defined(_WIN32) || defined(__linux__) || defined(__FreeBSD__)
+
+// A program that breaks takes the one tied to it with it, let go before and held or not; one that
+// is not tied goes on.
+TRIAL("System: a tied program is killed with the one that started it, held or not") {
+    tal::Loop loop;
+
+    for (const char* how : {"tied", "held"}) {
+        const Ticked into;
+        const tal::Process breaking = started(loop, pretended({"tying", into.named(), how}));
+
+        (void)tal::wait(loop, tal::within(10000ms, breaking.ended()));
+        std::this_thread::sleep_for(300ms);
+        OUGHT(into.size() > 0);
+        OUGHT(!into.growing());
+    }
+}
+
+#else
+
+TRIAL("System: a tied program does not start where the system cannot tie it") {
+    tal::Loop loop;
+    Command what = pretended({"code", "0"});
+
+    what.tied = true;
+    OUGHT(refused(loop, tal::Process::start(what)) == tal::Kind::unsupported);
+}
+
+#endif
+
+#ifdef __linux__
+
+TRIAL("System: a program that is not tied outlives the one that started it") {
+    tal::Loop loop;
+    const Ticked into;
+    const tal::Process breaking = started(loop, pretended({"tying", into.made.string(), "loose"}));
+
+    (void)tal::wait(loop, tal::within(10000ms, breaking.ended()));
+    OUGHT(into.growing());
+
+    // Nobody's child now, it is found by the file it writes.
+    for (const auto& one : std::filesystem::directory_iterator{"/proc"}) {
+        const std::string number = one.path().filename().string();
+        std::ifstream from{one.path() / "cmdline"};
+        const std::string line{std::istreambuf_iterator<char>{from}, {}};
+
+        if (line.find("ticking-into") != std::string::npos && line.find(into.made.string()) != std::string::npos) (void)::kill(std::atoi(number.c_str()), SIGKILL);
+    }
+
+    std::this_thread::sleep_for(100ms);
+    OUGHT(!into.growing());
+}
+
+#endif
+
+// What contradicts itself is refused before anything starts, by the system's adapter and the
+// scripted one alike.
+TRIAL("System: a program does not start with what cannot be had together") {
+    tal::Loop loop;
+    const auto kind = [&loop](tal::Mode mode, const std::function<void(Command&)>& change) {
+        Command what = pretended({"code", "0"}, mode);
+
+        change(what);
+
+        tal::Scripted scripted;
+
+        scripted.add(what.program.text(), [](tal::Running&) -> tal::Task<int> { co_return 0; });
+
+        const std::optional<tal::Kind> made = refused(loop, tal::Process::start(what));
+
+        OUGHT(made == refused(loop, scripted.start(what)));
+
+        return made;
+    };
+
+    for (const tal::Mode mode : {tal::Mode::detached, tal::Mode::opened, tal::Mode::lifted}) OUGHT(kind(mode, [](Command& what) { what.tied = true; }) == tal::Kind::malformed);
+
+    OUGHT(kind(tal::Mode::lifted, [](Command& what) { what.program = Path{"twmgr-elevated"}; }) == tal::Kind::malformed);
+    OUGHT(kind(tal::Mode::lifted, [](Command& what) { what.environment = {{"NAZWA", "x"}}; }) == tal::Kind::malformed);
+    OUGHT(kind(tal::Mode::lifted, [](Command& what) { what.folder = Path{"/"}; }) == tal::Kind::malformed);
+    OUGHT(kind(tal::Mode::lifted, [](Command& what) { what.memory = 1; }) == tal::Kind::malformed);
+    OUGHT(kind(tal::Mode::lifted, [](Command& what) { what.merged = true; }) == tal::Kind::malformed);
+}
+
+TRIAL("Process: a scripted program with the rights of an administrator is refused, ends, and is not ours") {
+    tal::Loop loop;
+    tal::Scripted scripted{loop};
+
+    scripted.add("/opt/pomocnik", [](tal::Running& with) -> tal::Task<int> {
+        if (with.command.arguments.at(0) == "nie") throw tal::Trouble{tal::Kind::refused, "The person refused."};
+
+        co_return 7;
+    });
+
+    const tal::Process agreed = tal::wait(loop, scripted.start(command("/opt/pomocnik", {"tak"}, tal::Mode::lifted)));
+
+    OUGHT(agreed.id() > 0);
+    THREW(agreed.hold());
+    THREW(agreed.kill());
+    THREW(agreed.stop());
+    THREW(agreed.allow({1, 1.0, false, tal::Priority::normal}));
+    SAME(tal::wait(loop, agreed.ended()).code, 7);
+    SAME(tal::wait(loop, tal::drained(agreed.output())).size(), std::size_t{0});
+
+    const tal::Process denied = tal::wait(loop, scripted.start(command("/opt/pomocnik", {"nie"}, tal::Mode::lifted)));
+
+    OUGHT(refused(loop, denied.ended()) == tal::Kind::refused);
+}
+
+#ifndef _WIN32
+
+// pkexec stood in for by a script: what it is asked, how the program it became ends, and each way
+// it refuses, told apart from the codes of the program itself.
+TRIAL("System: a program with the rights of an administrator goes through pkexec") {
+    tal::Loop loop;
+    const Ticked into;
+    const auto by = [&into](std::string_view script) {
+        {
+            std::ofstream made{into.made};
+
+            made << "#!/bin/sh\n" << script << "\n";
+        }
+
+        std::filesystem::permissions(into.made, std::filesystem::perms::owner_all);
+
+        return Path::restored(into.made.string());
+    };
+    const auto lifted = [&loop](const Path& through, std::vector<std::string> what) { return tal::wait(loop, tal::platform::lifted(pretended(std::move(what), tal::Mode::lifted), through)); };
+
+    const tal::Process agreed = lifted(by("exec \"$@\""), {"code", "9"});
+
+    OUGHT(agreed.id() > 0);
+    OUGHT(tal::wait(loop, agreed.ended()) == (Exit{Exit::Ended::normal, 9, 0}));
+    SAME(tal::wait(loop, tal::drained(agreed.output())).size(), std::size_t{0});
+
+    // More than a pipe holds, read by nobody of ours, does not stop it; its own 127 is its own.
+    SAME(tal::wait(loop, tal::within(20000ms, lifted(by("exec \"$@\""), {"much"}).ended())).code, 0);
+    SAME(tal::wait(loop, lifted(by("exec \"$@\""), {"code", "127"}).ended()).code, 127);
+
+    for (const std::string_view why : {"Request dismissed", "Not authorized"})
+        OUGHT(refused(loop, lifted(by("echo 'Error executing command as another user: " + std::string{why} + "' >&2; exit 126"), {"code", "0"}).ended()) == tal::Kind::refused);
+
+    OUGHT(refused(loop, lifted(by("echo 'Error executing command as another user: No authentication agent found.' >&2; exit 127"), {"code", "0"}).ended()) == tal::Kind::unsupported);
+    OUGHT(refused(loop, lifted(by("echo 'pkexec must be setuid root' >&2; exit 127"), {"code", "0"}).ended()) == tal::Kind::unsupported);
+    OUGHT(refused(loop, tal::platform::lifted(pretended({"code", "0"}, tal::Mode::lifted), {})) == tal::Kind::unsupported);
+
+    const tal::Process running = lifted(by("exec \"$@\""), {"sleeping", "700"});
+
+    THREW(running.stop());
+    THREW(running.kill());
+    THREW(running.hold());
+    THREW(running.allow({1, 1.0, false, tal::Priority::normal}));
+    running.release();
+    SAME(tal::wait(loop, running.ended()).code, 0);
 }
 
 #endif

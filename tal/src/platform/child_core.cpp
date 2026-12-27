@@ -18,11 +18,13 @@
 #include "../looped.hpp"
 #include "offload.hpp"
 #include "restraint.hpp"
+#include "starting.hpp"
 
 #ifdef _WIN32
 
 #include <windows.h>
 
+#include <objbase.h>
 #include <shellapi.h>
 
 #include <cwchar>
@@ -48,6 +50,12 @@
 
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+#endif
+
+#if defined(__linux__)
+#include <sys/prctl.h>
+#elif defined(__FreeBSD__)
+#include <sys/procctl.h>
 #endif
 
 extern char** environ;
@@ -148,6 +156,7 @@ struct Command {
     bool inherit = true;
     bool merge = false;
     std::uint64_t memory = 0;
+    bool tied = false;
 };
 
 // How a program ended, once it has: any number of tasks may wait for it, and the burial tells
@@ -321,10 +330,13 @@ struct Grave {
 
     // A job object covering the program and everything it starts. `kill()` ends the whole tree: a
     // batch file runs as cmd.exe, which only then starts the actual program, and killing cmd.exe
-    // alone would leave that program alive. Closing the handle kills nothing (there is no
-    // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), just as letting go of a `Child` leaves the program to
-    // its fate.
+    // alone would leave that program alive. Closing the handle kills nothing, unless the program is
+    // `tied`, just as letting go of a `Process` leaves the program to its fate.
     HANDLE job = nullptr;
+
+    // Whether the job ends with us (`Command::tied`): the system closes our handles when we end,
+    // and the last handle of such a job takes the whole tree with it.
+    bool tied = false;
 
     // The pseudoconsole of a program in a terminal (`teletype`). It lives here, not with the pipes,
     // because the burial closes it once the program has ended: only then does the output pipe reach
@@ -348,12 +360,20 @@ struct Grave {
         consoles().close(one);
     }
 
-    // Closes the pseudoconsole, the process and the job handles.
+    // Whether nothing runs in the job anymore.
+    [[nodiscard]] bool deserted() const {
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION told{};
+
+        return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &told, sizeof told, nullptr) != 0 && told.ActiveProcesses == 0;
+    }
+
+    // Closes the pseudoconsole, the process and the job handles. The job of a tied program that
+    // left others running stays open until we end: closing it now would kill them.
     ~Grave() {
         close_pseudoconsole();
 
         if (process != nullptr) CloseHandle(process);
-        if (job != nullptr) CloseHandle(job);
+        if (job != nullptr && (!tied || deserted())) CloseHandle(job);
     }
 #endif
 };
@@ -1542,15 +1562,20 @@ HANDLE jobbed(HANDLE process) {
     return job;
 }
 
-// Holds every process of `job` to `memory` bytes of committed memory each. False when there is no
-// job or the system refuses the limit.
-bool limited(HANDLE job, std::uint64_t memory) {
+// Holds every process of `job` to `memory` bytes of committed memory each (0 for no limit), and has
+// all of them killed with the last handle of the job when `tied`. False when there is no job or the
+// system refuses.
+bool limited(HANDLE job, std::uint64_t memory, bool tied) {
     if (job == nullptr) return false;
 
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
 
-    limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-    limit.ProcessMemoryLimit = static_cast<SIZE_T>(memory);
+    if (memory != 0) {
+        limit.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limit.ProcessMemoryLimit = static_cast<SIZE_T>(memory);
+    }
+
+    if (tied) limit.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 
     return SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof limit) != 0;
 }
@@ -1635,16 +1660,18 @@ struct Startup {
     std::string program;
     std::string where;
     std::uint64_t memory = 0;
+    bool tied = false;
+    pid_t parent = ::getpid();
     std::vector<std::string> among;
     std::vector<std::string> words;
     std::vector<char*> argv;
     std::vector<char*> envp;
 
-    // The program found on the PATH, the folder, the limit of memory, the environment and the
-    // words of the command.
+    // The program found on the PATH, the folder, the limit of memory, whether it is tied to us, the
+    // environment and the words of the command.
     explicit Startup(const Command& what)
         : program(found(what.program)), where(what.where.empty() ? std::string{} : what.where.string()), memory(what.memory),
-          among(surrounded(what)) {
+          tied(what.tied), among(surrounded(what)) {
         words.push_back(what.program.string());
 
         for (const std::string& one : what.arguments) words.push_back(one);
@@ -1662,10 +1689,33 @@ struct Startup {
     Startup& operator=(const Startup&) = delete;
 };
 
+// Whether this system can end a program with the one that started it (`Command::tied`).
+#if defined(__linux__) || defined(__FreeBSD__)
+constexpr bool tying = true;
+#else
+constexpr bool tying = false;
+#endif
+
+// Asks the system to kill this process at once when its parent ends; false when it refuses. It is a
+// plain system call, safe between `fork` and `exec`, and it outlives `execve`. On Linux the parent
+// is the thread that forked: programs start on the pool for blocking calls (`io()`), whose threads
+// live as long as the program.
+[[nodiscard]] bool tied_to_parent() {
+#if defined(__linux__)
+    return ::prctl(PR_SET_PDEATHSIG, SIGKILL) == 0;
+#elif defined(__FreeBSD__)
+    int signal = SIGKILL;
+
+    return ::procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &signal) == 0;
+#else
+    return false;
+#endif
+}
+
 // The child's side of the fork, up to `execve`, for a program in a pseudoterminal (`terminal`), one
 // that gets our terminal (`ahead`) or one on pipes. It runs between `fork` and `exec`, so it calls
-// only what is async-signal-safe. A failed `chdir`, limit of memory or `execve` tells the parent
-// its errno through the start pipe and ends with 127.
+// only what is async-signal-safe. A failed `chdir`, limit of memory, tie to the parent or `execve`
+// tells the parent its errno through the start pipe and ends with 127.
 [[noreturn]] void begun(const Plumbing& ends, const Startup& start, bool merge, bool ahead, bool terminal) {
     // The reason of a failed start, for the parent. No memory allocation.
     const auto say = [&ends](int why) { (void)!::write(ends.starting[1], &why, sizeof why); };
@@ -1747,6 +1797,17 @@ struct Startup {
 
             ::_exit(127);
         }
+    }
+
+    if (start.tied) {
+        if (!tied_to_parent()) {
+            say(errno);
+
+            ::_exit(127);
+        }
+
+        // We may have ended before the system was asked; then nobody waits for this program.
+        if (::getppid() != start.parent) ::_exit(127);
     }
 
     ::execve(start.program.c_str(), start.argv.data(), start.envp.data());
@@ -1869,9 +1930,11 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 
     const HANDLE job = jobbed(told.hProcess);
 
-    // A limit of memory holds from the program's first instruction, set while it is still
-    // suspended; a program that cannot be held to it is not let run.
-    if (what.memory != 0 && !limited(job, what.memory)) {
+    // A limit of memory and the tie to us hold from the program's first instruction, set while it
+    // is still suspended; a program that cannot be held to them is not let run.
+    if ((what.memory != 0 || what.tied) && !limited(job, what.memory, what.tied)) {
+        const auto why = static_cast<int>(GetLastError());
+
         TerminateProcess(told.hProcess, 1);
         CloseHandle(told.hThread);
         CloseHandle(told.hProcess);
@@ -1880,7 +1943,8 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 
         ends.close_ends();
         ends.close_pseudoconsole();
-        throw ::tal::Trouble{core::last_error(), "Cannot limit the memory of the program.", core::told(what.program).text()};
+
+        throw ::tal::Trouble{::tal::Kind::unsupported, what.tied ? "Cannot tie the program to this one." : "Cannot limit the memory of the program.", core::told(what.program).text(), why};
     }
 
     ResumeThread(told.hThread);
@@ -1897,6 +1961,7 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
     held.grave->which = static_cast<std::int64_t>(told.dwProcessId);
     held.grave->process = told.hProcess;
     held.grave->job = job;
+    held.grave->tied = what.tied;
     held.grave->grouped = !ahead && !terminal;
     held.grave->console = ends.console;
 }
@@ -1905,6 +1970,8 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 
 void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> terminal) {
     TAL_OFF_LOOP("spawn");
+
+    if (what.tied && !tying) throw ::tal::Trouble{::tal::Kind::unsupported, "This system cannot end a program with the one that started it.", core::told(what.program).text()};
 
     // Put together before any descriptor, so that a failure here leaves none open.
     const Startup start{what};
@@ -2560,6 +2627,7 @@ Stream ended_stream() { return detail::piped().first; }
     made.environment = what.environment;
     made.merge = what.merged;
     made.memory = what.memory;
+    made.tied = what.tied;
 
     return made;
 }
@@ -2597,15 +2665,188 @@ Stream ended_stream() { return detail::piped().first; }
 #endif
 }
 
+// A program with the rights of an administrator, how it ends and what it wrote before. We have no
+// rights over it: it goes on until it ends by itself.
+class Lifted : public Spawned {
+public:
+    // The first of what a program lifted by polkit wrote, whole once nothing more comes.
+    struct Words {
+        std::string text;
+        Ending whole;
+    };
+
+    // The program `program`, of the number `which`, that ends as `ending` says; `words` are what it
+    // writes where polkit asks, none on Windows.
+    Lifted(std::int64_t which, std::string program, std::shared_ptr<Ending> ending, std::shared_ptr<Words> words)
+        : which_(which), program_(std::move(program)), ending_(std::move(ending)), words_(std::move(words)) {}
+
+    // The system's number of the process.
+    [[nodiscard]] std::int64_t id() const override { return which_; }
+
+    // How it ended, for any number of waiters; a refusal of polkit as the trouble it is.
+    Task<Exit> ended() override { return answered(ending_, words_, program_); }
+
+    // Not ours to end.
+    void stop() override { refuse("stopped"); }
+
+    // Nor to kill.
+    void kill() override { refuse("killed"); }
+
+    // It has no terminal.
+    void hang_up() override {}
+
+    // Nor a size of one.
+    void resize(int, int) override {}
+
+    // Nor to hold.
+    void hold() override { refuse("held"); }
+
+    // Nothing holds it.
+    void release() override {}
+
+    // Nor to limit.
+    void allow(const Allowance&) override { refuse("limited"); }
+
+private:
+    // Says that the program cannot be `what` by us.
+    [[noreturn]] void refuse(const std::string& what) const {
+        throw Trouble{::tal::Kind::denied, "A program with the rights of an administrator cannot be " + what + " by one without them.", program_};
+    }
+
+    // Waits for the end. pkexec takes the place of itself with the program, so its own refusals
+    // come as an end too: 126 when the person sent the question away, 127 when the rights were not
+    // given or could not be asked for, with the reason written. The same codes without that reason
+    // are the program's own.
+    [[nodiscard]] static Task<Exit> answered(std::shared_ptr<Ending> ending, std::shared_ptr<Words> words, std::string program) {
+        Task<Exit> waited = Ending::awaited(std::move(ending));
+        const Exit exit = co_await std::move(waited);
+
+        if (words == nullptr || exit.ended != Exit::Ended::normal || (exit.code != 126 && exit.code != 127)) co_return exit;
+
+        Task<Exit> written = Ending::awaited(std::shared_ptr<Ending>{words, &words->whole});
+
+        (void)co_await std::move(written);
+
+        const auto said = [&words](std::string_view what) { return words->text.find(what) != std::string::npos; };
+
+        if (said("No authentication agent") || said("must be setuid root")) throw Trouble{::tal::Kind::unsupported, "Nothing here asks for the rights of an administrator.", program, exit.code};
+
+        if (said("Error executing command as another user") || said("Error checking authorization")) throw Trouble{::tal::Kind::refused, "The rights of an administrator were refused.", program, exit.code};
+
+        co_return exit;
+    }
+
+    std::int64_t which_;
+    std::string program_;
+    std::shared_ptr<Ending> ending_;
+    std::shared_ptr<Words> words_;
+};
+
+#ifdef _WIN32
+
+// Starts the program through ShellExecuteEx "runas", which asks the person in the window of UAC,
+// its own window hidden. Refused there, the trouble is of the kind refused. A thread of its own
+// waits for the end, as for any program.
+[[nodiscard]] std::shared_ptr<Spawned> lifted_now(const ::tal::Command& what, const Path&) {
+    TAL_OFF_LOOP("ShellExecuteEx");
+
+    const std::wstring file = core::native(what.program).wstring();
+    std::wstring parameters;
+
+    // The shell would read the arguments of a batch file its own way, with those rights.
+    if (batched(file)) throw Trouble{::tal::Kind::unsupported, "A batch file cannot be given the rights of an administrator.", what.program.text()};
+
+    for (const std::string& one : what.arguments) {
+        if (!parameters.empty()) parameters += L' ';
+
+        append_quoted(::tal::text::wide(one), parameters);
+    }
+
+    const HRESULT began = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    SHELLEXECUTEINFOW asking{};
+
+    asking.cbSize = sizeof asking;
+    asking.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    asking.lpVerb = L"runas";
+    asking.lpFile = file.c_str();
+    asking.lpParameters = parameters.c_str();
+    asking.nShow = SW_HIDE;
+
+    const BOOL done = ShellExecuteExW(&asking);
+    const DWORD why = done == FALSE ? GetLastError() : ERROR_SUCCESS;
+
+    if (SUCCEEDED(began)) CoUninitialize();
+
+    if (done == FALSE && why == ERROR_CANCELLED) throw Trouble{::tal::Kind::refused, "The rights of an administrator were refused.", what.program.text(), static_cast<int>(why)};
+
+    if (done == FALSE) throw Trouble{std::error_code{static_cast<int>(why), std::system_category()}, "Cannot start the program with the rights of an administrator.", what.program.text()};
+
+    if (asking.hProcess == nullptr) throw Trouble{::tal::Kind::other, "Cannot follow the program with the rights of an administrator.", what.program.text()};
+
+    const std::shared_ptr<void> process{asking.hProcess, [](void* one) { CloseHandle(one); }};
+    const auto ending = std::make_shared<Ending>();
+
+    std::thread{[process, ending] {
+        DWORD code = 0;
+
+        if (WaitForSingleObject(process.get(), INFINITE) == WAIT_OBJECT_0 && GetExitCodeProcess(process.get(), &code) != 0) ending->settle(Exit{Exit::Ended::normal, static_cast<int>(code), 0});
+        else ending->settle(Exit{Exit::Ended::lost, 0, 0});
+    }}.detach();
+
+    return std::make_shared<Lifted>(static_cast<std::int64_t>(GetProcessId(process.get())), what.program.text(), ending, nullptr);
+}
+
+#else
+
+// Starts the program through `by` (pkexec), which asks the person by the agent of polkit and then
+// becomes the program. It gets no input; what it writes is read to the end, so that it never waits
+// for a reader, and only the beginning is kept, where pkexec says why it refused.
+[[nodiscard]] std::shared_ptr<Spawned> lifted_now(const ::tal::Command& what, const Path& by) {
+    constexpr std::size_t most = 4096;
+
+    if (by.empty()) throw Trouble{::tal::Kind::unsupported, "There is no pkexec to ask for the rights of an administrator.", what.program.text()};
+
+    ::tal::Command asking;
+
+    asking.program = by;
+    asking.arguments = what.arguments;
+    asking.arguments.insert(asking.arguments.begin(), what.program.system_text());
+    asking.merged = true;
+
+    const std::shared_ptr<Living> held = reared(ordered(asking), false);
+    const auto words = std::make_shared<Lifted::Words>();
+
+    seal_input(*held);
+
+    std::thread{[held, words] {
+        try {
+            for (Bytes more = sipped(*held, false, brim); !more.empty(); more = sipped(*held, false, brim))
+                if (words->text.size() < most) words->text += ::tal::text::of(more).substr(0, most - words->text.size());
+        } catch (...) {
+        }
+
+        words->whole.settle(Exit{});
+    }}.detach();
+
+    return std::make_shared<Lifted>(held->grave->which, what.program.text(), held->ending, words);
+}
+
+#endif
+
 // The processes of the system.
 class System : public Processes {
 public:
     // The adapter's name.
     [[nodiscard]] std::string_view name() const override { return "system"; }
 
-    // Starts the program: on pipes, in a terminal of its own, let loose, or a file opened.
+    // Starts the program: on pipes, in a terminal of its own, let loose, a file opened, or with the
+    // rights of an administrator.
     Task<Process> start(::tal::Command what) override {
+        if (what.mode == ::tal::Mode::lifted) return lifted(std::move(what), asker());
+
         return offloaded([what = std::move(what)]() -> Process {
+            refuse_contradictory(what);
+
             if (what.mode == ::tal::Mode::opened) return Process{std::make_shared<Loose>(opened(what)), deaf_stream(), ended_stream(), ended_stream()};
 
             if (what.mode == ::tal::Mode::detached) return Process{std::make_shared<Loose>(loosed(ordered(what))), deaf_stream(), ended_stream(), ended_stream()};
@@ -2627,6 +2868,27 @@ public:
     }
 };
 
+}
+
+// pkexec, where the system keeps it, never one looked for in PATH; empty when it has none, and
+// always on Windows, where the system itself asks.
+Path asker() {
+#ifndef _WIN32
+    for (const char* one : {"/usr/bin/pkexec", "/bin/pkexec", "/usr/local/bin/pkexec"})
+        if (::access(one, X_OK) == 0) return Path{one};
+#endif
+
+    return {};
+}
+
+// Starts a program with the rights of an administrator, asked for by the system; beside Windows
+// through `by`, which is `asker()` but in the trials.
+Task<Process> lifted(::tal::Command what, Path by) {
+    return offloaded([what = std::move(what), by = std::move(by)]() -> Process {
+        refuse_contradictory(what);
+
+        return Process{lifted_now(what, by), deaf_stream(), ended_stream(), ended_stream()};
+    });
 }
 
 namespace core {

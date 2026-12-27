@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -8,12 +9,16 @@
 #include <iostream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 
 #include "tal/app.hpp"
 #include "tal/controls.hpp"
 #include "tal/document.hpp"
+#include "tal/executor.hpp"
+#include "tal/process.hpp"
+#include "tal/task.hpp"
 #include "tal/testing.hpp"
 #include "tal/text.hpp"
 
@@ -522,8 +527,57 @@ bool typed_line(std::string& line) {
     return ticking(mine);
 }
 
-// For every line it reads, writes how many logical processors it may run on and whether it stands in
-// the background; "apart" when a second thread of it, there from the start, may run on others.
+// Starts the program that ticks into the file `given[0]`, tied to this one unless "loose" comes
+// after it, lets it go, held when "held" comes after it, and is killed by itself 200 ms later.
+[[nodiscard]] int tying(Given given) {
+    const auto told = [&given](std::string_view word) { return std::find(given.begin(), given.end(), word) != given.end(); };
+    tal::Loop loop;
+    tal::Command what;
+
+    what.program = tal::testing::mine();
+    what.arguments = {"--pretending", "ticking-into", first(given)};
+    what.tied = !told("loose");
+
+    {
+        const tal::Process child = tal::wait(loop, tal::Process::start(what));
+
+        (void)tal::wait(loop, child.output().read(1));
+
+        if (told("held")) child.hold();
+    }
+
+    // Let go, the program goes on: only our end ends it.
+    std::this_thread::sleep_for(std::chrono::milliseconds{200});
+
+    // As a program that breaks: at once, with nothing of its own done.
+#ifdef _WIN32
+    (void)TerminateProcess(GetCurrentProcess(), 1);
+#else
+    (void)::raise(SIGKILL);
+#endif
+
+    return 0;
+}
+
+// Writes "." into the file `given[0]` every ten milliseconds, and once on the output at first.
+[[nodiscard]] int ticking_into(Given given) {
+#ifdef _WIN32
+    std::ofstream into{std::filesystem::path{tal::text::wide(first(given))}};
+#else
+    std::ofstream into{std::filesystem::path{first(given)}};
+#endif
+
+    for (bool begun = false;; begun = true) {
+        into << '.' << std::flush;
+
+        if (!begun) say(stdout, "t");
+
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+}
+
+// For every line it reads, writes how many logical processors it may run on and whether it stands
+// in the background; "apart" when a second thread of it, there from the start, may run on others.
 [[nodiscard]] int allowed(Given) {
     std::string line;
 
@@ -584,7 +638,7 @@ const tal::testing::Pretending pretended[] = {
     {"parent", &parent},     {"noted", &noted},       {"tty", &tty},           {"prompted", &prompted},
     {"farewell", &farewell}, {"forsaking", &forsaking}, {"where", &where},     {"around", &surrounded},
     {"args", &args},         {"ending", &ending},     {"ticking", &ticking},   {"ticking-both", &ticking_both},
-    {"allowed", &allowed},
+    {"allowed", &allowed},   {"tying", &tying},       {"ticking-into", &ticking_into},
 };
 
 }

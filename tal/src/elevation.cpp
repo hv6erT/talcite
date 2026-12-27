@@ -27,13 +27,11 @@
 #include "hexing.hpp"
 #include "platform/core.hpp"
 #include "platform/offload.hpp"
+#include "platform/starting.hpp"
 
 #ifdef _WIN32
 
 #include <windows.h>
-
-#include <objbase.h>
-#include <shellapi.h>
 
 #else
 
@@ -42,14 +40,14 @@
 #endif
 
 // The helper with the rights of an administrator: a process of tal-elevated beside the program,
-// started with the system's consent (UAC on Windows through ShellExecuteEx "runas", polkit through
-// pkexec elsewhere), whose files (`Files`) change what the person's account may not. It speaks the
-// protocol of `elevating` over a local socket in a folder of its own that only waits for it: the
-// program listens, the helper connects, each checks the other's process (the helper is the one
-// started, the program its parent) and the helper greets with the token it was given. Once it is
-// connected the folder goes; once the connection ends, so does the helper, so that a program that
-// ends or breaks leaves no process with those rights behind. `unlifted` starts the very same
-// helper as the person, for the trials.
+// started with the system's consent (`tal::Mode::lifted`: UAC on Windows, polkit elsewhere), whose
+// files (`Files`) change what the person's account may not. It speaks the protocol of `elevating`
+// over a local socket in a folder of its own that only waits for it: the program listens, the
+// helper connects, each checks the other's process (the helper is the one started, the program its
+// parent) and the helper greets with the token it was given. Once it is connected the folder goes;
+// once the connection ends, so does the helper, so that a program that ends or breaks leaves no
+// process with those rights behind. `unlifted` starts the very same helper as the person, for the
+// trials.
 namespace tal::fs {
 
 namespace {
@@ -778,50 +776,26 @@ private:
 #endif
 }
 
-// pkexec, where the system keeps it; empty when it has none.
-[[nodiscard]] Path pkexec_path() {
-#ifdef _WIN32
-    return {};
-#else
-    for (const char* one : {"/usr/bin/pkexec", "/bin/pkexec", "/usr/local/bin/pkexec"})
-        if (::access(one, X_OK) == 0) return Path{one};
-
-    return {};
-#endif
-}
-
-// A started helper not connected yet: its process, and whether it has ended already (with what it
-// said on its errors).
+// A started helper not connected yet: its process, whether it has ended already, and the refusal
+// it ended with, if any.
 struct Launched {
-    std::uint32_t process = 0;
     Process started;
     std::shared_ptr<bool> gone = std::make_shared<bool>(false);
-    std::shared_ptr<Bytes> said = std::make_shared<Bytes>();
-#ifdef _WIN32
-    std::shared_ptr<void> handle;
-#endif
-
-    // Whether the process has ended.
-    [[nodiscard]] bool ended() const {
-#ifdef _WIN32
-        if (handle != nullptr) return WaitForSingleObject(handle.get(), 0) == WAIT_OBJECT_0;
-#endif
-        return *gone;
-    }
+    std::shared_ptr<std::exception_ptr> refusal = std::make_shared<std::exception_ptr>();
 };
 
-// Marks `gone` once `started` ends, keeping what it said on its errors in `said`.
-[[nodiscard]] Task<void> heed_end(Process started, std::shared_ptr<bool> gone, std::shared_ptr<Bytes> said) {
+// Marks `gone` once `started` ends, keeping in `refusal` the trouble it ended with.
+[[nodiscard]] Task<void> heed_end(Process started, std::shared_ptr<bool> gone, std::shared_ptr<std::exception_ptr> refusal) {
     try {
         Task<Bytes> draining = drained(started.errors());
-        Bytes errors = co_await std::move(draining);
 
-        *said = std::move(errors);
+        (void)co_await std::move(draining);
 
         Task<Exit> ending = started.ended();
 
         (void)co_await std::move(ending);
     } catch (const Trouble&) {
+        *refusal = std::current_exception();
     }
 
     *gone = true;
@@ -833,50 +807,6 @@ struct Launched {
 
     *into = co_await std::move(accepting);
 }
-
-#ifdef _WIN32
-
-// The arguments `arguments` as one line of Windows, each in quotes (none holds one).
-[[nodiscard]] std::wstring line_of(const std::vector<std::string>& arguments) {
-    std::wstring made;
-
-    for (const std::string& one : arguments) {
-        if (!made.empty()) made += L' ';
-
-        made += L'"' + text::wide(one) + L'"';
-    }
-
-    return made;
-}
-
-// Starts `program` with `arguments` through ShellExecuteEx "runas", which asks the person in the
-// window of UAC; its process. Refused there, the trouble is of the kind refused.
-[[nodiscard]] std::shared_ptr<void> lifted_by_windows(const Path& program, const std::vector<std::string>& arguments) {
-    const HRESULT began = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    const std::wstring file = text::wide(program.system_text());
-    const std::wstring parameters = line_of(arguments);
-    SHELLEXECUTEINFOW asking{};
-
-    asking.cbSize = sizeof asking;
-    asking.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    asking.lpVerb = L"runas";
-    asking.lpFile = file.c_str();
-    asking.lpParameters = parameters.c_str();
-    asking.nShow = SW_HIDE;
-
-    const BOOL done = ShellExecuteExW(&asking);
-    const DWORD why = done == FALSE ? GetLastError() : ERROR_SUCCESS;
-
-    if (SUCCEEDED(began)) CoUninitialize();
-
-    if (done == FALSE && why == ERROR_CANCELLED) throw Trouble{Kind::refused, "The rights of an administrator were refused.", program.text(), static_cast<int>(why)};
-
-    if (done == FALSE || asking.hProcess == nullptr) throw Trouble{Kind::other, "The helper with the rights of an administrator did not start.", program.text(), static_cast<int>(why)};
-
-    return std::shared_ptr<void>{asking.hProcess, [](void* one) { CloseHandle(one); }};
-}
-
-#endif
 
 // The elevation of the system (`lifting`), or the same helper started as the person (for trials).
 class Elevating : public Elevation {
@@ -933,7 +863,7 @@ bool Elevating::available() const {
 #ifdef _WIN32
     return true;
 #else
-    return !pkexec_path().empty();
+    return !platform::asker().empty();
 #endif
 }
 
@@ -1001,8 +931,7 @@ void Elevating::end() {
 // A helper started, connected and greeted: a folder of its own with a local socket that only our
 // user may reach, the helper started with its path, our process and a token, then its connection
 // taken once its process is the one started, and its hello once it has our token. A helper that
-// ends before it connects refused it (polkit tells why on its errors); one that answers otherwise
-// breaks the protocol.
+// ends before it connects was refused; one that answers otherwise breaks the protocol.
 Task<std::shared_ptr<Helper>> Elevating::started() {
     const Port<Files> disk{Files::builtin()};
     Task<std::optional<Path>> finding = disk->known(Known::temp);
@@ -1042,10 +971,8 @@ Task<std::shared_ptr<Helper>> Elevating::started() {
         accepting.run(accept_into(listener, came));
 
         while (!came->has_value()) {
-            if (helper.ended()) {
-                const std::string said = text::of(*helper.said);
-
-                if (said.find("No authentication agent") != std::string::npos) throw Trouble{Kind::unsupported, "No agent of polkit asks for the rights of an administrator here."};
+            if (*helper.gone) {
+                if (*helper.refusal) std::rethrow_exception(*helper.refusal);
 
                 throw Trouble{Kind::refused, "The rights of an administrator were refused."};
             }
@@ -1057,7 +984,7 @@ Task<std::shared_ptr<Helper>> Elevating::started() {
 
         net::Connection connection = std::move(**came);
 
-        if (!connection.process || *connection.process != helper.process) {
+        if (!connection.process || *connection.process != static_cast<std::uint32_t>(helper.started.id())) {
             connection.stream.close();
 
             throw Trouble{Kind::refused, "Another process than the helper connected to its socket."};
@@ -1090,37 +1017,22 @@ Task<std::shared_ptr<Helper>> Elevating::started() {
     co_return made;
 }
 
-// Starts tal-elevated `program` with `arguments`: on Windows lifted through UAC, elsewhere lifted
-// through pkexec, or as the person when not lifting.
+// Starts tal-elevated `program` with `arguments`: with the rights of an administrator, or as the
+// person when not lifting.
 Task<Launched> Elevating::launched(Path program, std::vector<std::string> arguments) {
     Launched made;
-
-#ifdef _WIN32
-    if (lifting_) {
-        made.handle = co_await platform::offloaded([program, arguments] { return lifted_by_windows(program, arguments); });
-        made.process = static_cast<std::uint32_t>(GetProcessId(made.handle.get()));
-
-        co_return made;
-    }
-#endif
-
     Command command;
 
-    if (lifting_) {
-        command.program = pkexec_path();
-        command.arguments.push_back(program.system_text());
-    } else {
-        command.program = program;
-    }
+    command.program = std::move(program);
+    command.arguments = std::move(arguments);
 
-    command.arguments.insert(command.arguments.end(), arguments.begin(), arguments.end());
+    if (lifting_) command.mode = ::tal::Mode::lifted;
 
     const Port<Processes> processes{Processes::builtin()};
     Task<Process> starting = processes->start(std::move(command));
 
     made.started = co_await std::move(starting);
-    made.process = static_cast<std::uint32_t>(made.started.id());
-    heeding_.run(heed_end(made.started, made.gone, made.said));
+    heeding_.run(heed_end(made.started, made.gone, made.refusal));
 
     co_return made;
 }

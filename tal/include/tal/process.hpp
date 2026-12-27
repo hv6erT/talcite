@@ -26,7 +26,7 @@ struct Variable {
     std::optional<std::string> value;
 };
 
-enum class Mode { piped, terminal, detached, opened };
+enum class Mode { piped, terminal, detached, opened, lifted };
 
 struct Command {
     Path program;
@@ -38,6 +38,7 @@ struct Command {
     int columns = 80;
     int rows = 24;
     std::uint64_t memory = 0;
+    bool tied = false;
 };
 
 struct Exit {
