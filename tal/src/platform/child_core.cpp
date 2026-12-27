@@ -17,6 +17,7 @@
 #include "core.hpp"
 #include "../looped.hpp"
 #include "offload.hpp"
+#include "restraint.hpp"
 
 #ifdef _WIN32
 
@@ -311,6 +312,9 @@ struct Grave {
     // Whether the program got our terminal. Only such a program is resumed after a stop; a program
     // on pipes stopped by hand from outside should stay stopped.
     bool foreground = false;
+
+    // What holds the program where it stands or to a part of the machine, under the same lock.
+    Restraint restraint;
 
 #ifdef _WIN32
     HANDLE process = nullptr;
@@ -2263,8 +2267,51 @@ namespace {
 // How long a program asked to end may take before it is killed.
 constexpr std::chrono::seconds patience{3};
 
-// Asks the program to end: SIGTERM to its whole group on POSIX, Ctrl-Break on Windows. Does
-// nothing once the program is buried.
+// Lets a held program go on; the caller holds the lock of the grave.
+void release_under_lock(Grave& grave) {
+#ifdef _WIN32
+    grave.restraint.release();
+#else
+    grave.restraint.release(grave.which);
+#endif
+}
+
+// Holds the program where it stands, with all it started. Does nothing once it is buried.
+void hold_program(const std::shared_ptr<Grave>& grave) {
+    const std::lock_guard<std::mutex> kept{grave->guard};
+
+    if (grave->gone) return;
+
+#ifdef _WIN32
+    grave->restraint.hold(grave->process, grave->job);
+#else
+    grave->restraint.hold(grave->which);
+#endif
+}
+
+// Lets the program go on. Does nothing once it is buried.
+void release_program(const std::shared_ptr<Grave>& grave) {
+    const std::lock_guard<std::mutex> kept{grave->guard};
+
+    if (!grave->gone) release_under_lock(*grave);
+}
+
+// Holds the program to an allowance, with all it started. Does nothing once it is buried.
+void allow_program(const std::shared_ptr<Grave>& grave, const Allowance& allowance) {
+    const std::lock_guard<std::mutex> kept{grave->guard};
+
+    if (grave->gone) return;
+
+#ifdef _WIN32
+    grave->restraint.allow(grave->process, grave->job, allowance);
+#else
+    grave->restraint.allow(grave->which, allowance);
+#endif
+}
+
+// Asks the program to end: SIGTERM to its whole group on POSIX, Ctrl-Break on Windows. A held
+// program goes on after it, since one that stands still hears nothing. Does nothing once the
+// program is buried.
 void stop_program(const std::shared_ptr<Grave>& grave) {
     const std::lock_guard<std::mutex> kept{grave->guard};
 
@@ -2279,6 +2326,8 @@ void stop_program(const std::shared_ptr<Grave>& grave) {
     // The program's whole group: the shell and what it started.
     (void)::kill(-static_cast<pid_t>(grave->which), SIGTERM);
 #endif
+
+    release_under_lock(*grave);
 }
 
 // Hangs up the terminal of the program, as closing a terminal window does: SIGHUP to its whole
@@ -2289,6 +2338,7 @@ void stop_program(const std::shared_ptr<Grave>& grave) {
 // once the program is buried.
 void hang_up_program(const std::shared_ptr<Grave>& grave) {
 #ifdef _WIN32
+    release_program(grave);
     io().post([grave] { grave->close_pseudoconsole(); });
 #else
     const std::lock_guard<std::mutex> kept{grave->guard};
@@ -2297,6 +2347,7 @@ void hang_up_program(const std::shared_ptr<Grave>& grave) {
 
     (void)::kill(-static_cast<pid_t>(grave->which), SIGHUP);
     (void)::kill(-static_cast<pid_t>(grave->which), SIGCONT);
+    release_under_lock(*grave);
 #endif
 }
 
@@ -2433,6 +2484,15 @@ public:
     // Tells a program in a terminal its new size.
     void resize(int columns, int rows) override { resize_terminal(held_, Size{columns, rows}); }
 
+    // Holds it where it stands, with all it started.
+    void hold() override { hold_program(grave_); }
+
+    // Lets it go on.
+    void release() override { release_program(grave_); }
+
+    // Holds it to a part of the machine, with all it started.
+    void allow(const Allowance& allowance) override { allow_program(grave_, allowance); }
+
 private:
     std::shared_ptr<Living> held_;
     std::shared_ptr<Grave> grave_;
@@ -2464,6 +2524,15 @@ public:
 
     // Nor has it a terminal.
     void resize(int, int) override {}
+
+    // Nor is it ours to hold: it is lost to us at once, and nothing would let it go again.
+    void hold() override { throw Trouble{::tal::Kind::unsupported, "A program let loose cannot be held."}; }
+
+    // Nothing holds it.
+    void release() override {}
+
+    // Nor to limit.
+    void allow(const Allowance&) override { throw Trouble{::tal::Kind::unsupported, "A program let loose cannot be limited."}; }
 
 private:
     std::int64_t which_ = 0;

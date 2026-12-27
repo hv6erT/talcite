@@ -27,6 +27,11 @@
 
 #include "quieting.hpp"
 
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
 // Streams and processes of tal::core: pipes in memory, running a program to its end, its streams,
 // stopping and killing it, its terminal size, programs on their own and opened ones, through the
 // scripted adapter whose programs the trials write. The system's adapter of platform/ will run
@@ -356,6 +361,47 @@ TRIAL("Process: a program in a terminal sees its size change; letting the proces
 
     input.close();
     SAME(tal::wait(loop, output.read(100)).size(), std::size_t{0});
+}
+
+// A scripted program is told what a real one would only feel, so that a trial of what governs
+// programs may act on it.
+TRIAL("Process: a scripted program sees that it is held, let go, and what it is allowed") {
+    tal::Loop loop;
+    tal::Scripted scripted{loop};
+
+    scripted.add("telling", [](tal::Running& with) -> tal::Task<int> {
+        for (;;) {
+            if ((co_await with.input.read(1)).empty()) co_return 0;
+
+            const bool behind = with.priority.load() == tal::Priority::background;
+
+            co_await with.output.write(tal::bytes(std::string{with.held.load() ? "held " : "free "} + std::to_string(with.cores.load()) + " " +
+                                                  std::to_string(static_cast<int>(with.share.load() * 100)) + (with.frugal.load() ? " frugal" : " full") +
+                                                  (behind ? " behind" : " beside")));
+        }
+    });
+
+    const tal::Process child = tal::wait(loop, scripted.start(command("telling")));
+
+    const auto told = [&loop, &child] {
+        tal::wait(loop, child.input().write(tal::bytes(".")));
+
+        return tal::text::of(tal::wait(loop, child.output().read(100)));
+    };
+
+    SAME(told(), std::string{"free 0 100 full beside"});
+
+    child.hold();
+    child.allow({4, 0.5, true, tal::Priority::background});
+    SAME(told(), std::string{"held 4 50 frugal behind"});
+
+    child.release();
+    child.allow({});
+    SAME(told(), std::string{"free 0 100 full beside"});
+
+    THREW(child.allow({0, 0.0, false, tal::Priority::normal}));
+    THREW(child.allow({0, -1.0, false, tal::Priority::normal}));
+    SAME(told(), std::string{"free 0 100 full beside"});
 }
 
 TRIAL("Process: a detached program runs on its own and an opened one needs no script; both are lost") {
@@ -787,4 +833,239 @@ TRIAL("System: a program let loose has a number and is lost at once") {
     OUGHT(loose.id() > 0);
     OUGHT(tal::wait(loop, loose.ended()).ended == Exit::Ended::lost);
     SAME(tal::wait(loop, tal::drained(loose.output())).size(), std::size_t{0});
+}
+
+namespace {
+
+// What a program writes until it says nothing for `quiet`, or for three seconds when it never is.
+[[nodiscard]] std::string heard_until_quiet(tal::Loop& loop, const tal::Process& child, std::chrono::milliseconds quiet) {
+    const auto until = std::chrono::steady_clock::now() + 3s;
+
+    std::string made;
+
+    try {
+        while (std::chrono::steady_clock::now() < until) {
+            const tal::Bytes more = tal::wait(loop, tal::within(quiet, child.output().read(4096)));
+
+            if (more.empty()) return made;
+
+            made += tal::text::of(more);
+        }
+    } catch (const tal::Overdue&) {
+        return made;
+    }
+
+    return made;
+}
+
+// Whether a program is heard to write both "a" and "b" within five seconds.
+[[nodiscard]] bool both_heard(tal::Loop& loop, const tal::Process& child) {
+    const auto until = std::chrono::steady_clock::now() + 5s;
+
+    std::string made;
+
+    while (std::chrono::steady_clock::now() < until) {
+        made += tal::text::of(tal::wait(loop, tal::within(5000ms, child.output().read(4096))));
+
+        if (made.find('a') != std::string::npos && made.find('b') != std::string::npos) return true;
+    }
+
+    return false;
+}
+
+}
+
+// Holding stops the program and what it started, also in a session of its own, and nothing is lost
+// of either: both go on when let go. Held twice, a program is let go by one release.
+TRIAL("System: hold() stops a program with all it started, and release() lets both go on") {
+    tal::Loop loop;
+    const tal::Process child = started(loop, pretended({"ticking-both"}));
+
+    OUGHT(both_heard(loop, child));
+
+    for (int time = 0; time < 3; ++time) {
+        child.hold();
+        child.hold();
+
+        // What was in the pipe comes first, and then nothing.
+        (void)heard_until_quiet(loop, child, 300ms);
+        SAME(heard_until_quiet(loop, child, 500ms), std::string{});
+
+        child.release();
+        OUGHT(both_heard(loop, child));
+    }
+
+    child.release();
+    OUGHT(both_heard(loop, child));
+
+    child.kill();
+    (void)tal::wait(loop, child.ended());
+}
+
+// A held program hears a request to end, since it is let go for it, and is killed as it stands.
+TRIAL("System: stop() and kill() end a held program") {
+    tal::Loop loop;
+    const tal::Process stopped = started(loop, pretended({"ticking", "x"}));
+    const tal::Process killed = started(loop, pretended({"ticking", "x"}));
+
+    (void)tal::wait(loop, stopped.output().read(1));
+    (void)tal::wait(loop, killed.output().read(1));
+
+    stopped.hold();
+    killed.hold();
+
+    const auto since = std::chrono::steady_clock::now();
+
+    stopped.stop();
+    killed.kill();
+
+    const auto [first, second] = tal::wait(loop, tal::within(10000ms, tal::all(stopped.ended(), killed.ended())));
+
+    OUGHT(std::chrono::steady_clock::now() - since < 2500ms);
+
+#ifdef _WIN32
+    OUGHT(first.ended != Exit::Ended::lost);
+    OUGHT(second.ended != Exit::Ended::lost);
+#else
+    OUGHT(first == (Exit{Exit::Ended::killed, 0, SIGTERM}));
+    OUGHT(second == (Exit{Exit::Ended::killed, 0, SIGKILL}));
+#endif
+
+    // Nothing is left to hold, to let go or to limit.
+    stopped.hold();
+    stopped.release();
+    stopped.allow({1, 1.0, false, tal::Priority::background});
+}
+
+#if defined(_WIN32) || defined(__linux__)
+
+// The processors a program may use follow the allowance while it runs, and none is asked for more
+// than there are. A priority once given up may stay given up on POSIX.
+TRIAL("System: allow() holds a running program to some processors, and back to all of them") {
+    tal::Loop loop;
+    const tal::Process child = started(loop, pretended({"allowed"}));
+
+    const auto told = [&loop, &child] {
+        tal::wait(loop, child.input().write(tal::bytes("\n")));
+
+        std::string made;
+
+        while (made.empty() || made.back() != '\n') made += tal::text::of(tal::wait(loop, tal::within(5000ms, child.output().read(100))));
+
+        while (!made.empty() && (made.back() == '\n' || made.back() == '\r')) made.pop_back();
+
+        return made;
+    };
+
+    const std::string whole = told();
+
+    OUGHT(whole.ends_with(" beside"));
+
+    child.allow({});
+    SAME(told(), whole);
+
+    child.allow({1, 1.0, false, tal::Priority::normal});
+    SAME(told(), std::string{"1 beside"});
+
+    child.allow({100000, 1.0, false, tal::Priority::normal});
+    SAME(told(), whole);
+
+    child.allow({1, 1.0, false, tal::Priority::background});
+    SAME(told(), std::string{"1 behind"});
+
+    // The processors come back even when the priority may not.
+    try {
+        child.allow({});
+    } catch (const tal::Trouble& why) {
+        OUGHT(why.kind() == tal::Kind::denied);
+    }
+
+    OUGHT(told().starts_with(whole.substr(0, whole.find(' ') + 1)));
+
+    child.input().close();
+    SAME(tal::wait(loop, child.ended()).code, 0);
+}
+
+#endif
+
+#ifdef __linux__
+
+// What cannot be held to is said, and the rest is in force all the same.
+TRIAL("System: a share of time without a control group is unsupported, and the processors are limited still") {
+    tal::Loop loop;
+    const tal::Process child = started(loop, pretended({"allowed"}));
+
+    std::optional<tal::Kind> why;
+
+    try {
+        child.allow({1, 0.5, false, tal::Priority::normal});
+    } catch (const tal::Trouble& one) {
+        why = one.kind();
+    }
+
+    OUGHT(why == tal::Kind::unsupported);
+
+    tal::wait(loop, child.input().write(tal::bytes("\n")));
+    SAME(tal::text::of(tal::wait(loop, tal::within(5000ms, child.output().read(100)))), std::string{"1 beside\n"});
+
+    child.input().close();
+    SAME(tal::wait(loop, child.ended()).code, 0);
+}
+
+#endif
+
+#ifdef __linux__
+
+namespace {
+
+// The upper clamp of utilization of a thread, out of 1024, as the scheduler holds it; nothing on a
+// system without clamps.
+[[nodiscard]] std::optional<std::uint32_t> clamp_of(std::int64_t which) {
+    std::uint32_t told[14] = {};
+
+    if (::syscall(SYS_sched_getattr, static_cast<pid_t>(which), told, sizeof told, 0) != 0 || told[0] < sizeof told) return std::nullopt;
+
+    return told[13];
+}
+
+}
+
+// A frugal program asks the scheduler for a lower clock, and stops asking when it need not be; a
+// system without clamps says it cannot.
+TRIAL("System: a frugal program is clamped to a lower clock, and no longer once it is let") {
+    tal::Loop loop;
+    const tal::Process child = started(loop, pretended({"sleeping", "20000"}));
+    const std::optional<std::uint32_t> before = clamp_of(child.id());
+
+    bool held = true;
+
+    try {
+        child.allow({0, 1.0, true, tal::Priority::normal});
+    } catch (const tal::Trouble& why) {
+        OUGHT(why.kind() == tal::Kind::unsupported);
+
+        held = false;
+    }
+
+    if (held) {
+        OUGHT(before == 1024U);
+        OUGHT(clamp_of(child.id()) < 1024U);
+
+        child.allow({});
+        OUGHT(clamp_of(child.id()) == 1024U);
+    }
+
+    child.kill();
+    (void)tal::wait(loop, child.ended());
+}
+
+#endif
+
+TRIAL("System: a program let loose is not ours to hold or to limit") {
+    tal::Loop loop;
+    const tal::Process loose = started(loop, pretended({"sleeping", "100"}, tal::Mode::detached));
+
+    THREW(loose.hold());
+    THREW(loose.allow({1, 1.0, false, tal::Priority::normal}));
+    loose.release();
 }

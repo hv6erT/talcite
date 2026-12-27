@@ -87,6 +87,28 @@ void Process::resize(int columns, int rows) const {
     if (held_) held_->resize(columns, rows);
 }
 
+// Stops the process where it stands, with all it started, until `release()`; what it has open stays
+// open. Stopping, killing and hanging up work on a held process as on any other.
+void Process::hold() const {
+    if (held_) held_->hold();
+}
+
+// Lets a held process go on.
+void Process::release() const {
+    if (held_) held_->release();
+}
+
+// Holds the process, with all it started, to a part of the machine from now on: at most `cores`
+// logical processors, on cores apart while there are enough (0 for all of them), at most `share` of
+// the time of those, a lower clock when `frugal`, and `background` behind everything else that
+// runs. Each call says the whole allowance. What the system cannot hold it to is thrown as
+// `Kind::unsupported` or `Kind::denied`, once everything it can is in force.
+void Process::allow(const Allowance& allowance) const {
+    if (!(allowance.share > 0.0)) throw Trouble{Kind::malformed, "A share of the processors has to be above zero."};
+
+    if (held_) held_->allow(allowance);
+}
+
 namespace {
 
 // The signals a scripted program is said to end by.
@@ -142,6 +164,26 @@ struct Acting : Spawned {
 
         running->columns = columns;
         running->rows = rows;
+    }
+
+    // The program sees it is held; its coroutine goes on, and minds that itself.
+    void hold() override {
+        if (running != nullptr) running->held = true;
+    }
+
+    // The program sees it is let go.
+    void release() override {
+        if (running != nullptr) running->held = false;
+    }
+
+    // The program sees its allowance.
+    void allow(const Allowance& allowance) override {
+        if (running == nullptr) return;
+
+        running->cores = allowance.cores;
+        running->share = allowance.share;
+        running->frugal = allowance.frugal;
+        running->priority = allowance.priority;
     }
 
     // Cancels the coroutine, ends its streams and settles the exit as killed by `signal`.

@@ -50,6 +50,17 @@ struct Exit {
     friend bool operator==(const Exit&, const Exit&) = default;
 };
 
+enum class Priority { normal, background };
+
+struct Allowance {
+    unsigned cores = 0;
+    double share = 1.0;
+    bool frugal = false;
+    Priority priority = Priority::normal;
+
+    friend bool operator==(const Allowance&, const Allowance&) = default;
+};
+
 struct Output {
     Exit exit;
     Bytes output;
@@ -75,6 +86,12 @@ public:
     virtual void hang_up() = 0;
 
     virtual void resize(int columns, int rows) = 0;
+
+    virtual void hold() = 0;
+
+    virtual void release() = 0;
+
+    virtual void allow(const Allowance& allowance) = 0;
 };
 
 class Process {
@@ -107,6 +124,12 @@ public:
 
     void resize(int columns, int rows) const;
 
+    void hold() const;
+
+    void release() const;
+
+    void allow(const Allowance& allowance) const;
+
 private:
     std::shared_ptr<Spawned> held_;
     Stream input_;
@@ -130,6 +153,11 @@ struct Running {
     Stream errors;
     std::atomic<int> columns{80};
     std::atomic<int> rows{24};
+    std::atomic<bool> held{false};
+    std::atomic<unsigned> cores{0};
+    std::atomic<double> share{1.0};
+    std::atomic<bool> frugal{false};
+    std::atomic<Priority> priority{Priority::normal};
 };
 
 class Scripted : public Processes {

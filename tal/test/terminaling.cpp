@@ -82,6 +82,15 @@ struct Hand : tal::Spawned {
 
     // A new size is kept.
     void resize(int columns, int rows) override { sizes.push_back(Size{columns, rows}); }
+
+    // Holding it changes nothing here.
+    void hold() override {}
+
+    // Nor does letting it go.
+    void release() override {}
+
+    // Nor what it is allowed.
+    void allow(const tal::Allowance&) override {}
 };
 
 // The port of processes the trials start their programs through: one program at a time, its output

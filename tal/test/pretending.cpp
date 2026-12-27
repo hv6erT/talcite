@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -24,7 +25,12 @@
 #else
 
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <unistd.h>
+
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #endif
 
@@ -240,7 +246,7 @@ bool typed_line(std::string& line) {
 
     std::filesystem::remove(note, gone);
 
-    said(stdout, std::to_string(told.dwProcessId) + "\n");
+    say(stdout, std::to_string(told.dwProcessId) + "\n");
 #else
     const std::string self{tal::testing::mine().stored()};
     const pid_t which = ::fork();
@@ -470,13 +476,115 @@ bool typed_line(std::string& line) {
     return code;
 }
 
+// Writes its first argument every ten milliseconds until it is killed, so that whoever reads knows
+// whether it runs.
+[[nodiscard]] int ticking(Given given) {
+    for (;;) {
+        say(stdout, first(given));
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+}
+
+// Ticks with "a" beside another program it started, which ticks with "b" into the same output; on
+// POSIX the other one has a session of its own, out of reach of a signal to the group.
+[[nodiscard]] int ticking_both(Given) {
+#ifdef _WIN32
+    std::wstring line = L"\"" + tal::text::wide(tal::testing::mine().text()) + L"\" --pretending ticking b";
+
+    STARTUPINFOW setting{};
+    setting.cb = sizeof setting;
+    setting.dwFlags = STARTF_USESTDHANDLES;
+    setting.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    setting.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    setting.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+
+    PROCESS_INFORMATION told{};
+
+    if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &setting, &told) == 0) return 3;
+
+    CloseHandle(told.hThread);
+    CloseHandle(told.hProcess);
+#else
+    const std::string self{tal::testing::mine().stored()};
+    const pid_t which = ::fork();
+
+    if (which < 0) return 3;
+
+    if (which == 0) {
+        (void)::setsid();
+        ::execl(self.c_str(), self.c_str(), "--pretending", "ticking", "b", static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+#endif
+
+    const std::string mine[] = {"a"};
+
+    return ticking(mine);
+}
+
+// For every line it reads, writes how many logical processors it may run on and whether it stands in
+// the background; "apart" when a second thread of it, there from the start, may run on others.
+[[nodiscard]] int allowed(Given) {
+    std::string line;
+
+#ifdef __linux__
+    std::atomic<pid_t> other{0};
+
+    std::thread{[&other] {
+        other = ::gettid();
+
+        while (true) std::this_thread::sleep_for(std::chrono::seconds{1});
+    }}.detach();
+
+    while (other == 0) std::this_thread::yield();
+#endif
+
+    while (typed_line(line)) {
+        int many = 0;
+        bool behind = false;
+
+#ifdef _WIN32
+        DWORD_PTR ours = 0;
+        DWORD_PTR system = 0;
+
+        (void)GetProcessAffinityMask(GetCurrentProcess(), &ours, &system);
+
+        for (; ours != 0; ours &= ours - 1) ++many;
+
+        behind = GetPriorityClass(GetCurrentProcess()) == IDLE_PRIORITY_CLASS;
+#else
+#ifdef __linux__
+        cpu_set_t ours;
+
+        CPU_ZERO(&ours);
+        (void)::sched_getaffinity(0, sizeof ours, &ours);
+
+        many = CPU_COUNT(&ours);
+
+        cpu_set_t theirs;
+
+        CPU_ZERO(&theirs);
+        (void)::sched_getaffinity(other, sizeof theirs, &theirs);
+
+        if (CPU_EQUAL(&ours, &theirs) == 0) say(stdout, "apart ");
+#endif
+        behind = ::getpriority(PRIO_PROCESS, 0) == 19;
+#endif
+
+        say(stdout, std::to_string(many) + (behind ? " behind\n" : " beside\n"));
+    }
+
+    return 0;
+}
+
 // Every program above, registered under the name a trial gives after `--pretending`.
 const tal::testing::Pretending pretended[] = {
     {"said", &spoken},       {"moaned", &moaned},     {"both", &both},         {"echo", &echoed},
     {"much", &much},         {"code", &coded},        {"sleeping", &sleeping}, {"stubborn", &stubborn},
     {"parent", &parent},     {"noted", &noted},       {"tty", &tty},           {"prompted", &prompted},
     {"farewell", &farewell}, {"forsaking", &forsaking}, {"where", &where},     {"around", &surrounded},
-    {"args", &args},         {"ending", &ending},
+    {"args", &args},         {"ending", &ending},     {"ticking", &ticking},   {"ticking-both", &ticking_both},
+    {"allowed", &allowed},
 };
 
 }

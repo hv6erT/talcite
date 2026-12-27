@@ -25,8 +25,9 @@ Each part is a CMake target of its own; a program links the ones it uses.
 - Files through the port `Files`: reading, writing, listing, walking, copying and moving (their
   bytes counted in a `Progress`, the work resting while its `Pause` is held), the trash, watching
   folders, known folders, network shares; `fs::Memory`, files in memory for trials.
-- Processes through the port `Processes`, with a scripted adapter for trials; paths, streams,
-  JSON, XML, zip and tar archives (plain or through gzip, with our own inflate).
+- Processes through the port `Processes`, held, let go and limited while they run, with a scripted
+  adapter for trials; paths, streams, JSON, XML, zip and tar archives (plain or through gzip, with
+  our own inflate).
 - Text: UTF-8, terminal cells, letter case, collation and the rules of languages; the texts of a
   program in its languages and its settings, both generated from JSON while it is built
   (`tal_texts`, `tal_settings`), and the rules a translation must keep (`tal::wording`); the log,
