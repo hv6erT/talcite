@@ -205,6 +205,7 @@ public:
     std::string title;
     Axis x;
     Axis y;
+    bool isometric = false;
     std::vector<Series> series;
     Corner legend = Corner::automatic;
     Theme theme = dark();

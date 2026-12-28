@@ -996,6 +996,32 @@ Spread spread(const Scale& scale, double room, double least) {
     return made;
 }
 
+// The scales of both axes.
+struct Axes {
+    Scale x;
+    Scale y;
+};
+
+// `axes`, straight, with a unit of x as long as one of y over data `width` by `height` pixels: the
+// one whose units would be longer takes in more, as much on either side. As they are where there is
+// no room for the data, and where the wider one leaves the numbers.
+[[nodiscard]] Axes equalised(const Axes& axes, double width, double height) {
+    if (!(width > 0) || !(height > 0)) return axes;
+
+    // Half the units, so that no span overflows.
+    const double across = (axes.x.high() / 2 - axes.x.low() / 2) / width;
+    const double up = (axes.y.high() / 2 - axes.y.low() / 2) / height;
+    const Scale& narrow = across < up ? axes.x : axes.y;
+    const double middle = narrow.low() / 2 + narrow.high() / 2;
+    const double half = std::max(across, up) * (across < up ? width : height);
+    const double low = std::min(narrow.low(), middle - half);
+    const double high = std::max(narrow.high(), middle + half);
+
+    if (across == up || !std::isfinite(low) || !std::isfinite(high)) return axes;
+
+    return across < up ? Axes{Scale{low, high}, axes.y} : Axes{axes.x, Scale{low, high}};
+}
+
 // The plot `plot` laid out in `area` with `font`: margins from the labels as they measure, the
 // ticks of x as far apart as their widest label and a letter, of y two and a half letters, at least
 // two each. The labels of x depend on its ticks and the room for them on the margins, so the layout
@@ -1003,8 +1029,11 @@ Spread spread(const Scale& scale, double room, double least) {
 // ticks are spread over only shrinking, so that it cannot swing between two. Over a field the axes
 // not given take its scales as they are, so that a heat map fills the data; the bar of colors of a
 // heat stands right of the data, as high, its ticks as far apart as those of y, the right margin
-// wide enough for it, its labels and the title of the heat. Throws as `check_field` for a field of
-// the heat or of contours.
+// wide enough for it, its labels and the title of the heat. An isometric plot takes in each round
+// the scales it was given, made equal for the room then left (`equalised`), the margins only
+// growing, for its labels follow the scales and the scales the room the labels leave; at the end
+// the scales are those equal over the data as they lie. Throws as `check_field` for a field of the
+// heat or of contours, and Trouble malformed for an isometric plot with a logarithmic axis.
 [[nodiscard]] Laid laying(const Plot& plot, const Font& font, Rect area) {
     const double letters = plot.letters;
     const double gap = letters * 0.4;
@@ -1040,6 +1069,11 @@ Spread spread(const Scale& scale, double room, double least) {
     made.layout.x = plot.x.scale.value_or(field ? field->x : Scale::fitted(x_values, plot.x.spacing));
     made.layout.y = plot.y.scale.value_or(field ? field->y : Scale::fitted(y_values, plot.y.spacing));
 
+    const Axes given{made.layout.x, made.layout.y};
+
+    if (plot.isometric && (given.x.spacing() == Spacing::logarithmic || given.y.spacing() == Spacing::logarithmic))
+        throw Trouble{tal::Kind::malformed, "An isometric plot with a logarithmic axis."};
+
     const Scale& xs = made.layout.x;
     const Scale& ys = made.layout.y;
     double left = gap * 2;
@@ -1053,13 +1087,37 @@ Spread spread(const Scale& scale, double room, double least) {
     std::vector<double> y_before;
     std::vector<double> values_before;
     double width_before = -1;
+    bool settled = false;
 
-    for (int round = 0; round < 6; ++round) {
-        const Spread down = spread(ys, std::max(0.0, area.high - top - bottom), 2.5 * letters);
+    const auto height_left = [&] { return std::max(0.0, area.high - top - bottom); };
+    const auto margin = [&plot](double before, double now) { return plot.isometric ? std::max(before, now) : now; };
+    const auto equalise = [&] {
+        const Axes equal = equalised(given, width, height_left());
+
+        made.layout.x = equal.x;
+        made.layout.y = equal.y;
+    };
+    const auto mark_up = [&] {
+        const Spread down = spread(ys, height_left(), 2.5 * letters);
 
         made.y_ticks = down.ticks;
         made.y_minor = down.minor;
         made.y_labels = labelled(ys, made.y_ticks, language);
+    };
+    const auto mark_across = [&] {
+        const Spread across = spread(xs, room, least);
+
+        made.x_ticks = across.ticks;
+        made.x_minor = across.minor;
+        made.x_labels = labelled(xs, made.x_ticks, language);
+    };
+
+    for (int round = 0; round < (plot.isometric ? 12 : 6) && !settled; ++round) {
+        const double height = height_left();
+
+        if (plot.isometric) equalise();
+
+        mark_up();
 
         double widest = 0;
 
@@ -1068,7 +1126,7 @@ Spread spread(const Scale& scale, double room, double least) {
         double beside = 0;
 
         if (bar) {
-            const Spread colors = spread(made.range, std::max(0.0, area.high - top - bottom), 2.5 * letters);
+            const Spread colors = spread(made.range, height, 2.5 * letters);
             double longest_value = 0;
 
             made.value_ticks = colors.ticks;
@@ -1081,14 +1139,10 @@ Spread spread(const Scale& scale, double room, double least) {
 
         const bool powered = made.y_labels.power != 0 || (bar && made.value_labels.power != 0);
 
-        left = gap + (plot.y.title.empty() ? 0 : letters * 1.2 + gap) + widest + gap + tick;
-        top = gap + (plot.title.empty() ? letters * 0.5 : letters * 1.3 + gap) + (powered ? letters + gap : 0);
+        left = margin(left, gap + (plot.y.title.empty() ? 0 : letters * 1.2 + gap) + widest + gap + tick);
+        top = margin(top, gap + (plot.title.empty() ? letters * 0.5 : letters * 1.3 + gap) + (powered ? letters + gap : 0));
 
-        const Spread across = spread(xs, room, least);
-
-        made.x_ticks = across.ticks;
-        made.x_minor = across.minor;
-        made.x_labels = labelled(xs, made.x_ticks, language);
+        mark_across();
 
         double longest = 0;
 
@@ -1097,11 +1151,11 @@ Spread spread(const Scale& scale, double room, double least) {
         const std::string power = made.x_labels.power != 0 ? "×10" + raised(made.x_labels.power) : std::string{};
         const double last = made.x_labels.said.empty() ? 0 : wide(font, made.x_labels.said.back(), letters) / 2;
 
-        right = std::max(std::max(gap * 2, last + gap) + (power.empty() ? 0 : wide(font, power, letters) + gap), beside);
-        bottom = tick + gap + letters + (plot.x.title.empty() ? 0 : gap + letters * 1.2) + gap;
+        right = margin(right, std::max(std::max(gap * 2, last + gap) + (power.empty() ? 0 : wide(font, power, letters) + gap), beside));
+        bottom = margin(bottom, tick + gap + letters + (plot.x.title.empty() ? 0 : gap + letters * 1.2) + gap);
         width = std::max(0.0, area.wide - left - right);
 
-        if (made.x_ticks == x_before && made.y_ticks == y_before && made.value_ticks == values_before && width == width_before) break;
+        settled = made.x_ticks == x_before && made.y_ticks == y_before && made.value_ticks == values_before && width == width_before && (!plot.isometric || height_left() == height);
 
         x_before = made.x_ticks;
         y_before = made.y_ticks;
@@ -1111,7 +1165,13 @@ Spread spread(const Scale& scale, double room, double least) {
         least = std::max(least, longest + letters);
     }
 
-    made.layout.data = Rect{Point{area.at.x + left, area.at.y + top}, width, std::max(0.0, area.high - top - bottom)};
+    if (plot.isometric && !settled) {
+        equalise();
+        mark_up();
+        mark_across();
+    }
+
+    made.layout.data = Rect{Point{area.at.x + left, area.at.y + top}, width, height_left()};
     made.layout.x_ticks = made.x_ticks;
     made.layout.y_ticks = made.y_ticks;
 

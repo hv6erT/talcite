@@ -200,10 +200,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 plot.letters = reading.number();
                 plot.legend = static_cast<Corner>(reading.byte() % 6);
                 plot.title = reading.byte() % 2 == 0 ? "" : "N\u0304 Plot";
+                plot.isometric = reading.byte() % 2 == 1;
                 break;
             case 6: {
                 const Rect area{reading.point(), reading.number(), reading.number()};
                 const Layout laid = reading.byte() % 2 == 0 ? plot.laid(font, area) : plot.draw(pen, font, area);
+
+                if (plot.isometric && laid.data.wide > 0 && laid.data.high > 0) {
+                    const double across = (laid.x.high() / 2 - laid.x.low() / 2) / laid.data.wide;
+                    const double up = (laid.y.high() / 2 - laid.y.low() / 2) / laid.data.high;
+
+                    // Spans that would leave the numbers stay unequal, and a span lost in its ends
+                    // is only as equal as they tell.
+                    const double lost = std::max({std::abs(laid.x.low()), std::abs(laid.x.high()), std::abs(laid.y.low()), std::abs(laid.y.high())}) * 1e-12;
+
+                    if (std::isfinite(across / up) && std::max(across, up) * std::max(laid.data.wide, laid.data.high) < 1e300 && std::abs(across - up) > 1e-6 * std::max(across, up) + lost) std::terminate();
+                }
 
                 if (std::isfinite(area.at.x) && std::isfinite(area.wide) && laid.data.wide > std::max(0.0, area.wide) + 1e-6 * std::abs(area.wide)) std::terminate();
 

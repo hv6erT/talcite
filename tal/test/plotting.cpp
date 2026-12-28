@@ -1734,3 +1734,90 @@ TRIAL("Plotting: regions that are none") {
     SAME(field.value(Point{0.5, 0.25}), 0.5);
     OUGHT(std::isnan(field.value(Point{0.25, 0.5})));
 }
+
+// An isometric plot has a unit of x as long as one of y, whatever its size and what stands around
+// its data; one axis takes in more, as much on either side, the other what it was given.
+TRIAL("Plotting: units of both axes as long") {
+    const Font font = Font::builtin();
+    std::vector<Plot> plots(4);
+
+    plots[0].heat = tal::plotting::Heat{tal::plotting::sampled([](double x, double y) { return x * y; }, Scale(-1, 1), Scale(-0.5, 0.5), 9, 9)};
+    plots[0].heat->title = "V [J]";
+    plots[0].title = "A plot";
+    plots[1].series.push_back(Series{.points = {Point{0, 0}, Point{123456, 0.001}, Point{1e5, 25000}}});
+    plots[1].y.title = "y";
+    plots[2].x.scale = Scale(-3, 17);
+    plots[2].y.scale = Scale(1000, 1001);
+    plots[2].x.title = "x";
+    plots[3].series.push_back(Series{.points = {Point{1e-7, 3e-7}, Point{5e-7, 4e-7}}});
+    plots[3].letters = 20;
+
+    for (Plot& plot : plots)
+        for (const auto& [wide, high] : {std::pair{400.0, 300.0}, {900.0, 200.0}, {260.0, 700.0}, {640.0, 640.0}, {333.0, 271.5}}) {
+            const Rect area{Point{7, 3}, wide, high};
+
+            plot.isometric = false;
+
+            const Layout before = plot.laid(font, area);
+
+            plot.isometric = true;
+
+            const Layout laid = plot.laid(font, area);
+            const double x_span = laid.x.high() - laid.x.low();
+            const double y_span = laid.y.high() - laid.y.low();
+
+            OUGHT(laid.data.wide > 20 && laid.data.high > 20);
+            OUGHT(std::abs(laid.data.wide / x_span * (y_span / laid.data.high) - 1) < 1e-9);
+            OUGHT(laid.x == before.x || laid.y == before.y);
+            OUGHT(laid.x.low() <= before.x.low() && laid.x.high() >= before.x.high() && laid.y.low() <= before.y.low() && laid.y.high() >= before.y.high());
+            OUGHT(std::abs((laid.x.low() - before.x.low()) + (laid.x.high() - before.x.high())) < 1e-9 * x_span);
+            OUGHT(std::abs((laid.y.low() - before.y.low()) + (laid.y.high() - before.y.high())) < 1e-9 * y_span);
+            OUGHT(laid.x_ticks.size() >= 2 && laid.y_ticks.size() >= 2);
+            OUGHT(std::all_of(laid.x_ticks.begin(), laid.x_ticks.end(), [&laid](double one) { return one >= laid.x.low() && one <= laid.x.high(); }));
+            OUGHT(!laid.bar || laid.bar->at.x + laid.bar->wide < area.at.x + wide);
+
+            // The scales it came to, given to it again and again, come to rest.
+            Plot again = plot;
+            Layout last = laid;
+
+            for (int round = 0; round < 3; ++round) {
+                again.x.scale = last.x;
+                again.y.scale = last.y;
+                last = again.laid(font, area);
+                OUGHT(std::abs(last.data.wide / (last.x.high() - last.x.low()) * ((last.y.high() - last.y.low()) / last.data.high) - 1) < 1e-9);
+            }
+
+            SAME(last.data, again.laid(font, area).data);
+            OUGHT(std::abs(last.x.high() - again.x.scale->high()) < 1e-9 * x_span && std::abs(last.y.high() - again.y.scale->high()) < 1e-9 * y_span);
+        }
+}
+
+// No room for the data, or spans that would leave the numbers, keep the scales as they are; a
+// logarithmic axis has no unit to be equal.
+TRIAL("Plotting: units that cannot be made equal") {
+    const Font font = Font::builtin();
+    Plot plot;
+
+    plot.isometric = true;
+    plot.x.scale = Scale(0, 1);
+    plot.y.scale = Scale(0, 5);
+
+    for (const Rect& area : {Rect{Point{0, 0}, 0, 0}, Rect{Point{0, 0}, 10, 300}, Rect{Point{0, 0}, 300, 5}}) {
+        const Layout laid = plot.laid(font, area);
+
+        SAME(laid.x, Scale(0, 1));
+        SAME(laid.y, Scale(0, 5));
+    }
+
+    plot.x.scale = Scale(-1.7e308, 1.7e308);
+    plot.y.scale = Scale(0, 1);
+    SAME(plot.laid(font, Rect{Point{0, 0}, 200, 900}).y, Scale(0, 1));
+
+    const Layout wide = plot.laid(font, Rect{Point{0, 0}, 900, 200});
+
+    SAME(wide.x, Scale(-1.7e308, 1.7e308));
+    OUGHT(std::isfinite(wide.y.high()) && wide.y.high() > 1e307);
+
+    plot.x.scale = Scale(1, 100, Spacing::logarithmic);
+    SAME(trouble_of([&] { (void)plot.laid(font, Rect{Point{0, 0}, 400, 300}); }), std::optional<Kind>{Kind::malformed});
+}
