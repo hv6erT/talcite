@@ -22,8 +22,8 @@
 // `spacings` and `prependings` are where the clusters here part from UAX #29, which a terminal may
 // follow: `spacings` are the spacing marks (Grapheme_Cluster_Break=SpacingMark and the Mc among
 // the extenders), which stand in a cell of their own here and which UAX #29 joins to the character
-// before (they join here too on a terminal that joins them, `Rendering::spaced`); `prependings` are Grapheme_Cluster_Break=Prepend, which UAX #29 joins to the character
-// after.
+// before (they join here too on a terminal that joins them, `Rendering::spaced`); `prependings` are
+// Grapheme_Cluster_Break=Prepend, which UAX #29 joins to the character after.
 namespace tal::text::unicode {
 
 namespace {

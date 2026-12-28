@@ -32,9 +32,8 @@
 #define BCRYPT_ECC_CURVE_25519 L"curve25519"
 #endif
 
-// The cipher of Windows, ported from talcite-adapters' cng: X25519 (Windows 10 from 1607) and
-// AES-256-GCM, from CNG alone. A Windows without curve 25519 has no X25519 here; talcite's own
-// ladder is gone with the decision to keep cryptography of that kind with the system.
+// The cipher of Windows: X25519 (Windows 10 from 1607) and AES-256-GCM, from CNG alone. A Windows
+// without curve 25519 has no X25519 here: cryptography of that kind stays with the system.
 //
 // Byte order: CNG keeps the u coordinate and the scalar in its key blobs least significant byte
 // first, as RFC 7748 writes them; the secret of `BCRYPT_KDF_RAW_SECRET` comes most significant byte

@@ -6,10 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 
-// The field 2²⁵⁵ − 19 of curve 25519 in constant time, ported from talcite: sixteen limbs of 16
-// bits each, as in TweetNaCl, with no branches and no memory access that depends on the data. Only
-// the Elligator2 of CPace computes on it, which no system gives, and only when the programmer built
-// it in (TAL_OWN_CURVE).
+// The field 2²⁵⁵ − 19 of curve 25519 in constant time: sixteen limbs of 16 bits each, as in
+// TweetNaCl, with no branches and no memory access that depends on the data. Only the Elligator2 of
+// CPace computes on it, which no system gives, and only when the programmer built it in
+// (TAL_OWN_CURVE).
 //
 // Ranges: `product` returns carried limbs (up to 16 bits); `sum` and `difference` do not carry,
 // so their result may go into `product` right away, but not twice in a row. `small` puts a

@@ -62,10 +62,10 @@ extern char** environ;
 
 #endif
 
-// The processes of the system, ported from talcite's child.cpp: three pipes or a pseudoterminal
-// (a pseudoconsole on Windows), a program found as the shell finds it, its environment, its group
-// (a job on Windows) for stopping and killing it with all it started, a burial that leaves no
-// zombie, and a program let loose that is nobody's child. The adapter of the port is at the end.
+// The processes of the system: three pipes or a pseudoterminal (a pseudoconsole on Windows), a
+// program found as the shell finds it, its environment, its group (a job on Windows) for stopping
+// and killing it with all it started, a burial that leaves no zombie, and a program let loose that
+// is nobody's child. The adapter of the port is at the end.
 
 namespace tal::platform {
 
@@ -76,7 +76,7 @@ namespace sealed {
 
 // Descriptors that are closed on exec of a child program from the moment they are created.
 // Setting `FD_CLOEXEC` with a separate `fcntl` leaves a gap: another thread that happens to be
-// starting a program (`Child` runs on the pool) inherits the descriptor from before the flag is
+// starting a program (`Process` runs on the pool) inherits the descriptor from before the flag is
 // set. For a child's pipe this means a second, parallel program also holds its end, and the first
 // does not see the end of its input while the second lives. Linux and the BSDs take the flag in
 // the call itself; macOS has neither `pipe2` nor `SOCK_CLOEXEC`, so there the separate `fcntl`
@@ -302,7 +302,7 @@ COORD measured(Size size) {
 }
 
 // The grave. Everything needed to bury the program and not to kill it a second time after burial,
-// kept apart from the rest, because it outlives `Child`: a task waiting for the end may run to
+// kept apart from the rest, because it outlives `Process`: a task waiting for the end may run to
 // completion even when the last handle was let go earlier.
 //
 // It has to be separate for one more reason: the promise from `wait()` lives in `Held`, and its
@@ -388,7 +388,7 @@ struct Living {
     HANDLE from = nullptr;
     HANDLE wrong = nullptr;
 
-    // The wake-up event. `close_input()` raises it, and a writer waits for it together with the
+    // The wake-up event. `seal_input` raises it, and a writer waits for it together with the
     // completion of its own write, because a synchronous `WriteFile` already stuck on a full pipe
     // cannot be woken other than by canceling the I/O itself. It is manual-reset, because it has to
     // stay raised for good: it wakes every writer, not just the first, just like the wake-up pipe
@@ -399,9 +399,9 @@ struct Living {
     int from = -1;
     int wrong = -1;
 
-    // The wake-up pipe. `close_input()` drops a byte into it, and a writer waiting in `poll` sees
+    // The wake-up pipe. `seal_input` drops a byte into it, and a writer waiting in `poll` sees
     // it next to the input and the bell, because closing a descriptor does not wake a `poll`
-    // already waiting on it. Without it, `close_input()` on a child that does not read would end
+    // already waiting on it. Without it, `seal_input` on a child that does not read would end
     // the write only when the child dies.
     int rouse[2] = {-1, -1};
 #endif
@@ -409,7 +409,7 @@ struct Living {
     // Closing the input is deferred. The system hands out a freed descriptor number again right
     // away, so closing it under a running system call risks content meant for the child landing in
     // someone else's file. So the last writer to leave closes it, not whoever asked:
-    // `close_input()` sets a flag, and `poured` counts itself.
+    // `seal_input` sets a flag, and `poured` counts itself.
     int writers = 0;
     bool sealing = false;
 
@@ -611,7 +611,7 @@ Bytes sipped(Living& held, bool errors, std::size_t most) {
         // `POLLNVAL` has to be in the mask, even though nobody asks for it. `poll` reports it when
         // the descriptor is already closed and returns with it at once; without this condition the
         // loop would spin forever, burning a pool worker and never settling the promise. This is
-        // not a hypothetical state: the pipes are closed by `close_input()` and by the destructor,
+        // not a hypothetical state: the pipes are closed by `seal_input` and by the destructor,
         // both from a thread other than this one.
         if ((watched[0].revents & POLLNVAL) != 0)
             throw ::tal::Trouble{core::last_error(), "The program output is already closed.", core::told(held.program).text()};
@@ -848,7 +848,7 @@ std::size_t poured(Living& held, const Bytes& what) {
     while (done < what.size()) {
         // Three things at once: the child's input, the worker's bell and the wake-up pipe. The bell
         // turns `cancel()` into an interrupted wait, and the wake-up pipe does the same for
-        // `close_input()`. Without the third, a writer stuck on a full pipe would wake only when
+        // `seal_input`. Without the third, a writer stuck on a full pipe would wake only when
         // the child reads something or dies.
         pollfd watched[3];
         int many = 1;
@@ -878,7 +878,7 @@ std::size_t poured(Living& held, const Bytes& what) {
         if (stop != nullptr && (watched[1].revents & POLLIN) != 0) throw Cancelled{};
 
         // The wake-up pipe is level-triggered and never drained: the byte dropped by
-        // `close_input()` stays in it forever, so it wakes every writer, not just the first.
+        // `seal_input` stays in it forever, so it wakes every writer, not just the first.
         if (roused >= 0 && (watched[roused].revents & POLLIN) != 0)
             throw ::tal::Trouble{core::last_error(), "The program input is already closed.", core::told(held.program).text()};
 
@@ -1400,7 +1400,7 @@ struct Plumbing {
 
 // The pipes of a start, and for a program in a pseudoconsole (`terminal`) the pseudoconsole between
 // them. A program that gets our terminal (`ahead`) needs neither. The child's wake-up event for
-// `close_input()` comes along (`Living::rouse`). A failure closes what was made and refuses.
+// `seal_input` comes along (`Living::rouse`). A failure closes what was made and refuses.
 void make_plumbing(Plumbing& ends, const Command& what, bool ahead, const std::optional<Size>& terminal, Living& held) {
     SECURITY_ATTRIBUTES how{};
     how.nLength = sizeof(how);
@@ -1437,7 +1437,7 @@ void make_plumbing(Plumbing& ends, const Command& what, bool ahead, const std::o
         held.rouse = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     } else if (!ahead) {
         // All three pipes have an overlapped end on our side (`paired`): the writer waits for the
-        // completion and for the wake-up event of `close_input()`, the readers for the completion
+        // completion and for the wake-up event of `seal_input`, the readers for the completion
         // and for the worker's bell, so both a sealed input and a cancelled read or write wake at
         // once instead of waiting for the child.
         if (!paired(false, how, ends.in_write, ends.in_read)) {
@@ -1460,7 +1460,7 @@ void make_plumbing(Plumbing& ends, const Command& what, bool ahead, const std::o
         SetHandleInformation(ends.in_write, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(ends.out_read, HANDLE_FLAG_INHERIT, 0);
 
-        // The wake-up event for `close_input()`. If it cannot be created, only the deferred close
+        // The wake-up event for `seal_input`. If it cannot be created, only the deferred close
         // remains: the writer learns about the sealing on the next chunk instead of at once. That
         // is a degradation, not a failure, so we do not reject the child for it.
         held.rouse = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -1855,8 +1855,8 @@ void give_foreground(pid_t group) {
 // Our pipe ends are non-blocking. The read and write loops are written for this (they ask `poll`,
 // handle `EAGAIN` and keep the bell next to them), but without this setting `EAGAIN` never comes,
 // because a blocking write to a pipe returns only after handing over everything it was asked to.
-// The pool worker then stands inside a system call, where neither the bell nor `close_input()` can
-// reach it: `close_input()` on a child that does not read would end the write only when the child
+// The pool worker then stands inside a system call, where neither the bell nor `seal_input` can
+// reach it: `seal_input` on a child that does not read would end the write only when the child
 // dies. The setting applies only to our ends. A pipe has two separate open file descriptions (we
 // hold the input for writing and the two outputs for reading, the child holds the other ends), so
 // the child gets its ends blocking, as every program expects.
@@ -2007,7 +2007,7 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 
     if (why) {
         // The child ends at once; it is buried here, since no wait for it exists yet. The terminal
-        // it took comes back to us, because nobody will run `Term::execute` to its end.
+        // it took comes back to us, because nobody will wait for its end.
         int status = 0;
 
         while (::waitpid(which, &status, 0) < 0 && errno == EINTR) {
@@ -2041,7 +2041,7 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 
     make_nonblocking({held.into, held.from, held.wrong});
 
-    // The wake-up pipe for `close_input()`. If it cannot be created, only the deferred close
+    // The wake-up pipe for `seal_input`. If it cannot be created, only the deferred close
     // remains: the writer learns about the sealing on the next turn of the loop instead of at once.
     // That is a degradation, not a failure, so we do not reject the child for it.
     if (!sealed::piped(held.rouse, true)) held.rouse[0] = held.rouse[1] = -1;

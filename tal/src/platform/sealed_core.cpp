@@ -9,7 +9,7 @@ namespace tal::sealed {
 
 // Descriptors that are closed on exec of a child program from the moment they are created.
 // Setting `FD_CLOEXEC` with a separate `fcntl` leaves a gap: another thread that happens to be
-// starting a program (`Child` runs on the pool) inherits the descriptor from before the flag is
+// starting a program (`Process` runs on the pool) inherits the descriptor from before the flag is
 // set. For a child's pipe this means a second, parallel program also holds its end, and the first
 // does not see the end of its input while the second lives. Linux and the BSDs take the flag in
 // the call itself; macOS has neither `pipe2` nor `SOCK_CLOEXEC`, so there the separate `fcntl`

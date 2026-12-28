@@ -243,7 +243,7 @@ bool same(std::span<const std::byte> one, std::span<const std::byte> other) {
 
 #ifndef _WIN32
 
-// No cipher of the system outside Windows; an adapter brings one (OpenSSL).
+// No cipher of the system outside Windows; the program may give an adapter.
 std::shared_ptr<Cipher> Cipher::builtin() { return nullptr; }
 
 #endif

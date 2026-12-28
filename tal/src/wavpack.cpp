@@ -4,11 +4,11 @@
 #include <chrono>
 #include <cstdint>
 
-// WavPack properties, ported from talcite-adapters' tags. WavPack tags are APEv2 at the end of the
-// file (`ape.cpp`); this file reads the header of the first block: the sample count, the sample
-// rate from the table in the flags, the bit depth and the channels. When the sample rate is outside
-// the table or there are more than two channels, the metadata sub-blocks of the first block say so
-// (ID_SAMPLE_RATE, ID_CHANNEL_INFO); they are walked because they sit right after the header.
+// WavPack properties. WavPack tags are APEv2 at the end of the file (`ape.cpp`); this file reads
+// the header of the first block: the sample count, the sample rate from the table in the flags, the
+// bit depth and the channels. When the sample rate is outside the table or there are more than two
+// channels, the metadata sub-blocks of the first block say so (ID_SAMPLE_RATE, ID_CHANNEL_INFO);
+// they are walked because they sit right after the header.
 namespace tal::meta::tagging {
 
 namespace {

@@ -6,15 +6,14 @@
 
 #include "tal/text.hpp"
 
-// A tar archive, plain or through gzip, read from the first header to the end, ported from
-// talcite's tarring.cpp: tar has no table of contents, so the members are found by walking the
-// headers, each followed by its data padded to 512 bytes. Understood are the POSIX ustar header
-// (a name with its prefix), GNU's long names (`L`) and pax extended headers (`x`), whose path,
-// size and time win over the header's. A header whose checksum does not add up ends the reading as
-// damage: past it nothing tells where the next one starts. Links, hard and symbolic, are listed
-// but refused; devices and other kinds are passed over, as an extraction has nothing to make of
-// them. Through gzip the stream is read in one pass, inflated as it goes; a plain tar skips data by
-// moving on in the file.
+// A tar archive, plain or through gzip, read from the first header to the end: tar has no table of
+// contents, so the members are found by walking the headers, each followed by its data padded to
+// 512 bytes. Understood are the POSIX ustar header (a name with its prefix), GNU's long names (`L`)
+// and pax extended headers (`x`), whose path, size and time win over the header's. A header whose
+// checksum does not add up ends the reading as damage: past it nothing tells where the next one
+// starts. Links, hard and symbolic, are listed but refused; devices and other kinds are passed
+// over, as an extraction has nothing to make of them. Through gzip the stream is read in one pass,
+// inflated as it goes; a plain tar skips data by moving on in the file.
 namespace tal::archive::archiving {
 
 namespace {

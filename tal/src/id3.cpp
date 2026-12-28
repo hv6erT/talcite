@@ -15,11 +15,11 @@
 
 #include "inflating.hpp"
 
-// ID3v2 (2.2, 2.3, 2.4) and ID3v1, ported from talcite-adapters' tags. A field key is the frame
-// identifier in the 2.3/2.4 spelling: 2.2 frames have three letters and are rewritten to four
-// (TT2 → TIT2, PIC → APIC), because it is the same vocabulary in an older spelling and twa should
-// parse only one. Nothing else is translated: TYER from 2.3 and TDRC from 2.4 stay as they are,
-// and "(13)Pop" in TCON stays a string; the caller gives it meaning.
+// ID3v2 (2.2, 2.3, 2.4) and ID3v1. A field key is the frame identifier in the 2.3/2.4 spelling: 2.2
+// frames have three letters and are rewritten to four (TT2 → TIT2, PIC → APIC), because it is the
+// same vocabulary in an older spelling and twa should parse only one. Nothing else is translated:
+// TYER from 2.3 and TDRC from 2.4 stay as they are, and "(13)Pop" in TCON stays a string; the
+// caller gives it meaning.
 //
 // Frames with a description (TXXX, WXXX, COMM, USLT, UFID) carry the description in the key after a
 // colon, as in "TXXX:MusicBrainz Album Id", because only the pair says what the field is. A frame

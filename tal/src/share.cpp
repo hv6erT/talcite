@@ -28,9 +28,9 @@
 #include "platform/offload.hpp"
 #endif
 
-// Network shares, ported from talcite's share.cpp. An address in any of four forms (\\NAS\films,
-// //NAS/films, smb://NAS/films, smb://user@192.168.1.10/films) is split into the server, the share,
-// the rest of the path and the user (`addressed`), and the share is reached through the system:
+// Network shares. An address in any of four forms (\\NAS\films, //NAS/films, smb://NAS/films,
+// smb://user@192.168.1.10/films) is split into the server, the share, the rest of the path and the
+// user (`addressed`), and the share is reached through the system:
 //
 // - Windows: the UNC path itself. When the system refuses, WNetAddConnection2W without a letter and
 //   for this session alone: first without a login (the system uses the stored ones), then with the

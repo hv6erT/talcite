@@ -11,11 +11,10 @@
 
 #include "tagging.hpp"
 
-// The syntax of PDF objects (ISO 32000-2, 7.2 and 7.3), ported from talcite-adapters' tags: the
-// lexer and the parser of one object over bytes in memory, and the decoding of text strings. The
-// file structure (cross-reference, object streams, the page tree) lives in `pdf.cpp`; this file
-// knows nothing about the file, so the same parser reads an object at a file offset and one inside
-// a decompressed object stream.
+// The syntax of PDF objects (ISO 32000-2, 7.2 and 7.3): the lexer and the parser of one object over
+// bytes in memory, and the decoding of text strings. The file structure (cross-reference, object
+// streams, the page tree) lives in `pdf.cpp`; this file knows nothing about the file, so the same
+// parser reads an object at a file offset and one inside a decompressed object stream.
 //
 // The text is a foreign file, so the parser holds itself to limits rather than to what the file
 // says: containers nest at most `deepest` levels deep, and one object holds at most `most_items`

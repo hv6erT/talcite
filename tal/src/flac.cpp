@@ -15,11 +15,10 @@
 #include "tal/bytes.hpp"
 #include "tal/crypto.hpp"
 
-// FLAC and Vorbis comments, ported from talcite-adapters' tags. FLAC is the "fLaC" signature
-// followed by metadata blocks: STREAMINFO (properties), VORBIS_COMMENT (fields), PICTURE
-// (pictures); the rest does not matter for the description. Vorbis comments are shared by FLAC, Ogg
-// Vorbis, Opus and FLAC in Ogg, so `ogg.cpp` calls `read_vorbis`, `read_streaminfo` and
-// `read_picture_block` from here.
+// FLAC and Vorbis comments. FLAC is the "fLaC" signature followed by metadata blocks: STREAMINFO
+// (properties), VORBIS_COMMENT (fields), PICTURE (pictures); the rest does not matter for the
+// description. Vorbis comments are shared by FLAC, Ogg Vorbis, Opus and FLAC in Ogg, so `ogg.cpp`
+// calls `read_vorbis`, `read_streaminfo` and `read_picture_block` from here.
 //
 // A Vorbis comment key is case-insensitive, so it is stored in upper case: "Artist" and "ARTIST"
 // are one field. The METADATA_BLOCK_PICTURE comment (a picture in Ogg, a PICTURE block in base64)

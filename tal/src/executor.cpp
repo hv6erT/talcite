@@ -39,7 +39,7 @@ constexpr std::chrono::milliseconds slow_work{100};
 #endif
 
 // How many works of a loop this thread is running now, one inside another when a work waits on the
-// loop itself (`tal::wait`): a thread running one is a loop's thread (`detail::on_loop`).
+// loop itself (`tal::wait`): a thread running one is a loop's thread (`on_loop`).
 thread_local int looping = 0;
 
 // While it lives, this thread counts as running a work of a loop (`looping`).

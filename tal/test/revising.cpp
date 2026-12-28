@@ -21,7 +21,7 @@
 
 #include "tal/testing.hpp"
 
-// Trials of `meta::revised`, which changes a Matroska file in place. Most files are put together
+// Trials of `meta::revise`, which changes a Matroska file in place. Most files are put together
 // here element by element, each trial shaping the room around what it changes (the Voids, the
 // SeekHead, the size of the Segment); one was written by ffmpeg. After every change the whole file
 // is walked again (`sound`): the sizes of all the elements we know add up, every CRC-32 is right

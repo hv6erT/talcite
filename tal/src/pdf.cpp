@@ -24,13 +24,13 @@
 #include "pdfing.hpp"
 #include "tagging.hpp"
 
-// The structure of a PDF file (ISO 32000-2, 7.5 and 7.7), ported from talcite-adapters' tags, read
-// for the description of a document: the version, the pages and their sizes, which pages carry
-// text, the fonts and whether they are embedded, links, bookmarks, a form and the fields of the
-// document information dictionary, or that the file is encrypted. Nothing is rendered: content
-// streams are never interpreted, fonts and images never decoded, scripts never looked at. That is
-// where the dangerous parts of PDF readers are, and none of it is needed to say what a document is.
-// One object is read by the parser of objects (`Syntax`); this file knows the file around them.
+// The structure of a PDF file (ISO 32000-2, 7.5 and 7.7), read for the description of a document:
+// the version, the pages and their sizes, which pages carry text, the fonts and whether they are
+// embedded, links, bookmarks, a form and the fields of the document information dictionary, or that
+// the file is encrypted. Nothing is rendered: content streams are never interpreted, fonts and
+// images never decoded, scripts never looked at. That is where the dangerous parts of PDF readers
+// are, and none of it is needed to say what a document is. One object is read by the parser of
+// objects (`Syntax`); this file knows the file around them.
 //
 // The way through the file: the header gives the version and where the file starts (writers put
 // junk before it, and then offsets may count from the header); "startxref" at the end gives the

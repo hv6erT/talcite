@@ -12,10 +12,10 @@
 #include "offload.hpp"
 
 // The disk of the system as the `Files` port: every operation goes to the pool for calls that block
-// (`io`) and comes back to the executor it was called on, around the synchronous core ported from
-// talcite. The adapter checks first what the trials of the port expect of every adapter alike (a
-// relative path is malformed, a root stays, a read-only file is not replaced even for root), and
-// leaves the rest to the system, whose errors become troubles of their kind (`core::kind_of`).
+// (`io`) and comes back to the executor it was called on, around the synchronous core. The adapter
+// checks first what the trials of the port expect of every adapter alike (a relative path is
+// malformed, a root stays, a read-only file is not replaced even for root), and leaves the rest to
+// the system, whose errors become troubles of their kind (`core::kind_of`).
 
 namespace tal::platform {
 

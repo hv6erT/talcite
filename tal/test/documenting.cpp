@@ -25,10 +25,10 @@
 #include "pdfing.hpp"
 #include "tagging.hpp"
 
-// Trials of our PDF reader, ported from talcite-adapters. The syntax of objects and the decoding of
-// text strings need no file: the parser (`pdf::Syntax`) is handed bytes in memory, and a text
-// string goes straight to `pdf::text_of`. The inputs are the forms writers really make, not only
-// the ones the standard allows.
+// Trials of our PDF reader. The syntax of objects and the decoding of text strings need no file:
+// the parser (`pdf::Syntax`) is handed bytes in memory, and a text string goes straight to
+// `pdf::text_of`. The inputs are the forms writers really make, not only the ones the standard
+// allows.
 //
 // The files: three samples were written by other people's tools and are kept here as bytes: a
 // document of two pages from pdfTeX (PDF 1.5, object streams and a cross-reference stream with the

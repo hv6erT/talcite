@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Generates tal/src/casing.inc, the case tables of tal::text: the simple case folding (statuses C
 # and S of CaseFolding.txt) and the simple lowercase mapping (UnicodeData.txt). It takes them from
-# Python's own Unicode data, which must be of the version of talcite/src/unicode.cpp (15.1):
+# Python's own Unicode data, which must be of the version of tal/src/unicode.cpp (15.1):
 # str.casefold gives the full folding, and where that is more than one character the simple one
 # is the lowercase letter, except for the three S mappings neither gives.
 # Usage: python3 scripts/casing.py tal/src/casing.inc

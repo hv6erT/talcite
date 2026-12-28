@@ -42,7 +42,7 @@ char32_t taken(std::string_view text, std::size_t& at) {
 
 }
 
-// The first sequence of `from`, by the one rule of talcite for UTF-8 (Unicode, table 3-7): whole
+// The first sequence of `from`, by the one rule of tal for UTF-8 (Unicode, table 3-7): whole
 // when it is a well-formed character, of `size` bytes; partial when its bytes so far start one and
 // `from` ends before it does, so a stream waits for the rest; bad otherwise, `size` being its
 // maximal subpart, which stands for one replacement character. The rule forbids also what fits in
@@ -601,7 +601,7 @@ std::vector<std::string_view> wrapped(std::string_view utf8, int columns, Render
 
 // Whether a character belongs to a word. This is an approximation and is meant to stay one:
 // everything outside ASCII counts as a letter, because a real answer would need Unicode tables,
-// and talcite has none. As a result "ą" is a letter, but so are a Chinese bracket and a Cyrillic
+// and tal has none. As a result "ą" is a letter, but so are a Chinese bracket and a Cyrillic
 // punctuation mark, and that is a price paid on purpose.
 //
 // The rule is also written so that a widened byte of a UTF-8 sequence gives the same answer as

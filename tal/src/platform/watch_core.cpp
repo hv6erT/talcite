@@ -37,13 +37,13 @@
 
 #endif
 
-// Watching folders on the disk, ported from talcite's watch.cpp: one inotify descriptor on Linux,
-// ReadDirectoryChangesW on Windows, and polling for network shares on Linux (whose changes made by
-// another machine inotify never hears of) and for a watch the system gave up on. One thread serves
-// each path for the whole program. A watch gathers what it hears as the old one did: repeated
-// changes of content at one path are one, and changes of content alone wait until the oldest is
-// `settling` old, so that a file written in small pieces wakes its reader a few times a second;
-// a change of what stands goes at once.
+// Watching folders on the disk: one inotify descriptor on Linux, ReadDirectoryChangesW on Windows,
+// and polling for network shares on Linux (whose changes made by another machine inotify never
+// hears of) and for a watch the system gave up on. One thread serves each path for the whole
+// program. A watch gathers what it hears as the old one did: repeated changes of content at one
+// path are one, and changes of content alone wait until the oldest is `settling` old, so that a
+// file written in small pieces wakes its reader a few times a second; a change of what stands goes
+// at once.
 
 namespace tal::platform {
 

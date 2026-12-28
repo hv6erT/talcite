@@ -10,14 +10,14 @@
 #include <span>
 #include <string>
 
-// Properties of an MPEG audio stream (MP3, MP2, MP1), ported from talcite-adapters' tags. There are
-// no tags here: they sit around the stream (ID3v2 before it, APE and ID3v1 after it), and `gather`
-// reads them. This file computes the duration and bitrate from the first frame: from a Xing or Info
-// header (LAME, variable bitrate), from a VBRI header (Fraunhofer), and without them from the
-// stream size at a constant bitrate, because that is all that is known without walking the whole
-// file. The header also gives the bitrate's mode (Xing and VBRI variable, Info and none constant),
-// the LAME tag after Xing or Info the encoder and its settings (`read_lame`), and the frames of the
-// first `glanced` bytes of sound whether joint stereo is mid/side or intensity stereo.
+// Properties of an MPEG audio stream (MP3, MP2, MP1). There are no tags here: they sit around the
+// stream (ID3v2 before it, APE and ID3v1 after it), and `gather` reads them. This file computes the
+// duration and bitrate from the first frame: from a Xing or Info header (LAME, variable bitrate),
+// from a VBRI header (Fraunhofer), and without them from the stream size at a constant bitrate,
+// because that is all that is known without walking the whole file. The header also gives the
+// bitrate's mode (Xing and VBRI variable, Info and none constant), the LAME tag after Xing or Info
+// the encoder and its settings (`read_lame`), and the frames of the first `glanced` bytes of sound
+// whether joint stereo is mid/side or intensity stereo.
 //
 // A first frame is accepted only when a second one of the same version, layer and sample rate
 // follows it: the bytes FF Ex occur in garbage before the stream, in pictures embedded without a

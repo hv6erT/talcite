@@ -16,10 +16,10 @@
 
 #endif
 
-// The bell of a thread of the io pool, ported from talcite's bell.cpp: what a call that blocks in
-// the system waits for together with its own descriptor or handle, so that cancelling the task
-// wakes it at once (`detail::Chain::heed`). One for each thread, made on its first use and
-// silenced before every piece of work.
+// The bell of a thread of the io pool: what a call that blocks in the system waits for together
+// with its own descriptor or handle, so that cancelling the task wakes it at once
+// (`detail::Chain::heed`). One for each thread, made on its first use and silenced before every
+// piece of work.
 
 namespace tal::platform {
 

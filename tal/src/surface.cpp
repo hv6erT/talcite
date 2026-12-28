@@ -214,7 +214,7 @@ void Surface::release_link(std::uint32_t link) {
     spare_.push_back(link);
 }
 
-// Notes that the cells of `part` changed (`damage::added`).
+// Notes that the cells of `part` changed (`damage::add_area`).
 void Surface::spoil(Area part) { damage::add_area(damaged_, part, most_damaged); }
 
 // A canvas onto `onto` whose own (0, 0) lies at `origin` of the surface, `size` large, drawing only

@@ -7,17 +7,16 @@
 
 #include "tal/text.hpp"
 
-// The table of contents of a zip archive (APPNOTE 6.3.10), ported from talcite's zipping.cpp. The
-// central directory at the end of the file is the archive's own account of what it holds, so it
-// alone is read, never the local headers one after another: a zip may be appended to a program (a
-// self-extracting one) or hold bytes nobody refers to. Its end record is looked for backwards,
-// since a comment of up to 64 KiB may follow it. Sizes and offsets past 32 bits come from ZIP64:
-// its end record, found through the locator right before the ordinary one, and the extra field of
-// each entry. A name is UTF-8 when its bytes are valid UTF-8, flagged (bit 11) or not, since many
-// packers write UTF-8 without the flag, and code page 437 otherwise, as the format says; the
-// Unicode path (0x7075) wins when it was made from this very name. The time is the extended
-// timestamp (0x5455), in UTC, when there is one; the DOS time otherwise is local, as the packer's
-// clock showed it.
+// The table of contents of a zip archive (APPNOTE 6.3.10). The central directory at the end of the
+// file is the archive's own account of what it holds, so it alone is read, never the local headers
+// one after another: a zip may be appended to a program (a self-extracting one) or hold bytes
+// nobody refers to. Its end record is looked for backwards, since a comment of up to 64 KiB may
+// follow it. Sizes and offsets past 32 bits come from ZIP64: its end record, found through the
+// locator right before the ordinary one, and the extra field of each entry. A name is UTF-8 when
+// its bytes are valid UTF-8, flagged (bit 11) or not, since many packers write UTF-8 without the
+// flag, and code page 437 otherwise, as the format says; the Unicode path (0x7075) wins when it was
+// made from this very name. The time is the extended timestamp (0x5455), in UTC, when there is one;
+// the DOS time otherwise is local, as the packer's clock showed it.
 namespace tal::archive::archiving {
 
 namespace {

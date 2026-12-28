@@ -30,9 +30,9 @@
 #include "sealed.hpp"
 #endif
 
-// The system side of the network, ported from talcite's inside.cpp: sockets opened non-blocking and
-// sealed from child programs, the conversion between `Address` and the system's structures, the
-// calls of sockets one by one, and what their codes of failure mean.
+// The system side of the network: sockets opened non-blocking and sealed from child programs, the
+// conversion between `Address` and the system's structures, the calls of sockets one by one, and
+// what their codes of failure mean.
 namespace tal::net::netting {
 
 namespace {

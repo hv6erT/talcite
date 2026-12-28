@@ -9,9 +9,9 @@
 
 #include "tal/trouble.hpp"
 
-// A key agreement on a long key, ported from talcite's handshake.cpp. `Handshake` is the port of
-// every agreement: a state machine whose driver asks `said()` for the next message, gives what came
-// to `heard()` and watches `ready()`; `Sealed` frames the messages and knows no method.
+// A key agreement on a long key. `Handshake` is the port of every agreement: a state machine whose
+// driver asks `said()` for the next message, gives what came to `heard()` and watches `ready()`;
+// `Sealed` frames the messages and knows no method.
 //
 // Both ends know the same long key of full entropy (32 random bytes, a code to paste, not to read
 // out) and add ephemeral X25519, so every conversation has fresh keys, and the long key found out

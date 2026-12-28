@@ -7,12 +7,11 @@
 #include <string>
 #include <utility>
 
-// APEv2 and APEv1, ported from talcite-adapters' tags: the tag of Monkey's Audio, WavPack and
-// Musepack, also found in MP3 (foobar2000, MP3Gain). It usually sits at the end of the file, before
-// ID3v1 and Lyrics3v2, with an "APETAGEX" footer; less often at the start, with a header of the
-// same layout. APE keys are case-insensitive, so they are stored in upper case: "Album Artist" from
-// foobar2000 and "ALBUM ARTIST" from Mp3tag are one field. A text value with several strings
-// separated by zeros gives several fields.
+// APEv2 and APEv1: the tag of Monkey's Audio, WavPack and Musepack, also found in MP3 (foobar2000,
+// MP3Gain). It usually sits at the end of the file, before ID3v1 and Lyrics3v2, with an "APETAGEX"
+// footer; less often at the start, with a header of the same layout. APE keys are case-insensitive,
+// so they are stored in upper case: "Album Artist" from foobar2000 and "ALBUM ARTIST" from Mp3tag
+// are one field. A text value with several strings separated by zeros gives several fields.
 //
 // A picture is a binary value with the key "Cover Art (…)": a file name, a zero, the bytes. The
 // picture type is recognized from the bytes, because APE does not record it; the role comes from

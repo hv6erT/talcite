@@ -9,14 +9,14 @@
 
 #include "tal/trouble.hpp"
 
-// A channel of sealed messages over any stream, ported from talcite's channel.cpp: first a key
-// agreement (any `Handshake`), then messages sealed with AES-256-GCM from the cipher's port. Every
-// message is a frame: four bytes of its length, most significant first, then the content. The
-// frames of the handshake go in the clear, guarded by the handshake itself; the frames of messages
-// are sealed with their length header as the additional data, so a changed length is refused. The
-// nonce is the count of messages in that direction (four zero bytes and eight of the count), so a
-// message repeated, reordered or lost breaks the seal of the next. The channel speaks in messages,
-// not bytes: exactly what was sent comes out on the other side.
+// A channel of sealed messages over any stream: first a key agreement (any `Handshake`), then
+// messages sealed with AES-256-GCM from the cipher's port. Every message is a frame: four bytes of
+// its length, most significant first, then the content. The frames of the handshake go in the
+// clear, guarded by the handshake itself; the frames of messages are sealed with their length
+// header as the additional data, so a changed length is refused. The nonce is the count of messages
+// in that direction (four zero bytes and eight of the count), so a message repeated, reordered or
+// lost breaks the seal of the next. The channel speaks in messages, not bytes: exactly what was
+// sent comes out on the other side.
 //
 // Frames go out through one queue in the order they were sealed, as the records of TLS do: whoever
 // finds it idle writes it, the others wait for their bytes. One reader at a time. A forged frame or

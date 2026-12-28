@@ -340,9 +340,9 @@ void link_at(const path& where, const path& onto, bool hard) {
 constexpr std::int64_t epochs_apart = 11644473600LL * 10000000LL;
 
 // A Windows file time in its 100 ns ticks as a nanosecond instant since the Unix epoch; also for
-// the times an open handle tells (`file.cpp`). Nanoseconds reach only from 1678 to 2262, so a time
-// beyond (a file time of zero is the year 1601) is held at 9 200 000 000 seconds from the epoch, in
-// 2261, or as far before it.
+// the times an open handle tells (`file_core.cpp`). Nanoseconds reach only from 1678 to 2262, so a
+// time beyond (a file time of zero is the year 1601) is held at 9 200 000 000 seconds from the
+// epoch, in 2261, or as far before it.
 Instant ticked(std::uint64_t much) {
     constexpr std::int64_t furthest = 9'200'000'000LL * 10000000LL;
     const std::int64_t since = std::clamp(static_cast<std::int64_t>(much) - epochs_apart, -furthest, furthest);
@@ -526,7 +526,7 @@ std::wstring longly(const path& where) {
 // promise. A path on a network share short enough to go without the prefix goes without it under
 // MinGW, whose standard library asks through _wstat64, which finds nothing behind \\?\UNC\ (seen
 // with a probe on a share: the plain form found the folder, the prefixed one did not). Elsewhere it
-// is the path itself. Every such call in the shared code of `fs` goes through here, which a trial
+// is the path itself. Every such call in the code of the disk goes through here, which a trial
 // checks; an empty path stays empty, since the prefix would make it the current folder.
 path long_form(const path& where) {
 #ifdef _WIN32

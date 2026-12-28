@@ -10,14 +10,14 @@
 
 #include "tagging.hpp"
 
-// AVI, ported from talcite-adapters' tags: a RIFF file of the form "AVI ", a tree of chunks (four
-// characters, a little-endian 32-bit size, the content padded to an even length). The headers
-// stand at the start, in LIST hdrl: avih (microseconds per frame and the number of frames), a LIST
-// strl per stream with its strh (the kind of stream, a time scale and rate, the length in those
-// units), and for files over a gigabyte (OpenDML) LIST odml with dmlh, the number of frames in the
-// whole file. The avih count covers only the first RIFF piece of such a file, so dmlh goes first,
-// then the length of the first video stream, and avih last. Only the headers are read; the frames
-// in LIST movi are not touched. A chunk that fits in the window is loaded together with its header.
+// AVI: a RIFF file of the form "AVI ", a tree of chunks (four characters, a little-endian 32-bit
+// size, the content padded to an even length). The headers stand at the start, in LIST hdrl: avih
+// (microseconds per frame and the number of frames), a LIST strl per stream with its strh (the kind
+// of stream, a time scale and rate, the length in those units), and for files over a gigabyte
+// (OpenDML) LIST odml with dmlh, the number of frames in the whole file. The avih count covers only
+// the first RIFF piece of such a file, so dmlh goes first, then the length of the first video
+// stream, and avih last. Only the headers are read; the frames in LIST movi are not touched. A
+// chunk that fits in the window is loaded together with its header.
 //
 // Streams: each strl with its strf, the format of the stream: for a picture BITMAPINFOHEADER (the
 // size and the codec's four characters), for a sound WAVEFORMATEX (the format tag, channels,

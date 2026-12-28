@@ -120,7 +120,7 @@ std::string to_string(Key one) {
     return made;
 }
 
-// Whether two keys count as the same shortcut. The whole matching rule lives here, for `Keys` and
+// Whether two keys count as the same shortcut. The whole matching rule lives here, for `Action` and
 // for every program that compares shortcuts itself. It has three parts, each with its own reason.
 //
 // Letter case is folded. The equality operator of `Key` stays exact, because a text field depends

@@ -28,9 +28,9 @@
 #endif
 #endif
 
-// The system's side of cryptography, ported from talcite's digest.cpp and random.cpp: digests and
-// HMAC from the kernel's AF_ALG on Linux and from CNG on Windows, and randomness from the system's
-// own source, never from a generator of the program. Other systems give no digests here yet.
+// The system's side of cryptography: digests and HMAC from the kernel's AF_ALG on Linux and from
+// CNG on Windows, and randomness from the system's own source, never from a generator of the
+// program. Other systems give no digests here yet.
 namespace tal::crypto::summing {
 
 // How many bytes the digest `which` gives.

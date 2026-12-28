@@ -12,7 +12,7 @@ if(TAL_FUZZ)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-# tal::core of talcite.next: tasks and their owners, executors, the clock, troubles, ports, the
+# tal::core: tasks and their owners, executors, the clock, troubles, ports, the
 # log, paths, the files port with its memory adapter, network shares, streams, the processes port
 # with its scripted adapter, JSON, XML, archives (zip and tar, plain or through gzip, with our own
 # inflate), text (UTF-8, terminal cells, letter case, collation and the rules of
@@ -204,7 +204,7 @@ function(tal_embedded target space)
   target_include_directories(${target} PRIVATE "${out}")
 endfunction()
 
-# The media of talcite.next, in three libraries, each over the one before it, so that a program
+# The media of tal, in three libraries, each over the one before it, so that a program
 # compiles only what it uses (the linker leaves out what it does not call either way).
 #
 # tal-image: images as RGBA frames, their format and size read from the header, scaling in linear
@@ -423,7 +423,7 @@ if(TAL_WEBVIEW2)
   target_compile_definitions(tal-docs PRIVATE TAL_WEBVIEW2)
 endif()
 
-# tal::ui of talcite.next: the geometry of cells, looks and style sheets with their selectors
+# tal::ui: the geometry of cells, looks and style sheets with their selectors
 # and the built-in sheet, the surface of cells a frame is painted on, keys and events, and the
 # tree of nodes with its document, which delivers events, keeps the focus and the timers, and
 # styles, lays out and paints what changed. Pictures come from tal-image: drawn in characters, or
@@ -476,7 +476,7 @@ if(TALCITE_DEMOS)
   tal_settings(tal-pendulum demo/pendulum.json pendulum_settings)
 endif()
 
-# tal::net of talcite.next: addresses and names, TCP as a stream, listeners and UDP, waited for by
+# tal::net: addresses and names, TCP as a stream, listeners and UDP, waited for by
 # one reactor thread for the whole program: epoll on Linux, kqueue on macOS and the BSDs, IOCP on
 # Windows, poll elsewhere. TAL_NET_KQUEUE takes kqueue where the system has another, as Linux has
 # through libkqueue, so that its backend is tried there too. TLS over any stream, an HTTP client with

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Generates talcite/src/unicode.cpp from the Unicode data files (GraphemeBreakProperty.txt,
+# Generates tal/src/unicode.cpp from the Unicode data files (GraphemeBreakProperty.txt,
 # emoji-data.txt, EastAsianWidth.txt and UnicodeData.txt from https://www.unicode.org/Public/).
-# Usage: python3 scripts/unicode.py DATA_DIR talcite/src/unicode.cpp
+# Usage: python3 scripts/unicode.py DATA_DIR tal/src/unicode.cpp
 import sys, re
 D, OUT = sys.argv[1], sys.argv[2]
 
@@ -90,9 +90,9 @@ out = f'''#include "unicode.hpp"
 // `spacings` and `prependings` are where the clusters here part from UAX #29, which a terminal may
 // follow: `spacings` are the spacing marks (Grapheme_Cluster_Break=SpacingMark and the Mc among
 // the extenders), which stand in a cell of their own here and which UAX #29 joins to the character
-// before; `prependings` are Grapheme_Cluster_Break=Prepend, which UAX #29 joins to the character
-// after.
-namespace talcite::unicode {{
+// before (they join here too on a terminal that joins them, `Rendering::spaced`); `prependings` are
+// Grapheme_Cluster_Break=Prepend, which UAX #29 joins to the character after.
+namespace tal::text::unicode {{
 
 namespace {{
 
@@ -104,7 +104,7 @@ struct Span {{
 {chr(10).join(parts)}
 // Whether the character lies in one of the sorted, disjoint spans.
 template <std::size_t many>
-bool among(const std::array<Span, many>& spans, char32_t one) {{
+[[nodiscard]] bool among(const std::array<Span, many>& spans, char32_t one) {{
     const auto found = std::upper_bound(spans.begin(), spans.end(), one,
                                         [](char32_t value, const Span& span) {{ return value < span.from; }});
 

@@ -605,7 +605,7 @@ TRIAL("Capabilities: another window report is not the cell size") {
 // The measurement answers only the question "does this character take one cell". Whether the font
 // has it cannot be measured: a missing glyph is drawn as an empty rectangle and takes the same
 // room. That is why `blocks()` gives a ceiling, not a choice: it says what the terminal will not
-// scatter yet. `Term` makes the choice, taking the smaller of the wish and the ceiling.
+// scatter yet. `App` makes the choice, taking the smaller of the wish and the ceiling.
 
 TRIAL("Blocks: both characters one cell wide raise the ceiling to octants") {
     const Taped one{taped("21211", plain)};

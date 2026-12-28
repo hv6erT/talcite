@@ -21,12 +21,12 @@
 #include "tal/trouble.hpp"
 
 // TLS of libssl (OpenSSL 3), the built-in adapter outside Windows where the build finds it
-// (TAL_OPENSSL), ported from talcite-adapters' openssl. The library never sees a socket: it gets
-// two memory buffers, ciphertext comes in through one and goes out through the other, and tal does
-// the rest. TLS 1.2 or newer; a client always checks the server's certificate and its name (or its
-// address), against the system's roots (OpenSSL's default places, /etc/ssl/certs) or against those
-// given instead, and nothing turns the check off; a server shows the identity given as PKCS#12,
-// its password wiped at once and its key only in memory.
+// (TAL_OPENSSL). The library never sees a socket: it gets two memory buffers, ciphertext comes in
+// through one and goes out through the other, and tal does the rest. TLS 1.2 or newer; a client
+// always checks the server's certificate and its name (or its address), against the system's roots
+// (OpenSSL's default places, /etc/ssl/certs) or against those given instead, and nothing turns the
+// check off; a server shows the identity given as PKCS#12, its password wiped at once and its key
+// only in memory.
 namespace tal::net {
 
 namespace {

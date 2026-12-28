@@ -12,10 +12,10 @@
 #include "tal/executor.hpp"
 #include "tal/trouble.hpp"
 
-// A beacon in the local network, ported from talcite's beacon.cpp. The offering side listens on a
-// known UDP port and answers questions about a tag it offers; the asking side broadcasts the
-// question and gathers the answers. So a joining side finds an invitation by its code alone. The
-// tag and the answer are the caller's bytes, whose meaning the beacon does not know.
+// A beacon in the local network. The offering side listens on a known UDP port and answers
+// questions about a tag it offers; the asking side broadcasts the question and gathers the answers.
+// So a joining side finds an invitation by its code alone. The tag and the answer are the caller's
+// bytes, whose meaning the beacon does not know.
 //
 // A message: `TLCB`, the version, the kind (question, answer), eight random bytes of the question
 // (an answer repeats them, so the asking side knows answers to its own question), the tag with

@@ -12,7 +12,7 @@ using tal::Mods;
 
 // The written form of a key as a person sees it: in language files, in menu hints and in help.
 // There is one form for every program on tal, so that a shortcut written in data and a shortcut
-// pressed can be compared by one rule (`alike`). Moved from talcite with the key; letter case
+// pressed can be compared by one rule (`alike`). Letter case
 // folds by tal::text, whose trials cover the folding itself.
 
 namespace {

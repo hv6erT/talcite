@@ -18,14 +18,13 @@
 #include "pnging.hpp"
 #include "reducing.hpp"
 
-// Pixels: an image as RGBA frames with their delays, ported from talcite's pixels.cpp and
-// picture.cpp. The format and the size come from the header, never from a name: a file manager
-// looks at other people's disks, where the extension is sometimes something other than the
-// content. Decoding streams frame by frame through the port `Decoding`, whose adapters each take
-// the formats they know by the header: our own decoders of PNG, JPEG and GIF are three of them,
-// chained as the default, so that any one may be replaced alone (`Chain`). Every frame passes the
-// ceiling here, so every adapter is subject to it alike; a frame lives for a moment and is gone
-// once shrunk, so an animation never sits in memory at the size of its file.
+// Pixels: an image as RGBA frames with their delays. The format and the size come from the header,
+// never from a name: a file manager looks at other people's disks, where the extension is sometimes
+// something other than the content. Decoding streams frame by frame through the port `Decoding`,
+// whose adapters each take the formats they know by the header: our own decoders of PNG, JPEG and
+// GIF are three of them, chained as the default, so that any one may be replaced alone (`Chain`).
+// Every frame passes the ceiling here, so every adapter is subject to it alike; a frame lives for a
+// moment and is gone once shrunk, so an animation never sits in memory at the size of its file.
 //
 // Scaling averages in linear light (`lighting`): a byte of sRGB is not a brightness, and averaging
 // raw bytes darkens every edge into the gray mud by which a downscaled image is known.

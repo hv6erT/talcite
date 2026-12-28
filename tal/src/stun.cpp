@@ -10,11 +10,11 @@
 
 #include "stunning.hpp"
 
-// Our address as servers on the Internet see it, by STUN (RFC 8489), ported from talcite's
-// stunclient.cpp and stunning.cpp: Binding requests and their answers, nothing of TURN. Each
-// question goes from a fresh socket of its own, and a server gets the schedule of the RFC (half a
-// second, then doubling) for at most `each` before the next one is asked. Only the transaction
-// number tells an answer apart, and a datagram that is not STUN, or not ours, changes nothing.
+// Our address as servers on the Internet see it, by STUN (RFC 8489): Binding requests and their
+// answers, nothing of TURN. Each question goes from a fresh socket of its own, and a server gets
+// the schedule of the RFC (half a second, then doubling) for at most `each` before the next one is
+// asked. Only the transaction number tells an answer apart, and a datagram that is not STUN, or not
+// ours, changes nothing.
 namespace tal::net {
 
 namespace stunning {

@@ -84,7 +84,7 @@ struct Throttling {
     ULONG state = 0;
 };
 
-// The number of `ProcessPowerThrottling` among the kinds of information on a process.
+// The number of ProcessPowerThrottling among the kinds of information on a process.
 constexpr int power_throttling = 4;
 
 // A function of a library that is always loaded, or null where this Windows has none.
@@ -504,7 +504,7 @@ struct Known {
     return cores;
 }
 
-// What `sched_setattr` takes, up to the clamps of utilization (Linux 5.3); declared here, because
+// What sched_setattr takes, up to the clamps of utilization (Linux 5.3); declared here, because
 // older headers lack them.
 struct Scheduling {
     std::uint32_t size = sizeof(Scheduling);

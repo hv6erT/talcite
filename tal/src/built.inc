@@ -1,4 +1,4 @@
-// Written by twa's skin tool from the built-in roles and glyphs of talcite; the glyphs of buttons added since.
+// The built-in style sheet: the roles, their looks and the glyphs.
 constexpr std::string_view built_sheet =
     R"json({"rules":[
 {"select":"button","style":{"ink":"default","paper":"default","bold":false,"faint":false,"italic":false,"under":false,"reverse":false,"crossed":false}},

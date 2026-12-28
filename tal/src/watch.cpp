@@ -415,7 +415,7 @@ void answer(int) {
 }
 
 // One stretch of a file mapped as code: where it lies in memory and where the file starts in
-// memory, so that an address becomes the file's name and an offset `addr2line` takes.
+// memory, so that an address becomes the file's name and an offset addr2line takes.
 struct Loaded {
     std::uintptr_t from = 0;
     std::uintptr_t to = 0;

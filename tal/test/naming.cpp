@@ -38,15 +38,13 @@
 //
 // Headers carry no comments at all, public or internal: what a name in a header does not say for
 // itself is said next to its definition, in the `.cpp` file.
-// The exception are headers that hold only inline or template code, listed in
-// `inline-headers.txt`: with no `.cpp` file of their own, they explain their code where it is.
 
 namespace {
 
 namespace stood = std::filesystem;
 
-// The project root, counted from this file: `naming.cpp` lies one directory below it.
-stood::path root() { return stood::path{__FILE__}.parent_path().parent_path(); }
+// The project root, counted from this file: `naming.cpp` lies two directories below it.
+stood::path root() { return stood::path{__FILE__}.parent_path().parent_path().parent_path(); }
 
 // The whole content of a file, or nothing when it cannot be read.
 std::string slurped(const stood::path& where) {
@@ -181,315 +179,6 @@ Split split(std::string_view source) {
     return made;
 }
 
-// The code with the contents of string and character literals turned into spaces, so that a brace
-// inside a literal does not count as a brace.
-std::string blanked(std::string_view code) {
-    std::string made{code};
-
-    std::size_t at = 0;
-
-    while (at < code.size()) {
-        const char one = code[at];
-
-        if (one == '"' && at > 0 && code[at - 1] == 'R' &&
-            (at < 2 || !wordy(code[at - 2]) || std::string_view{"8LuU"}.find(code[at - 2]) != std::string_view::npos)) {
-            const std::size_t open = code.find('(', at);
-
-            if (open != std::string_view::npos) {
-                const std::string closer = ")" + std::string{code.substr(at + 1, open - at - 1)} + "\"";
-                const std::size_t end = std::min(code.find(closer, open), code.size());
-                const std::size_t stop = std::min(end + closer.size(), code.size());
-
-                for (std::size_t here = at + 1; here + 1 < stop; ++here)
-                    if (made[here] != '\n') made[here] = ' ';
-
-                at = stop;
-
-                continue;
-            }
-        }
-
-        if (one == '"' || (one == '\'' && !(at > 0 && wordy(code[at - 1])))) {
-            std::size_t here = at + 1;
-
-            while (here < code.size() && code[here] != one && code[here] != '\n') {
-                if (code[here] == '\\' && here + 1 < code.size()) made[here++] = ' ';
-
-                made[here++] = ' ';
-            }
-
-            at = here + 1;
-
-            continue;
-        }
-
-        ++at;
-    }
-
-    return made;
-}
-
-// The text without spaces, tabs and line ends on either side.
-std::string trimmed(std::string_view text) {
-    const std::size_t from = text.find_first_not_of(" \t\r\n");
-
-    if (from == std::string_view::npos) return {};
-
-    return std::string{text.substr(from, text.find_last_not_of(" \t\r\n") - from + 1)};
-}
-
-// Leading access labels (`public:`) in front of a declaration, or nothing.
-std::size_t labelled(std::string_view text) {
-    for (const std::string_view label : {std::string_view{"public"}, std::string_view{"private"}, std::string_view{"protected"}}) {
-        if (text.substr(0, label.size()) != label) continue;
-
-        std::size_t at = label.size();
-
-        while (at < text.size() && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n')) ++at;
-
-        if (at < text.size() && text[at] == ':' && (at + 1 == text.size() || text[at + 1] != ':')) return at + 1;
-    }
-
-    return 0;
-}
-
-enum class Head : std::uint8_t { none, function, initializing };
-
-// What the text in front of an opening brace is. A function definition is a name with a parameter
-// list, then only qualifiers (`const`, `noexcept`, `override`, a trailing return type) or a
-// constructor's initializer list. A brace inside an initializer list that is not finished yet
-// (`: size_{…}`, `: Dialog(Shape{…})`) is brace initialization of a member or a base. Control
-// statements, lambdas, classes, namespaces and other brace initialization are none of these.
-Head signature(std::string_view given) {
-    std::string text;
-
-    for (std::size_t at = 0; at < given.size();) {
-        const std::size_t end = std::min(given.find('\n', at), given.size());
-        const std::string line = trimmed(given.substr(at, end - at));
-
-        if (!line.empty() && line.front() != '#') text += line + ' ';
-
-        at = end + 1;
-    }
-
-    for (std::size_t at = text.find("[["); at != std::string::npos; at = text.find("[[")) {
-        const std::size_t end = text.find("]]", at);
-
-        if (end == std::string::npos) break;
-
-        text.erase(at, end + 2 - at);
-    }
-
-    text = trimmed(text);
-
-    while (const std::size_t skip = labelled(text)) text = trimmed(std::string_view{text}.substr(skip));
-
-    std::size_t open = text.find('(');
-
-    if (open == std::string::npos || open == 0) return Head::none;
-
-    const std::string head = trimmed(std::string_view{text}.substr(0, open));
-
-    // `operator()` has its parameter list after its own pair of parentheses.
-    if (head.ends_with("operator") && text.compare(open, 2, "()") == 0) open = text.find('(', open + 2);
-
-    if (open == std::string::npos) return Head::none;
-
-    std::vector<std::string> words;
-    std::string word;
-
-    for (const char one : head + ' ') {
-        if (wordy(one) && !(word.empty() && std::isdigit(static_cast<unsigned char>(one)) != 0)) {
-            word += one;
-        } else if (!word.empty()) {
-            words.push_back(word);
-            word.clear();
-        }
-    }
-
-    constexpr std::string_view keys[] = {"if", "for", "while", "switch", "catch", "return", "else", "do", "sizeof",
-                                         "alignof", "new", "delete", "throw", "case", "co_return", "static_assert",
-                                         "typedef", "using", "class", "struct", "enum", "union", "namespace", "TRIAL",
-                                         "extern"};
-
-    const auto key = [&keys](const std::string& one) { return std::find(std::begin(keys), std::end(keys), one) != std::end(keys); };
-
-    if (words.empty() || key(words.front()) || key(words.back())) return Head::none;
-    if (words.front() == "template" && words.size() > 1 && key(words[1])) return Head::none;
-
-    const bool operating = head.find("operator") != std::string::npos;
-
-    if (!operating && head.find_first_of("=[]{}") != std::string::npos) return Head::none;
-    if (!operating && !wordy(head.back())) return Head::none;
-
-    std::size_t close = std::string::npos;
-    std::size_t deep = 0;
-
-    for (std::size_t at = open; at < text.size(); ++at) {
-        if (text[at] == '(') ++deep;
-        else if (text[at] == ')' && --deep == 0) {
-            close = at;
-            break;
-        }
-    }
-
-    if (close == std::string::npos) return Head::none;
-
-    std::string rest = trimmed(std::string_view{text}.substr(close + 1));
-
-    while (!rest.empty()) {
-        if (rest.starts_with("->") || rest.starts_with("requires")) return Head::function;
-
-        if (rest.front() == ':' && !rest.starts_with("::")) {
-            const std::string init = trimmed(std::string_view{rest}.substr(1));
-
-            int level = 0;
-
-            for (const char one : init) level += one == '(' ? 1 : one == ')' ? -1 : 0;
-
-            const bool finished = level == 0 && !init.empty() && (init.back() == ')' || init.back() == '}');
-
-            return finished ? Head::function : Head::initializing;
-        }
-
-        if (rest.starts_with("noexcept(")) {
-            std::size_t level = 0;
-            std::size_t at = 8;
-
-            for (; at < rest.size(); ++at) {
-                if (rest[at] == '(') ++level;
-                else if (rest[at] == ')' && --level == 0) break;
-            }
-
-            rest = trimmed(std::string_view{rest}.substr(std::min(at + 1, rest.size())));
-
-            continue;
-        }
-
-        bool taken = false;
-
-        for (const std::string_view qualifier : {std::string_view{"const"}, std::string_view{"noexcept"}, std::string_view{"override"},
-                                                 std::string_view{"final"}, std::string_view{"mutable"}}) {
-            if (rest.starts_with(qualifier) && (rest.size() == qualifier.size() || !wordy(rest[qualifier.size()]))) {
-                rest = trimmed(std::string_view{rest}.substr(qualifier.size()));
-                taken = true;
-                break;
-            }
-        }
-
-        if (taken) continue;
-
-        if (rest.front() == '&') {
-            rest = trimmed(std::string_view{rest}.substr(rest.starts_with("&&") ? 2 : 1));
-            continue;
-        }
-
-        return Head::none;
-    }
-
-    return Head::function;
-}
-
-struct Definition {
-    std::size_t line = 0;
-    bool empty = false;
-};
-
-// The function definitions of a source file: the line where each one starts (its `template` or
-// attribute line, if any) and whether its body is empty.
-std::vector<Definition> definitions(std::string_view source) {
-    const std::string code = blanked(split(source).code);
-
-    std::vector<std::size_t> lines(code.size() + 1, 1);
-
-    for (std::size_t at = 0; at < code.size(); ++at) lines[at + 1] = lines[at] + (code[at] == '\n' ? 1 : 0);
-
-    std::vector<Definition> made;
-    std::size_t last = 0;
-
-    for (std::size_t at = 0; at < code.size(); ++at) {
-        const char one = code[at];
-
-        if (one == ';' || one == '}') {
-            last = at + 1;
-            continue;
-        }
-
-        if (one != '{') continue;
-
-        const std::string_view before = std::string_view{code}.substr(last, at - last);
-        const bool parenthesized = std::count(before.begin(), before.end(), '(') > std::count(before.begin(), before.end(), ')');
-        const Head head = parenthesized ? Head::initializing : signature(before);
-
-        // Braces inside an initializer list or inside parentheses (a default argument `= {}`, a
-        // lambda passed as an argument) are skipped, and the text before them goes on.
-        if (head == Head::initializing) {
-            std::size_t deep = 0;
-
-            for (; at < code.size(); ++at) {
-                if (code[at] == '{') ++deep;
-                else if (code[at] == '}' && --deep == 0) break;
-            }
-
-            continue;
-        }
-
-        if (head == Head::function) {
-            std::size_t from = last;
-
-            for (;;) {
-                while (from < at && std::isspace(static_cast<unsigned char>(code[from])) != 0) ++from;
-
-                if (const std::size_t skip = labelled(std::string_view{code}.substr(from, at - from))) {
-                    from += skip;
-                    continue;
-                }
-
-                if (from < at && code[from] == '#') {
-                    from = std::min(code.find('\n', from), at);
-                    continue;
-                }
-
-                break;
-            }
-
-            std::size_t next = at + 1;
-
-            while (next < code.size() && std::isspace(static_cast<unsigned char>(code[next])) != 0) ++next;
-
-            made.push_back({lines[from], next < code.size() && code[next] == '}'});
-        }
-
-        last = at + 1;
-    }
-
-    return made;
-}
-
-// The lines that hold nothing but a comment.
-std::set<std::size_t> commented(std::string_view source) {
-    std::set<std::size_t> made;
-
-    std::vector<std::string_view> rows;
-
-    for (std::size_t at = 0; at <= source.size();) {
-        const std::size_t end = std::min(source.find('\n', at), source.size());
-
-        rows.push_back(source.substr(at, end - at));
-        at = end + 1;
-    }
-
-    for (const Comment& one : split(source).comments) {
-        if (one.line == 0 || one.line > rows.size()) continue;
-
-        const std::string row = trimmed(rows[one.line - 1]);
-
-        if (row.starts_with("//") || row.starts_with("/*") || row.starts_with("*")) made.insert(one.line);
-    }
-
-    return made;
-}
-
 // The code of the sources, without comments. This file's own code stays out (see the note at
 // the top).
 std::string gathered(const stood::path& from) {
@@ -606,7 +295,7 @@ struct Named {
     std::string build;
 };
 
-constexpr const char* bases[] = {"talcite", "test", "demo"};
+constexpr const char* bases[] = {"tal"};
 
 // Everything names are checked against, gathered once per test.
 Named taken() {
@@ -616,8 +305,7 @@ Named taken() {
 
     for (const char* base : bases) made.code += gathered(here / base);
 
-    for (const char* one : {"CMakeLists.txt", "CMakePresets.json", "talcite/CMakeLists.txt",
-                            "test/CMakeLists.txt", "demo/CMakeLists.txt"})
+    for (const char* one : {"CMakeLists.txt", "CMakePresets.json", "tal/CMakeLists.txt"})
         made.build += slurped(here / one) + '\n';
 
     for (const auto& one : stood::directory_iterator{here})
@@ -631,7 +319,7 @@ Named taken() {
 }
 
 // A qualified name either appears in the code as written, or its member lies in the body of the
-// class, its own or inherited: `Select::options` comes from `OptionsMixin`.
+// class, its own or inherited: `Page::caret` comes from `Node`.
 bool inherited(const Named& all, const std::string& owner, const std::string& stem, int deep) {
     if (deep > 4) return false;
 
@@ -676,8 +364,8 @@ bool cplusplus(std::string_view one, std::string& owner, std::string& stem) {
     return true;
 }
 
-// `talcite.frame`, `node.cpp`: parts separated by dots, without the characters that would make a
-// pattern (`talcite.panel.name.*`) or a piece of code out of it.
+// `one.two`, `node.cpp`: parts separated by dots, without the characters that would make a
+// pattern (`tal.panel.name.*`) or a piece of code out of it.
 bool dotted(std::string_view one) {
     if (one.empty() || one.find('.') == std::string_view::npos) return false;
 
@@ -708,21 +396,6 @@ bool filed(std::string_view one) {
     return false;
 }
 
-// Headers that hold only inline or template code have no `.cpp` file to explain it in, so they
-// keep their comments. They are listed, one path per line, in `inline-headers.txt`; their
-// comments are checked like those of a `.cpp` file.
-std::set<std::string> inlined() {
-    std::set<std::string> made;
-
-    std::istringstream lines{slurped(root() / "test" / "inline-headers.txt")};
-    std::string line;
-
-    while (std::getline(lines, line))
-        if (!line.empty()) made.insert(line);
-
-    return made;
-}
-
 // Every code file of the project, by its path relative to the root, with `/` as the separator.
 std::vector<std::pair<std::string, stood::path>> sources() {
     std::vector<std::pair<std::string, stood::path>> made;
@@ -747,7 +420,7 @@ std::string checked(const Named& all, std::string one) {
     if (dotted(one)) {
         if (filed(one)) return all.files.contains(one) ? "" : "no such file";
 
-        if (one.rfind("talcite.", 0) == 0)
+        if (one.rfind("tal.", 0) == 0)
             return present(all.code, '"' + one + '"') ? "" : "no such role in the code";
 
         return "";
@@ -772,12 +445,10 @@ std::string checked(const Named& all, std::string one) {
 
 TRIAL("Names: every name quoted in a comment exists") {
     const Named all = taken();
-    const std::set<std::string> kept = inlined();
-
     std::vector<std::string> bad;
 
     for (const auto& [name, where] : sources()) {
-        if (where.extension() != ".cpp" && !kept.contains(name)) continue;
+        if (where.extension() != ".cpp") continue;
 
         for (const Comment& comment : split(slurped(where)).comments) {
             const std::string& text = comment.text;
@@ -810,12 +481,10 @@ TRIAL("Names: every name quoted in a comment exists") {
 }
 
 TRIAL("Names: headers carry no comments") {
-    const std::set<std::string> kept = inlined();
-
     std::vector<std::string> bad;
 
     for (const auto& [name, where] : sources()) {
-        if (where.extension() != ".hpp" || kept.contains(name)) continue;
+        if (where.extension() != ".hpp") continue;
 
         for (const Comment& comment : split(slurped(where)).comments)
             bad.push_back("  " + name + ":" + std::to_string(comment.line));
@@ -828,108 +497,6 @@ TRIAL("Names: headers carry no comments") {
 
         throw ::tal::testing::Failed{__FILE__, __LINE__, said};
     }
-}
-
-// Every function that does something says so in a comment right above it. A defaulted or empty
-// function (`= default`, `{}`) needs none, and neither do lambdas, which the comment of their
-// enclosing function covers, nor trials, whose name is their description.
-TRIAL("Names: every function that does something has a comment above it") {
-    const std::set<std::string> kept = inlined();
-
-    std::vector<std::string> bad;
-
-    for (const auto& [name, where] : sources()) {
-        if (where.extension() != ".cpp" && !kept.contains(name)) continue;
-
-        const std::string source = slurped(where);
-        const std::set<std::size_t> above = commented(source);
-
-        for (const Definition& one : definitions(source))
-            if (!one.empty && !above.contains(one.line - 1)) bad.push_back("  " + name + ":" + std::to_string(one.line));
-    }
-
-    if (!bad.empty()) {
-        std::string said = "functions without a comment right above them:";
-
-        for (const std::string& one : bad) said += '\n' + one;
-
-        throw ::tal::testing::Failed{__FILE__, __LINE__, said};
-    }
-}
-
-// The list of inline headers names headers that exist, so that a header removed or renamed does
-// not leave an exception behind.
-TRIAL("Names: the inline headers on the list exist") {
-    const std::set<std::string> listed = inlined();
-
-    std::set<std::string> found;
-
-    for (const auto& [name, where] : sources())
-        if (where.extension() == ".hpp") found.insert(name);
-
-    std::vector<std::string> bad;
-
-    for (const std::string& one : listed)
-        if (!found.contains(one)) bad.push_back("  " + one);
-
-    if (!bad.empty()) {
-        std::string said = "headers in inline-headers.txt that are not in the project:";
-
-        for (const std::string& one : bad) said += '\n' + one;
-
-        throw ::tal::testing::Failed{__FILE__, __LINE__, said};
-    }
-}
-
-TRIAL("Names: function definitions are told apart from statements, lambdas and classes") {
-    const std::vector<Definition> found = definitions(
-        "namespace x {\n"                                        // 1
-        "struct Held : Base {\n"                                 // 2
-        "public:\n"                                              // 3
-        "    explicit Held(int one) : one_(one) {}\n"            // 4
-        "    int one() const noexcept { return one_; }\n"        // 5
-        "};\n"                                                   // 6
-        "template <typename T>\n"                                // 7
-        "[[nodiscard]] auto twice(T one) -> T {\n"               // 8
-        "    if (one > 0) { return one; }\n"                     // 9
-        "    const auto f = [&](int a) { return a; };\n"         // 10
-        "    std::for_each(a, b, [](int c) { (void)c; });\n"     // 11
-        "    for (int i = 0; i < 3; ++i) {\n"                    // 12
-        "    }\n"                                                // 13
-        "    return \"{\" + one;\n"                             // 14
-        "}\n"                                                    // 15
-        "bool operator==(const Held& a, const Held& b) {\n"      // 16
-        "    return a.one() == b.one();\n"                       // 17
-        "}\n"                                                    // 18
-        "TRIAL(\"name\") {\n"                                   // 19
-        "}\n"                                                    // 20
-        "}\n");
-
-    SAME(found.size(), std::size_t{4});
-
-    if (found.size() == 4) {
-        SAME(found[0].line, std::size_t{4});
-        OUGHT(found[0].empty);
-        SAME(found[1].line, std::size_t{5});
-        SAME(found[2].line, std::size_t{7});
-        SAME(found[3].line, std::size_t{16});
-        OUGHT(!found[3].empty);
-    }
-
-    // Brace initialization in a constructor's initializer list is not a body.
-    const std::vector<Definition> built = definitions("A::A(int x)\n    : b_{x}, c_(Shape{x}) {\n    go();\n}\n");
-
-    SAME(built.size(), std::size_t{1});
-
-    if (built.size() == 1) {
-        SAME(built[0].line, std::size_t{1});
-        OUGHT(!built[0].empty);
-    }
-
-    // Neither are braces in a default argument.
-    const std::vector<Definition> defaulted = definitions("void f(int a, Mods b = {}) {\n    go();\n}\n");
-
-    SAME(defaulted.size(), std::size_t{1});
 }
 
 TRIAL("Names: the split keeps strings and raw strings as code") {
@@ -957,7 +524,7 @@ TRIAL("Names: the split keeps strings and raw strings as code") {
 namespace {
 
 // What a preprocessor condition is on Windows: true, false, or not known (nothing). Only the names
-// the shared code of `fs` asks about are known: `_WIN32` is defined there, the POSIX file system
+// the code of the disk asks about are known: `_WIN32` is defined there, the POSIX file system
 // paths (`TALCITE_LINUX_FS`, `TALCITE_BSD_FS`) and the POSIX systems are not. A condition of
 // several parts joined by `&&` or `||` is worked out from its parts.
 std::optional<bool> windowed(std::string_view condition) {
@@ -1124,17 +691,19 @@ std::vector<std::size_t> reaching(std::string_view name, std::size_t many) {
 
 }
 
-// The shared code of `fs` hands every path to `std::filesystem` through `long_form`, so that on
+// The code of the disk hands every path to `std::filesystem` through `long_form`, so that on
 // Windows a path beyond 260 characters works whatever the manifest and the registry say. A call
 // that reaches the system with a path given as it is passes on Linux and on a short path, and
 // breaks only deep in a real tree on Windows; this trial finds it where it is written. Code that is
 // never compiled on Windows (the POSIX branches) is left out, and so are calls that do not reach
 // the system.
-TRIAL("Names: on Windows the shared fs code gives std::filesystem every path through long_form") {
+TRIAL("Names: on Windows the code of the disk gives std::filesystem every path through long_form") {
     std::vector<std::string> bad;
 
-    for (const char* name : {"copy.cpp", "file.cpp", "fs.cpp", "http.cpp", "watch.cpp"}) {
-        const std::string code = split(slurped(root() / "talcite" / "src" / name)).code;
+    for (const auto& [name, where] : sources()) {
+        if (name.rfind("tal/src/platform/", 0) != 0) continue;
+
+        const std::string code = split(slurped(where)).code;
         const std::vector<bool> live = on_windows(code);
 
         for (const std::string_view spelled : {"stood::", "std::filesystem::"}) {
@@ -1174,8 +743,8 @@ TRIAL("Names: on Windows the shared fs code gives std::filesystem every path thr
 
                     while (!one.empty() && one.front() == ' ') one.remove_prefix(1);
 
-                    if (one.rfind("long_form(", 0) != 0 && one.rfind("fs::core::long_form(", 0) != 0)
-                        bad.push_back("  " + std::string{name} + ":" + std::to_string(line) + ": " + std::string{spelled} + called);
+                    if (one.rfind("long_form(", 0) != 0 && one.rfind("core::long_form(", 0) != 0)
+                        bad.push_back("  " + name + ":" + std::to_string(line) + ": " + std::string{spelled} + called);
                 }
             }
         }

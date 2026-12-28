@@ -11,16 +11,17 @@
 // A console without VT sequences (Windows 7, 8, 8.1 and the first releases of 10: conhost before
 // 1511 and the "legacy console" from the settings). The library talks to the terminal in VT
 // sequences and listens for VT sequences; where the console does not know them, the translation
-// happens at the edge, in `Console`. `Term`, the capability probe and the decoder stay the same and
+// happens at the edge, in `Console`. `App`, the capability probe and the decoder stay the same and
 // do not know what they are talking to.
 //
 // This file is the portable part of the translation, without Win32, so it is tested on every
 // system:
 //
-// - `Screen` is a small terminal: it reads what `Term` writes (UTF-8 text, CUP, SGR, EL, ED, ECH,
+// - `Screen` is a small terminal: it reads what `App` writes (UTF-8 text, CUP, SGR, EL, ED, ECH,
 //   DEC modes, the title in OSC), keeps a grid of cells in the sixteen console colors and answers
 //   the probe's questions (DECRQM, DSR, DA, OSC 11, 16t) as a terminal would that can do exactly
-//   what the translation can. The glue in `console.cpp` copies the changed rows to the console.
+//   what the translation can. The glue in `console_core.cpp` copies the changed rows to
+//   the console.
 // - `typed` and `Pointing` go the other way: they turn the console's keyboard and mouse records
 //   into the same bytes that conhost in VT mode would give the decoder.
 //
@@ -41,7 +42,7 @@ namespace tal::conhost {
 namespace {
 
 // The longest CSI sequence, the most parameters and the longest OSC string that are kept. What
-// `Term` writes fits in a fraction of that; anything longer is garbage and must not eat memory.
+// `App` writes fits in a fraction of that; anything longer is garbage and must not eat memory.
 constexpr std::size_t longest = 64;
 constexpr std::size_t most = 32;
 constexpr std::size_t told_most = 4096;
@@ -168,7 +169,7 @@ Screen::Screen(Size size, std::uint8_t ink, std::uint8_t paper, Palette palette)
     resize(size);
 }
 
-// Interprets the bytes written by `Term`; a sequence cut between calls continues in the next one.
+// Interprets the bytes written by `App`; a sequence cut between calls continues in the next one.
 void Screen::feed(std::string_view bytes) {
     for (const char one : bytes) take_byte(static_cast<unsigned char>(one));
 }
@@ -656,7 +657,7 @@ Cell& Screen::cell(int x, int y) {
     return cells_[static_cast<std::size_t>(y * size_.wide + x)];
 }
 
-// The width is measured as `Term` measures it; otherwise the frame and the grid would drift apart
+// The width is measured as `App` measures it; otherwise the frame and the grid would drift apart
 // after the first Chinese character. The exception is everything outside the BMP: a console cell
 // holds one UTF-16 unit, so such a character stands as "?" on two cells, as conhost without VT
 // placed a surrogate pair. That way the probe learns that there are no sextants and octants here.

@@ -11,10 +11,9 @@
 
 #include "curving.hpp"
 
-// CPace (draft-irtf-cfrg-cpace, the suite of X25519 and SHA-512), ported from talcite's cpace.cpp:
-// a key agreement on a short shared password, a code to read out. Whoever overheard the
-// conversation cannot check guesses of the code against it; a guess costs a conversation (twa
-// counts the failed ones and suspends the label).
+// CPace (draft-irtf-cfrg-cpace, the suite of X25519 and SHA-512): a key agreement on a short shared
+// password, a code to read out. Whoever overheard the conversation cannot check guesses of the code
+// against it; a guess costs a conversation (twa counts the failed ones and suspends the label).
 //
 // X25519 comes from the cipher's port and SHA-512 from the system's digests. The one thing no
 // system gives, the Elligator2 mapping of a hash to a point of the curve (RFC 9380), computes on

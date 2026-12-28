@@ -39,7 +39,7 @@
 #define TAL_CALLGRIND 1
 #endif
 
-// The measurements of talcite.next's acceptance (E3e), of the views over a large model (E4d) and of
+// The measurements of tal's acceptance (E3e), of the views over a large model (E4d) and of
 // a pager over a line of 100 MB (E4e2). They run only when `TAL_BENCH` is set; in an ordinary run
 // each passes at once. As in twa's test/benching.cpp, each measured stretch prints `BENCH <name>
 // <milliseconds per repetition>`, and under callgrind (started with `--instr-atstart=no`) it is the

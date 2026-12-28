@@ -29,9 +29,9 @@
 
 #endif
 
-// Copying, moving across media, writing whole files and removing trees, ported from talcite's
-// copy.cpp with its pouring of files: what guards an interrupted copy, what takes back a folder
-// copy that did not finish, and the checks of room and of the FAT limit before the work starts.
+// Copying, moving across media, writing whole files and removing trees: what guards an interrupted
+// copy, what takes back a folder copy that did not finish, and the checks of room and of the FAT
+// limit before the work starts.
 
 namespace tal::platform {
 

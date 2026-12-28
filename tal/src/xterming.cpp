@@ -1,6 +1,6 @@
 #include "xterming.hpp"
 
-// The words of xterm's input encoding, each written once: talcite writes them for a program in its
+// The words of xterm's input encoding, each written once: tal writes them for a program in its
 // own terminal (`Terminal`) and for the records of the Windows console (conhost.cpp), and reads them
 // from the terminal it runs in (decoder.cpp). The modifier bits of a key (`key_shift`, `key_alt`,
 // `key_ctrl`) go into a sequence as the mask plus one (`modifier`), so one means none. The bits of

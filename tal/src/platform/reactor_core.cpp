@@ -25,12 +25,12 @@
 #include <poll.h>
 #endif
 
-// The reactor of readiness, ported from talcite's exchange.cpp: one thread for the whole program,
-// started with the first request, which waits until the system says a socket is ready and then
-// runs the request's step on the spot. A step is one call of the system that does not block, so
-// the thread never waits on anyone's work; what the request was for goes on in its task, which
-// `Doing::finish` wakes on the task's own executor. Linux waits through epoll, macOS and the BSDs
-// through kqueue, both armed for one report at a time, and other systems through poll.
+// The reactor of readiness: one thread for the whole program, started with the first request, which
+// waits until the system says a socket is ready and then runs the request's step on the spot. A
+// step is one call of the system that does not block, so the thread never waits on anyone's work;
+// what the request was for goes on in its task, which `Doing::finish` wakes on the task's own
+// executor. Linux waits through epoll, macOS and the BSDs through kqueue, both armed for one report
+// at a time, and other systems through poll.
 namespace tal::net::netting {
 
 namespace {

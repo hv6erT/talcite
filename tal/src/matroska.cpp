@@ -15,11 +15,10 @@
 
 #include "tagging.hpp"
 
-// Matroska and WebM (mkv, mka, webm), ported from talcite-adapters' tags. The file is a tree of
-// EBML elements: an id of one to four bytes that keeps its marker bits (0x1A45DFA3 for the EBML
-// header), a size of one to eight bytes without them, and the content. A size of all ones means
-// "unknown": the element lasts to the end of its parent, which live recordings write for the
-// Segment and the Clusters.
+// Matroska and WebM (mkv, mka, webm). The file is a tree of EBML elements: an id of one to four
+// bytes that keeps its marker bits (0x1A45DFA3 for the EBML header), a size of one to eight bytes
+// without them, and the content. A size of all ones means "unknown": the element lasts to the end
+// of its parent, which live recordings write for the Segment and the Clusters.
 //
 // Read here: the document type and its version from the EBML header (matroska or webm), and from
 // the Segment the Info (the duration in units of the timestamp scale, by default a millisecond, the

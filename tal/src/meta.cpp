@@ -16,14 +16,13 @@
 #include "tagging.hpp"
 #include "undoing.hpp"
 
-// Embedded metadata, ported from talcite-adapters' tags: the readers are our own, in tal-media,
-// and run on the pool as coroutines that wait only where they reach into the file (`Walk::need`,
-// and the windows the PDF reader reads by itself).
-// This file recognizes the container by its magic bytes (never by the file name: a file manager
-// looks at other people's disks, where the extension may not match the content) and sets the order
-// of the readers, which is the order in the file: ID3v2 at the start (MP3, sometimes FLAC), then
-// the container, and APE and ID3v1 at the end. A PDF document is recognized by "%PDF-" among its
-// first bytes, where readers look for it, since writers may put junk before it.
+// Embedded metadata: the readers are our own, in tal-media, and run on the pool as coroutines that
+// wait only where they reach into the file (`Walk::load`, and the windows the PDF reader reads by
+// itself). This file recognizes the container by its magic bytes (never by the file name: a file
+// manager looks at other people's disks, where the extension may not match the content) and sets
+// the order of the readers, which is the order in the file: ID3v2 at the start (MP3, sometimes
+// FLAC), then the container, and APE and ID3v1 at the end. A PDF document is recognized by "%PDF-"
+// among its first bytes, where readers look for it, since writers may put junk before it.
 //
 // Trailing tags are read only for the families in which they occur: MPEG audio, WavPack, Monkey's
 // Audio, Musepack. They are not looked for in FLAC, Ogg and MP4: "TAG" in the last 128 bytes of a

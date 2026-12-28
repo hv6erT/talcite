@@ -32,8 +32,8 @@
 #include <iphlpapi.h>
 #endif
 
-// A port opened on the router, ported from talcite's routing.cpp: the sharing side listens, and
-// only the router lets strangers from outside into the home network. Three ways, in order:
+// A port opened on the router: the sharing side listens, and only the router lets strangers from
+// outside into the home network. Three ways, in order:
 //
 // - PCP (RFC 6887): UDP to port 5351 of the router, a MAP request with a random nonce, which later
 //   renews and closes the same mapping.

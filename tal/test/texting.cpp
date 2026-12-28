@@ -154,7 +154,7 @@ TRIAL("Text: a sequence cut off halfway also gives one replacement character") {
     SAME(at, std::size_t{2});
 }
 
-// The one rule of talcite for UTF-8 (Unicode, table 3-7): the second byte bounds the rest, so an
+// The one rule of tal for UTF-8 (Unicode, table 3-7): the second byte bounds the rest, so an
 // overlong form, a surrogate or a value past U+10FFFF is bad as soon as its second byte comes, and
 // a bad sequence takes its maximal subpart, the bytes that still could have started a character.
 TRIAL("Text: span tells a whole, a partial and a bad sequence") {

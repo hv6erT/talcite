@@ -8,13 +8,12 @@
 #include <utility>
 #include <vector>
 
-// Ogg: Vorbis, Opus and FLAC in Ogg, ported from talcite-adapters' tags. Ogg consists of pages,
-// and the pages carry the packets of a stream; a packet may span several pages (comments with a
-// picture in base64 always do). Packets of the first logical stream, the one from the opening page,
-// are assembled, and pages of other streams are skipped (Ogg with Theora video next to the audio).
-// The first packet says which codec it is and carries the properties; the second carries the
-// Vorbis comments; FLAC in Ogg has ordinary FLAC metadata blocks after its header, each in a
-// separate packet.
+// Ogg: Vorbis, Opus and FLAC in Ogg. Ogg consists of pages, and the pages carry the packets of a
+// stream; a packet may span several pages (comments with a picture in base64 always do). Packets of
+// the first logical stream, the one from the opening page, are assembled, and pages of other
+// streams are skipped (Ogg with Theora video next to the audio). The first packet says which codec
+// it is and carries the properties; the second carries the Vorbis comments; FLAC in Ogg has
+// ordinary FLAC metadata blocks after its header, each in a separate packet.
 //
 // The duration and the number of samples come from the granule position of the last page of the
 // stream: in samples for Vorbis and FLAC, in 48 kHz samples for Opus, minus the pre-skip. The last

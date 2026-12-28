@@ -17,37 +17,37 @@
 
 #include "tagging.hpp"
 
-// ISO-BMFF (m4a, m4b, mp4, mov), ported from talcite-adapters' tags. The file is a tree of atoms
-// (size, four-character type, content). The fields sit in moov/udta/meta/ilst: each atom there is
-// one field with a four-character key ("©nam", "aART", "trkn"), and a program's own field is "----"
-// with a namespace and a name, which are joined into a key like "----:com.apple.iTunes:MusicBrainz
-// Album Id". The values are carried by one or more "data" atoms with a type: UTF-8 and UTF-16 text,
-// signed and unsigned numbers, pictures (JPEG, PNG, BMP).  The number/total pair in "trkn" and
-// "disk" is two numbers in one atom; it is given as the string "5/12" in the spelling of ID3 TRCK,
-// so that the caller parses one notation for both formats. "gnre" is the ID3v1 genre number plus
-// one; it stays a number, as in the file.  Properties: the duration from mvhd (or from the mdhd of
-// the sound track), channels and sample rate from the sample entry, bit depth only for lossless
-// codecs (ALAC, FLAC), since the 16 in an AAC entry is a nominal value, not a depth. A video track
-// makes the file a video; without one it is audio.  Streams: every picture, sound and subtitle
-// track, with its number, whether it is enabled (on by default) and the duration it presents from
-// tkhd, its codec from the sample entry, its language from mdhd, a picture's size from the sample
-// entry, its bit depth, profile and chroma subsampling from hvcC, avcC and av1C, its colours from
-// colr, mdcv and clli (over those of the SPS's VUI and the SEI of HDR10 in its configuration or
-// first sample), whether it is CABAC and its frames of reference from avcC, its display aspect from
-// pasp, its frame rate from stts, a sound's properties as above; the average bitrate from btrt or
-// esds, else from the bytes of the samples (stsz) over the track's duration, and the count of the
-// samples. A sound's profile and layout come from AAC's AudioSpecificConfig (esds) or Opus's dOps,
-// and from the header of its first sample (read where stco puts it, `read_sound`); its delay after
-// the picture from the edit lists. A picture's encoder comes from the SEI of its first sample or of
-// its hvcC, else from the name ffmpeg writes as that of the compressor ("Lavc60.31.102 h264_nvenc";
-// other programs name the format there), its Dolby Vision from dvcC, dvvC or dvwC. A QuickTime text
-// track counts as subtitles only when it is enabled: disabled ones carry chapters, read from the
-// track a tref names as chapters, else from Nero's chpl.  The container: MPEG-4, its version the
-// major brand of ftyp, its brands (the major one, then the compatible ones), the date of mvhd and
-// the application of the "©too" field.  The moov atom often comes after mdat, that is at the end of
-// a file of several hundred megabytes, so the content of atoms that do not matter here is skipped
-// instead of read. An atom that fits in the window is loaded together with its header; a larger one
-// (mdat, often moov) is read piece by piece, each structure loading the bytes it reads.
+// ISO-BMFF (m4a, m4b, mp4, mov). The file is a tree of atoms (size, four-character type, content).
+// The fields sit in moov/udta/meta/ilst: each atom there is one field with a four-character key
+// ("©nam", "aART", "trkn"), and a program's own field is "----" with a namespace and a name, which
+// are joined into a key like "----:com.apple.iTunes:MusicBrainz Album Id". The values are carried
+// by one or more "data" atoms with a type: UTF-8 and UTF-16 text, signed and unsigned numbers,
+// pictures (JPEG, PNG, BMP).  The number/total pair in "trkn" and "disk" is two numbers in one
+// atom; it is given as the string "5/12" in the spelling of ID3 TRCK, so that the caller parses one
+// notation for both formats. "gnre" is the ID3v1 genre number plus one; it stays a number, as in
+// the file.  Properties: the duration from mvhd (or from the mdhd of the sound track), channels and
+// sample rate from the sample entry, bit depth only for lossless codecs (ALAC, FLAC), since the 16
+// in an AAC entry is a nominal value, not a depth. A video track makes the file a video; without
+// one it is audio.  Streams: every picture, sound and subtitle track, with its number, whether it
+// is enabled (on by default) and the duration it presents from tkhd, its codec from the sample
+// entry, its language from mdhd, a picture's size from the sample entry, its bit depth, profile and
+// chroma subsampling from hvcC, avcC and av1C, its colours from colr, mdcv and clli (over those of
+// the SPS's VUI and the SEI of HDR10 in its configuration or first sample), whether it is CABAC and
+// its frames of reference from avcC, its display aspect from pasp, its frame rate from stts, a
+// sound's properties as above; the average bitrate from btrt or esds, else from the bytes of the
+// samples (stsz) over the track's duration, and the count of the samples. A sound's profile and
+// layout come from AAC's AudioSpecificConfig (esds) or Opus's dOps, and from the header of its
+// first sample (read where stco puts it, `read_sound`); its delay after the picture from the edit
+// lists. A picture's encoder comes from the SEI of its first sample or of its hvcC, else from the
+// name ffmpeg writes as that of the compressor ("Lavc60.31.102 h264_nvenc"; other programs name the
+// format there), its Dolby Vision from dvcC, dvvC or dvwC. A QuickTime text track counts as
+// subtitles only when it is enabled: disabled ones carry chapters, read from the track a tref names
+// as chapters, else from Nero's chpl.  The container: MPEG-4, its version the major brand of ftyp,
+// its brands (the major one, then the compatible ones), the date of mvhd and the application of the
+// "©too" field.  The moov atom often comes after mdat, that is at the end of a file of several
+// hundred megabytes, so the content of atoms that do not matter here is skipped instead of read. An
+// atom that fits in the window is loaded together with its header; a larger one (mdat, often moov)
+// is read piece by piece, each structure loading the bytes it reads.
 namespace tal::meta::tagging {
 
 namespace {

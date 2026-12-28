@@ -23,11 +23,11 @@
 
 #include "httping.hpp"
 
-// An HTTP/1.1 client, ported from talcite's http.cpp to tasks: as much as services such as TMDB and
-// downloads of images need. A body framed by Content-Length, in chunks or until the connection
-// closes (over TLS only with the server's goodbye), redirects, and one idle connection per server.
-// Only GET and HEAD take an idle connection: any other request goes on a new one, since a request
-// that changes something must not be repeated silently on a connection that failed halfway.
+// An HTTP/1.1 client: as much as services such as TMDB and downloads of images need. A body framed
+// by Content-Length, in chunks or until the connection closes (over TLS only with the server's
+// goodbye), redirects, and one idle connection per server. Only GET and HEAD take an idle
+// connection: any other request goes on a new one, since a request that changes something must not
+// be repeated silently on a connection that failed halfway.
 //
 // A proxy: plain HTTP goes to it with the whole address in the request line, HTTPS through a
 // CONNECT tunnel, in which TLS talks to the server itself, so the proxy sees the name and the port

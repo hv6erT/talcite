@@ -18,12 +18,12 @@
 
 #include "tal/executor.hpp"
 
-// The reactor of Windows, ported from talcite's iocp.cpp: one thread for the whole program waits on
-// a completion port. Windows says not that a socket is ready but that an operation is over, so
-// every request starts its operation at once (`began`), and the thread finishes it when the system
-// reports it (`finish_operation`): a write goes on until all of it is out, an accept and a connect
-// tell the system what the socket became. `Doing::finish` wakes the task on its own executor; no
-// code of a task runs on this thread.
+// The reactor of Windows: one thread for the whole program waits on a completion port. Windows says
+// not that a socket is ready but that an operation is over, so every request starts its operation
+// at once (`began`), and the thread finishes it when the system reports it (`finish_operation`): a
+// write goes on until all of it is out, an accept and a connect tell the system what the socket
+// became. `Doing::finish` wakes the task on its own executor; no code of a task runs on this
+// thread.
 namespace tal::net::netting {
 
 namespace {

@@ -14,13 +14,12 @@
 #include "mosaicking.hpp"
 #include "sixeling.hpp"
 
-// An image in the tree, ported from talcite's image.cpp. It holds its source, not the picture:
-// bytes of a file, decoded on the pool already at the size of its room and never at full
-// resolution, or pixels made in code, scaled at once. Where the terminal shows pixels (sixel or
-// kitty, with a cell of known size) the frames come at the room's full resolution and their
-// pictures go into the cells, with characters drawn from them beneath for whenever the picture is
-// not seen whole; elsewhere the frames come at the grain of the characters and are drawn as a
-// mosaic.
+// An image in the tree. It holds its source, not the picture: bytes of a file, decoded on the pool
+// already at the size of its room and never at full resolution, or pixels made in code, scaled at
+// once. Where the terminal shows pixels (sixel or kitty, with a cell of known size) the frames come
+// at the room's full resolution and their pictures go into the cells, with characters drawn from
+// them beneath for whenever the picture is not seen whole; elsewhere the frames come at the grain
+// of the characters and are drawn as a mosaic.
 namespace tal {
 
 namespace {

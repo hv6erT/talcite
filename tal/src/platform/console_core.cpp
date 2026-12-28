@@ -299,7 +299,7 @@ public:
     Legacy(Legacy&&) = delete;
     Legacy& operator=(Legacy&&) = delete;
 
-    // Feeds what `Term` writes into the grid and copies the changes to the console.
+    // Feeds what `App` writes into the grid and copies the changes to the console.
     void feed(std::string_view bytes) {
         screen_.feed(bytes);
 
@@ -912,8 +912,8 @@ public:
     // the measurement must happen in the same encoding that drawing uses later. Wrapping is turned
     // off, because the frame puts a character in the last column too.
     //
-    // Activations are counted: only the last deactivation restores, so a probe inside `Term` does
-    // not remove the mode `Term` set earlier. The SIGWINCH handler is installed and removed
+    // Activations are counted: only the last deactivation restores, so a probe inside `App` does
+    // not remove the mode `App` set earlier. The SIGWINCH handler is installed and removed
     // together with the mode; while nothing is drawn, a size change does not matter.
     void set_raw(bool on) override {
         if (on) {

@@ -15,7 +15,7 @@
 // focus. The syntax is read by `vt::Reader`; here each token gets its meaning, or none when it is
 // a terminal's answer or something no key sends. The decoder knows neither the tree nor the clock:
 // it gets bytes with the moment they came and gives values, and `dispatch` turns a value into an
-// event for a root. `Term` can thus take the current root for every value, and a key in the middle
+// event for a root. `App` can thus take the current root for every value, and a key in the middle
 // of a read that switches the screen sends the rest to the new one.
 //
 // Keys. A letter is a letter; Esc before it is Alt. A control character is a letter with Ctrl

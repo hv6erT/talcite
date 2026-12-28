@@ -15,10 +15,10 @@
 
 #include "inflating.hpp"
 
-// Shared tools of the tag readers, ported from talcite-adapters' tags: a cursor over the file,
-// the collector of results, text decoding and image recognition. Each format has its own file
-// (`id3.cpp`, `ape.cpp`, `mpeg.cpp`, `flac.cpp`, `ogg.cpp`, `mp4.cpp`, `wavpack.cpp`,
-// `matroska.cpp`, `avi.cpp`); `meta.cpp` recognizes the container and calls them in file order.
+// Shared tools of the tag readers: a cursor over the file, the collector of results, text decoding
+// and image recognition. Each format has its own file (`id3.cpp`, `ape.cpp`, `mpeg.cpp`,
+// `flac.cpp`, `ogg.cpp`, `mp4.cpp`, `wavpack.cpp`, `matroska.cpp`, `avi.cpp`); `meta.cpp`
+// recognizes the container and calls them in file order.
 //
 // Limits: a foreign file states its own sizes (ID3 up to 256 MB, a FLAC block up to 16 MB, an MP4
 // atom up to exabytes), and none of them is trusted when allocating memory. A single string over a

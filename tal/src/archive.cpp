@@ -13,12 +13,12 @@
 #include "tal/text.hpp"
 #include "tal/trouble.hpp"
 
-// Archives as folders that can only be read, ported from talcite's archive.cpp: zip, and tar plain
-// or through gzip. Opening reads the table of contents once (`zip_read`, `read_tar`) into members
-// whose names are laid out safely (`laid`): a name that leads out of the archive (an absolute path,
-// a drive, `..`) or carries control characters stays listed but refused, so that extracting never
-// writes outside the place it was given, whatever the archive says. Folders that the names imply
-// but no entry names are added, and of two entries with one name the later counts, as unpackers do.
+// Archives as folders that can only be read: zip, and tar plain or through gzip. Opening reads the
+// table of contents once (`zip_read`, `read_tar`) into members whose names are laid out safely
+// (`laid`): a name that leads out of the archive (an absolute path, a drive, `..`) or carries
+// control characters stays listed but refused, so that extracting never writes outside the place it
+// was given, whatever the archive says. Folders that the names imply but no entry names are added,
+// and of two entries with one name the later counts, as unpackers do.
 //
 // Extracting writes through `tal::fs`: a file appears under its name only whole, written beside it
 // and moved there, a conflict settled as a copy settles it, and what the extraction made goes again

@@ -20,7 +20,7 @@ namespace {
 
 using tal::Bytes;
 
-// A session the trials write, as `Turning` was in talcite.
+// A session the trials write.
 class Turning final : public tal::net::Session {
 public:
     // A client's session, or a server's (`answering`); `poison` turns everything written into a

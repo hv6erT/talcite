@@ -12,10 +12,9 @@
 
 #include "lighting.hpp"
 
-// Pictures drawn in characters, ported from talcite's mosaic.cpp: where a terminal shows no
-// pixels, and while a picture's pixels are not ready or it is not seen whole, a cell becomes a
-// block character (or a sextant) in two colors, chosen so that both of its parts come out as even
-// as they can.
+// Pictures drawn in characters: where a terminal shows no pixels, and while a picture's pixels are
+// not ready or it is not seen whole, a cell becomes a block character (or a sextant) in two colors,
+// chosen so that both of its parts come out as even as they can.
 namespace tal::mosaicking {
 
 namespace {

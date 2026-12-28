@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-// Hexadecimal digits and percent escapes, each written once for every file of talcite.
+// Hexadecimal digits and percent escapes, each written once for every file of tal.
 namespace tal::hex {
 
 // The digits in capitals, which addresses and escapes take, as RFC 3986 recommends.

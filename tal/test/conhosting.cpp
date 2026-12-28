@@ -127,7 +127,7 @@ TRIAL("Console without VT: UTF-8 cut off halfway comes out as a question mark") 
     SAME(row(one, 0), std::u32string{U"ą!?x"});
 }
 
-// The console reads UTF-8 by the one rule (`utf8::span`): a "/" written longer than it needs is two
+// The console reads UTF-8 by the one rule of tal::text: a "/" written longer than it needs is two
 // broken bytes, never a hidden slash, and a surrogate half is three.
 TRIAL("Console without VT: an overlong form and a surrogate are broken bytes") {
     conhost::Screen one = screen();

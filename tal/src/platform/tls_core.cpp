@@ -46,15 +46,15 @@
 #include <ncrypt.h>
 #include <security.h>
 
-// TLS of Windows, Schannel, ported from talcite-adapters' schannel. Browsers and the system go the
-// same way: the roots, their revocation and the fetching of missing ones belong to Windows. Like
-// OpenSSL it never sees a socket: bytes go in and out in memory, and tal does the rest. TLS 1.2 or
-// newer. A client checks the server's certificate itself, the same way for the Windows store and
-// for roots given: a chain to a trusted root, fit for server authentication, for the name (or
-// address) asked for; revocation only with the store, leniently, rejecting only what is revoked.
-// A server sends the intermediate authorities of its identity only from the stores of Windows, so
-// those of the bundle wait in the user's store of intermediate authorities while an adapter of any
-// program of the user's session needs them, marked as tal's; that store makes nobody trusted.
+// TLS of Windows, Schannel. Browsers and the system go the same way: the roots, their revocation
+// and the fetching of missing ones belong to Windows. Like OpenSSL it never sees a socket: bytes go
+// in and out in memory, and tal does the rest. TLS 1.2 or newer. A client checks the server's
+// certificate itself, the same way for the Windows store and for roots given: a chain to a trusted
+// root, fit for server authentication, for the name (or address) asked for; revocation only with
+// the store, leniently, rejecting only what is revoked. A server sends the intermediate authorities
+// of its identity only from the stores of Windows, so those of the bundle wait in the user's store
+// of intermediate authorities while an adapter of any program of the user's session needs them,
+// marked as tal's; that store makes nobody trusted.
 namespace tal::net {
 
 namespace {

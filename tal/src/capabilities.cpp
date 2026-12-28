@@ -545,7 +545,7 @@ Graphics Capabilities::graphics() const {
 }
 
 // A ceiling, not a choice. The method says how dense a grid the terminal will not scatter, not
-// which grid we should draw with. `Term` makes the choice, taking the smaller of the two: the wish
+// which grid we should draw with. `App` makes the choice, taking the smaller of the two: the wish
 // and this ceiling.
 //
 // The probe answers only the question "does this character take one cell". It does not answer "does

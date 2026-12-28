@@ -16,11 +16,10 @@
 
 namespace tal::sixeling {
 
-// Sixel: an image as a string of characters that the terminal draws as pixels, ported from
-// talcite's sixel.cpp. Six rows of pixels make one band; within a band each color goes in a
-// separate pass, and a character from ? to ~ carries six bits: which of the column's six pixels
-// have that color. The encoder is our own, without a port: it is under two hundred lines, and no
-// library would do it better.
+// Sixel: an image as a string of characters that the terminal draws as pixels. Six rows of pixels
+// make one band; within a band each color goes in a separate pass, and a character from ? to ~
+// carries six bits: which of the column's six pixels have that color. The encoder is our own,
+// without a port: it is under two hundred lines, and no library would do it better.
 //
 // Three choices worth knowing:
 //
