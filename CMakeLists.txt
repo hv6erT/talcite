@@ -90,21 +90,11 @@ option(TALCITE_DEMOS "Build the demo programs" ON)
 # Translates the Windows console as if it did not accept VT sequences (Windows 7, 8.1, the legacy
 # console), so that this path can be checked on Windows 10 and 11. Outside Windows it changes nothing.
 option(TALCITE_LEGACY_CONSOLE "Translate the Windows console even when it accepts VT" OFF)
-add_subdirectory(talcite)
-
-# talcite.next grows beside the old library under tal/, until twa moves over and talcite/ goes.
-add_subdirectory(tal)
-
-# There are no adapters here, neither in the library nor next to it. talcite compiles and links
-# without OpenSSL, and without an injected Seam<TlsProvider> no encrypted connection can be made, so
-# "talcite does not implement TLS" is a fact rather than a promise. The adapters live in the
-# separate project talcite-adapters.
-
-if(TALCITE_DEMOS)
-  add_subdirectory(demo)
-endif()
 
 if(TALCITE_TESTS)
   enable_testing()
-  add_subdirectory(test)
 endif()
+
+# The library holds no third-party code; its bridges to other people's libraries live in the
+# separate project talcite-adapters.
+add_subdirectory(tal)

@@ -11,8 +11,8 @@ Unicode Character Database; see `LICENSE-UNICODE`. The names of glyphs that the 
 reads come from the Adobe Glyph List; see `LICENSE-AGL`. The named character references of the
 text version of HTML are those of the WHATWG HTML Living Standard (© WHATWG, CC BY 4.0), taken from
 Python's `html.entities`. What the system gives (TLS, ciphers, digests, the clipboard, notices) is
-taken from the system; other implementations plug into ports, and the bridges to other people's
-code (OpenSSL, pugixml, nlohmann/json, stb, miniz) live in the sibling project talcite-adapters.
+taken from the system; other implementations plug into ports, and the bridge to libarchive, which
+is other people's code, lives in the sibling project talcite-adapters.
 
 ## What is inside
 
@@ -39,7 +39,7 @@ Each part is a CMake target of its own; a program links the ones it uses.
 `tal-net`
 - Addresses and names, TCP as a stream, listeners and UDP, waited for by one reactor thread: epoll
   on Linux, kqueue on macOS and the BSDs, IOCP on Windows, poll elsewhere.
-- TLS over any stream (Schannel on Windows; elsewhere an adapter), an HTTP client with the proxy of
+- TLS over any stream (Schannel on Windows, elsewhere OpenSSL 3), an HTTP client with the proxy of
   the environment or of WinHTTP's setting.
 - What connects users: STUN, a beacon in the local network, ports opened on the router, key
   agreements (X25519, CPace for pairing by a password) and the channel of sealed messages they open.
@@ -219,19 +219,14 @@ port, `Port<T>`: given one, or else the default, which is the system's (`T::buil
 | `Files` | the filesystem | the system's | `fs::Memory` |
 | `Processes` | starting programs | the system's | `Scripted` |
 | `Notifier` | notices to the user | the system's, or the terminal's | `ScriptedNotifier` |
-| `net::Tls` | TLS | Schannel on Windows; none elsewhere | |
+| `net::Tls` | TLS | Schannel on Windows; elsewhere OpenSSL 3, when the build finds it | |
 | `Cipher` | key agreement and sealing | CNG on Windows; none elsewhere | |
 | `media::Decoding` | decoding images | our PNG, JPEG and GIF | |
 | `docs::Renderer` | rendering documents | PDFium, when built | `ScriptedRenderer` |
 | `docs::Browser` | showing web pages | WebKitGTK or WebView2, when built | `ScriptedBrowser` |
 
-Where the default is none, the program gives an adapter, as talcite-adapters will for OpenSSL; any
-program that speaks the protocol of `tal/RENDERING.md` can render documents or show web pages.
-
-## The old library
-
-`talcite/`, the library under the namespace `talcite::` that twa is built on, stays beside tal,
-with its own trials (`talcite-test`) and demos, until twa moves over to tal; then it goes.
+Where the default is none, the program may give an adapter of its own; any program that speaks the
+protocol of `tal/RENDERING.md` can render documents or show web pages.
 
 ## License
 
