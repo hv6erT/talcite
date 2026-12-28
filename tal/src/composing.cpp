@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "unicode.hpp"
+
 // The normal form NFC of Unicode (UAX #15): text decomposed canonically, its marks put in the order
 // of their combining classes, and composed again into the primary composites. The tables of the
 // canonical decompositions and of the combining classes are generated from UnicodeData and the
@@ -1096,6 +1098,9 @@ void decompose_into(char32_t one, std::u32string& into) {
 }
 
 }
+
+// The canonical combining class of `one` (`class_of`), for the layout of marks in fonts.
+std::uint8_t unicode::combining(char32_t one) { return class_of(one); }
 
 // `utf8` in the normal form NFC: decomposed canonically (`decompose_into`), each run of marks
 // ordered by their combining classes, and composed again, a mark with the starter before it when no

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace tal::text::unicode {
 
 [[nodiscard]] bool wide(char32_t one);
@@ -7,6 +9,8 @@ namespace tal::text::unicode {
 [[nodiscard]] bool zero(char32_t one);
 
 [[nodiscard]] bool mark(char32_t one);
+
+[[nodiscard]] std::uint8_t combining(char32_t one);
 
 [[nodiscard]] bool control(char32_t one);
 

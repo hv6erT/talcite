@@ -10,11 +10,14 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "tal/text.hpp"
 #include "tal/trouble.hpp"
+
+#include "unicode.hpp"
 
 // Fonts (E7b): our own reader of TrueType, whose glyphs come out as paths. A font is a file of
 // other people, so every offset and length is checked against the file before it is read: a font
@@ -30,12 +33,17 @@
 // that one of its points falls on a point of the glyph so far. Coordinates are font units, y up;
 // a path takes them scaled to the size (in the path's units per em) and y down.
 //
-// Text is laid out a character at a time: the map (cmap 12, else 4) gives each its glyph,
-// .notdef where the font has none, the advances come from hmtx, and pairs are kerned by GPOS
-// (pair adjustment of the feature kern, formats 1 and 2) or, without it, by the old kern table.
-// No ligatures and no shaping of scripts that need it. Control characters are spaces, and a
-// sequence that is not UTF-8 is U+FFFD, as everywhere in tal. A baseline at the top or bottom is
-// the font's ascender or descender (hhea).
+// Text is laid out a character at a time: the map (cmap 12, else 4) gives each its glyph, .notdef
+// where the font has none, the advances come from hmtx, and pairs are kerned by GPOS (pair
+// adjustment of the feature kern, formats 1 and 2) or, without it, by the old kern table. Control
+// characters are spaces, and a sequence that is not UTF-8 is U+FFFD, as everywhere in tal. A
+// baseline at the top or bottom is the font's ascender or descender (hhea).
+//
+// A combining mark (a character of a combining class, or a glyph GDEF classes as a mark) stands on
+// the letter before it and takes no room: where the anchors of GPOS say (the features mark and
+// mkmk, a mark on a letter and on another mark), else where we reckon (`Font::Data::reckoned`).
+// Letters are kerned as if no marks stood between them. No ligatures and no shaping of scripts that
+// need it.
 namespace tal::drawing {
 
 namespace {
@@ -84,6 +92,23 @@ struct Dot {
 
 using Contour = std::vector<Dot>;
 
+// The box around a glyph, in font units, y up.
+struct Box {
+    double left = 0;
+    double bottom = 0;
+    double right = 0;
+    double top = 0;
+
+    // The box moved by `by`.
+    [[nodiscard]] Box moved(Point by) const { return Box{left + by.x, bottom + by.y, right + by.x, top + by.y}; }
+};
+
+// The combining classes of Unicode whose marks we know a place for: over a letter, over its middle
+// and under it.
+constexpr std::uint8_t class_above = 230;
+constexpr std::uint8_t class_over = 1;
+constexpr std::uint8_t class_below = 220;
+
 }
 
 // What a font holds once read: the file and where its tables are.
@@ -102,6 +127,9 @@ struct Font::Data {
     std::size_t map = 0;
     std::uint32_t format = 0;
     std::vector<std::size_t> pairs;
+    std::vector<std::size_t> marks;
+    std::vector<std::size_t> stacks;
+    std::optional<std::size_t> classes;
     std::map<std::uint32_t, int> kerned;
 
     // The reading of the file.
@@ -116,6 +144,19 @@ struct Font::Data {
     // The kerning of the pair `first`, `second`, in font units.
     [[nodiscard]] double kerning(std::uint32_t first, std::uint32_t second) const;
 
+    // Whether `glyph`, that of `code`, is a mark that stands on the letter before it.
+    [[nodiscard]] bool combining(char32_t code, std::uint32_t glyph) const;
+
+    // How far `mark` moves from the start of `under`, a letter or, for `stacks`, another mark, to
+    // stand on it by the subtables `anchors`; none when they do not hold the pair.
+    [[nodiscard]] std::optional<Point> anchored(const std::vector<std::size_t>& anchors, std::uint32_t mark, std::uint32_t under) const;
+
+    // How far `mark`, of the combining class `kind`, moves to stand on what fills `under`.
+    [[nodiscard]] std::optional<Point> reckoned(std::uint32_t mark, std::uint8_t kind, const Box& under) const;
+
+    // The box of `glyph`, none when it is empty or broken.
+    [[nodiscard]] std::optional<Box> box(std::uint32_t glyph) const;
+
     // The contours of `glyph`, none when it is broken.
     [[nodiscard]] std::vector<Contour> contours(std::uint32_t glyph) const;
 
@@ -127,6 +168,8 @@ private:
     void gather_composite(std::size_t at, std::size_t end, int depth, std::vector<Contour>& into, std::size_t& points) const;
 
     [[nodiscard]] std::optional<int> paired(std::size_t subtable, std::uint32_t first, std::uint32_t second) const;
+
+    [[nodiscard]] Table located(std::uint32_t glyph) const;
 };
 
 namespace {
@@ -285,8 +328,9 @@ namespace {
     return mac;
 }
 
-// The lookups of GPOS of the feature kern, as the offsets of their pair adjustment subtables.
-[[nodiscard]] std::vector<std::size_t> kerns(const Reading& read, const Table& table) {
+// The lookups of GPOS of the feature `tag` (four letters), as the offsets of their subtables of the
+// kind `wanted_type`.
+[[nodiscard]] std::vector<std::size_t> positions(const Reading& read, const Table& table, std::string_view tag, std::uint32_t wanted_type) {
     std::vector<std::size_t> made;
 
     if (table.length < 10) return made;
@@ -299,7 +343,11 @@ namespace {
     for (std::uint32_t one = 0; one < feature_count; ++one) {
         const std::size_t record = features + 2 + 6 * std::size_t{one};
 
-        if (read.u8(record) != 'k' || read.u8(record + 1) != 'e' || read.u8(record + 2) != 'r' || read.u8(record + 3) != 'n') continue;
+        bool named = true;
+
+        for (std::size_t letter = 0; letter < tag.size(); ++letter) named = named && read.u8(record + letter) == static_cast<unsigned char>(tag[letter]);
+
+        if (!named) continue;
 
         const std::size_t feature = features + read.u16(record + 4);
         const std::uint32_t count = read.u16(feature + 2);
@@ -323,10 +371,10 @@ namespace {
             std::size_t subtable = lookup + read.u16(lookup + 6 + 2 * std::size_t{one});
 
             if (type == 9) {
-                if (read.u16(subtable + 2) != 2) continue;
+                if (read.u16(subtable + 2) != wanted_type) continue;
 
                 subtable += read.u32(subtable + 4);
-            } else if (type != 2) {
+            } else if (type != wanted_type) {
                 continue;
             }
 
@@ -595,6 +643,86 @@ std::optional<int> Font::Data::paired(std::size_t subtable, std::uint32_t first,
     return std::nullopt;
 }
 
+// A character of a combining class is a mark whatever the font says (DejaVu Sans calls some of its
+// strokes letters), and so is a glyph GDEF classes as one, for the marks of scripts whose
+// characters have no class. The .notdef glyph is no mark.
+bool Font::Data::combining(char32_t code, std::uint32_t glyph) const {
+    constexpr std::uint32_t mark = 3;
+
+    if (glyph == 0 || code < 0x300) return false;
+
+    if (text::unicode::combining(code) != 0) return true;
+
+    try {
+        return classes && classed(reading(), *classes, glyph) == mark;
+    } catch (const Trouble&) {
+        return false;
+    }
+}
+
+// The anchors of a mark on a letter and of a mark on a mark (the kinds 4 and 6, both of format 1)
+// are laid out alike: the mark's own, and those of what is under it, one for each class of marks.
+// The mark moves so that the two fall together. The first subtable to hold the pair counts; a
+// broken one holds nothing.
+std::optional<Point> Font::Data::anchored(const std::vector<std::size_t>& anchors, std::uint32_t mark, std::uint32_t under) const {
+    const Reading read = reading();
+
+    for (const std::size_t subtable : anchors) {
+        try {
+            if (read.u16(subtable) != 1) continue;
+
+            const std::optional<std::uint32_t> one = covered(read, subtable + read.u16(subtable + 2), mark);
+            const std::optional<std::uint32_t> other = one ? covered(read, subtable + read.u16(subtable + 4), under) : std::nullopt;
+
+            if (!other) continue;
+
+            const std::uint32_t kinds = read.u16(subtable + 6);
+            const std::size_t marked = subtable + read.u16(subtable + 8);
+            const std::size_t held = subtable + read.u16(subtable + 10);
+
+            if (*one >= read.u16(marked) || *other >= read.u16(held)) continue;
+
+            const std::uint32_t kind = read.u16(marked + 2 + 4 * std::size_t{*one});
+
+            if (kind >= kinds) continue;
+
+            const std::uint32_t own = read.u16(marked + 4 + 4 * std::size_t{*one});
+            const std::uint32_t theirs = read.u16(held + 2 + 2 * (std::size_t{*other} * kinds + kind));
+
+            if (own == 0 || theirs == 0) continue;
+
+            const auto along = [&](std::size_t anchor, std::size_t number) { return static_cast<double>(read.i16(anchor + number)); };
+
+            return Point{along(held + theirs, 2) - along(marked + own, 2), along(held + theirs, 4) - along(marked + own, 4)};
+        } catch (const Trouble&) {
+        }
+    }
+
+    return std::nullopt;
+}
+
+// Fonts draw a mark where it stands over or under a letter as low as "x", so one over a taller
+// letter is raised by what the letter is taller than "x" (in a font without "x", to a sixteenth of
+// an em over it), and one under a letter that goes below the line is lowered by as much; one over
+// the middle goes to the middle. Along the line the middle of the mark comes to the middle of what
+// is under it. None for a mark of another class or without an outline, which stays where the font
+// draws it.
+std::optional<Point> Font::Data::reckoned(std::uint32_t mark, std::uint8_t kind, const Box& under) const {
+    const std::optional<Box> own = box(mark);
+
+    if (!own || (kind != class_above && kind != class_over && kind != class_below)) return std::nullopt;
+
+    const double x = (under.left + under.right) / 2 - (own->left + own->right) / 2;
+
+    if (kind == class_over) return Point{x, (under.bottom + under.top) / 2 - (own->bottom + own->top) / 2};
+
+    if (kind == class_below) return Point{x, std::min(0.0, under.bottom)};
+
+    const std::optional<Box> low = box(glyph(U'x'));
+
+    return Point{x, std::max(0.0, under.top - (low ? low->top : own->bottom - units / 16))};
+}
+
 // The contours of `glyph` in font units; a broken glyph has none.
 std::vector<Contour> Font::Data::contours(std::uint32_t glyph) const {
     std::vector<Contour> made;
@@ -615,22 +743,45 @@ std::vector<Contour> Font::Data::contours(std::uint32_t glyph) const {
 void Font::Data::gather(std::uint32_t glyph, int depth, std::vector<Contour>& into, std::size_t& points) const {
     if (depth > most_depth) throw Trouble{Kind::malformed, "A glyph of parts nested too deep."};
 
+    const Table held = located(glyph);
+
+    if (held.length == 0) return;
+
+    const int contours = reading().i16(held.at);
+
+    if (contours >= 0) gather_simple(held.at, held.at + held.length, contours, into, points);
+    else gather_composite(held.at, held.at + held.length, depth, into, points);
+}
+
+// Where the outline of `glyph` lies in the file; of no length for an empty one. Throws Trouble
+// malformed for a glyph the font does not have or one out of its table.
+Table Font::Data::located(std::uint32_t glyph) const {
     if (glyph >= glyphs) throw Trouble{Kind::malformed, "A glyph the font does not have."};
 
     const Reading read = reading();
     const std::size_t from = long_offsets ? read.u32(loca.at + 4 * std::size_t{glyph}) : 2 * std::size_t{read.u16(loca.at + 2 * std::size_t{glyph})};
     const std::size_t to = long_offsets ? read.u32(loca.at + 4 * std::size_t{glyph} + 4) : 2 * std::size_t{read.u16(loca.at + 2 * std::size_t{glyph} + 2)};
 
-    if (to <= from) return;
+    if (to <= from) return Table{};
 
     if (to > glyf.length) throw Trouble{Kind::malformed, "A glyph beyond its table."};
 
-    const std::size_t at = glyf.at + from;
-    const std::size_t end = glyf.at + to;
-    const int contours = read.i16(at);
+    return Table{glyf.at + from, to - from};
+}
 
-    if (contours >= 0) gather_simple(at, end, contours, into, points);
-    else gather_composite(at, end, depth, into, points);
+// The box of `glyph` as its header gives it.
+std::optional<Box> Font::Data::box(std::uint32_t glyph) const {
+    try {
+        const Table held = located(glyph);
+
+        if (held.length == 0) return std::nullopt;
+
+        const Reading read = reading();
+
+        return Box{static_cast<double>(read.i16(held.at + 2)), static_cast<double>(read.i16(held.at + 4)), static_cast<double>(read.i16(held.at + 6)), static_cast<double>(read.i16(held.at + 8))};
+    } catch (const Trouble&) {
+        return std::nullopt;
+    }
 }
 
 // The `contours` contours of the simple glyph at `at` (to `end`) added to `into`, their points
@@ -894,10 +1045,23 @@ Font Font::read(Bytes file) {
     }
 
     if (const auto found = tables.find("GPOS"); found != tables.end()) {
+        const auto given = [&](std::string_view tag, std::uint32_t type) {
+            try {
+                return positions(read, found->second, tag, type);
+            } catch (const Trouble&) {
+                return std::vector<std::size_t>{};
+            }
+        };
+
+        data->pairs = given("kern", 2);
+        data->marks = given("mark", 4);
+        data->stacks = given("mkmk", 6);
+    }
+
+    if (const auto found = tables.find("GDEF"); found != tables.end()) {
         try {
-            data->pairs = kerns(read, found->second);
+            if (const std::uint32_t offset = read.u16(found->second.at + 4); offset != 0) data->classes = found->second.at + offset;
         } catch (const Trouble&) {
-            data->pairs.clear();
         }
     }
 
@@ -920,38 +1084,68 @@ bool Font::covers(char32_t code) const { return data_->glyph(code) != 0; }
 
 namespace {
 
-// The glyphs of `utf8` for the font of `data`, control characters as spaces and broken UTF-8 as
-// U+FFFD.
-[[nodiscard]] std::vector<std::uint32_t> glyphed(const Font::Data& data, std::string_view utf8) {
-    std::vector<std::uint32_t> made;
+// A glyph of a line and where its origin stands: along the line from its start and over the
+// baseline, in font units.
+struct Placed {
+    std::uint32_t glyph = 0;
+    Point at;
+};
 
-    for (std::size_t at = 0; at < utf8.size();) {
-        const std::optional<char32_t> code = text::decoded(utf8, at);
+// A line of glyphs and its whole advance.
+struct Line {
+    std::vector<Placed> glyphs;
+    double whole = 0;
+};
+
+// `utf8` laid out in the font of `data`, control characters as spaces and broken UTF-8 as U+FFFD.
+// Letters follow each other by their advances and kerning; a mark stands on the letter before it,
+// or on the last mark of its class there, by the anchors of the font (`anchored`) or as reckoned
+// (`reckoned`), and moves nothing. A mark after nothing or a space, and one no place is known for,
+// is laid out as a letter.
+[[nodiscard]] Line laid(const Font::Data& data, std::string_view utf8) {
+    struct Under {
+        std::uint8_t kind;
+        std::size_t at;
+    };
+
+    Line made;
+    std::optional<std::size_t> letter;
+    std::vector<Under> marks;
+
+    for (std::size_t from = 0; from < utf8.size();) {
+        const std::optional<char32_t> code = text::decoded(utf8, from);
         char32_t one = code.value_or(char32_t{0xFFFD});
 
         if (one < 0x20 || one == 0x7F) one = U' ';
 
-        made.push_back(data.glyph(one));
+        const std::uint32_t glyph = data.glyph(one);
+
+        if (letter && data.combining(one, glyph) && data.box(made.glyphs[*letter].glyph)) {
+            const std::uint8_t kind = text::unicode::combining(one);
+            const auto last = std::find_if(marks.rbegin(), marks.rend(), [kind](const Under& held) { return held.kind == kind; });
+            const Placed& under = made.glyphs[last != marks.rend() ? last->at : *letter];
+            std::optional<Point> moved = data.anchored(last != marks.rend() ? data.stacks : data.marks, glyph, under.glyph);
+
+            if (moved) moved = Point{under.at.x + moved->x, under.at.y + moved->y};
+            else if (const std::optional<Box> filled = data.box(under.glyph)) moved = data.reckoned(glyph, kind, filled->moved(under.at));
+
+            if (moved) {
+                marks.push_back(Under{kind, made.glyphs.size()});
+                made.glyphs.push_back(Placed{glyph, *moved});
+
+                continue;
+            }
+        }
+
+        if (letter) made.whole += data.kerning(made.glyphs[*letter].glyph, glyph);
+
+        letter = made.glyphs.size();
+        marks.clear();
+        made.glyphs.push_back(Placed{glyph, Point{made.whole, 0}});
+        made.whole += data.advance(glyph);
     }
 
     return made;
-}
-
-// The places of `glyphs` along the line (font units from its start) and its whole advance.
-[[nodiscard]] std::pair<std::vector<double>, double> laid(const Font::Data& data, const std::vector<std::uint32_t>& glyphs) {
-    std::vector<double> places;
-    double pen = 0;
-
-    places.reserve(glyphs.size());
-
-    for (std::size_t at = 0; at < glyphs.size(); ++at) {
-        if (at > 0) pen += data.kerning(glyphs[at - 1], glyphs[at]);
-
-        places.push_back(pen);
-        pen += data.advance(glyphs[at]);
-    }
-
-    return {std::move(places), pen};
 }
 
 // Throws Trouble malformed when `size` is negative or any number is not finite.
@@ -970,15 +1164,14 @@ Path Font::outlined(std::string_view text, double size, Point at, Align align, B
     check_numbers(size, {size, at.x, at.y});
 
     const Data& data = *data_;
-    const std::vector<std::uint32_t> glyphs = glyphed(data, text);
-    const auto [places, whole] = laid(data, glyphs);
+    const Line line = laid(data, text);
     const double scale = size / data.units;
     double x = at.x;
     double y = at.y;
 
-    if (align == Align::center) x -= whole * scale / 2;
+    if (align == Align::center) x -= line.whole * scale / 2;
 
-    if (align == Align::right) x -= whole * scale;
+    if (align == Align::right) x -= line.whole * scale;
 
     if (baseline == Baseline::top) y += data.ascender * scale;
 
@@ -988,10 +1181,10 @@ Path Font::outlined(std::string_view text, double size, Point at, Align align, B
 
     Path path;
 
-    for (std::size_t one = 0; one < glyphs.size(); ++one) {
-        const Matrix place{scale, 0, 0, -scale, x + places[one] * scale, y};
+    for (const Placed& one : line.glyphs) {
+        const Matrix place{scale, 0, 0, -scale, x + one.at.x * scale, y - one.at.y * scale};
 
-        for (const Contour& contour : data.contours(glyphs[one])) trace(contour, place, path);
+        for (const Contour& contour : data.contours(one.glyph)) trace(contour, place, path);
     }
 
     return path;
@@ -1004,7 +1197,7 @@ Measure Font::measured(std::string_view text, double size) const {
     const Data& data = *data_;
     const double scale = size / data.units;
 
-    return Measure{laid(data, glyphed(data, text)).second * scale, data.ascender * scale, -data.descender * scale};
+    return Measure{laid(data, text).whole * scale, data.ascender * scale, -data.descender * scale};
 }
 
 }

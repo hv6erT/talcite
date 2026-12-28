@@ -1,8 +1,12 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,7 +23,7 @@
 // control characters, broken UTF-8 and characters without glyphs; a small font made here for the
 // rest (contours of points off the curve, composites scaled and placed by matching points, a glyph
 // nesting itself, nested too deep or cut short, maps of format 4 and 12, the old kern table), what
-// is no font, and text filled on a raster.
+// is no font, combining marks on their letters, and text filled on a raster.
 
 namespace {
 
@@ -344,6 +348,152 @@ TRIAL("Fonts: what is no font: nothing, a font cut short, outlines in CFF, no Un
             OUGHT(why.kind() == Kind::malformed);
         }
     }
+}
+
+namespace {
+
+// The boxes of the outlines of `text` in `font` at 2048 units, from the last contour back: `many`
+// of them, each as its left, bottom, right and top, y up.
+[[nodiscard]] std::vector<std::array<double, 4>> last_boxes(const Font& font, const std::string& text, std::size_t many) {
+    const Path path = font.outlined(text, 2048, Point{});
+    std::vector<std::array<double, 4>> all;
+
+    for (const Path::Piece& one : path.pieces()) {
+        if (one.kind == Path::Kind::close) continue;
+
+        const Point at = one.points[one.kind == Path::Kind::quad ? 1 : 0];
+
+        if (one.kind == Path::Kind::move) all.push_back({at.x, -at.y, at.x, -at.y});
+
+        std::array<double, 4>& box = all.back();
+
+        box = {std::min(box[0], at.x), std::min(box[1], -at.y), std::max(box[2], at.x), std::max(box[3], -at.y)};
+    }
+
+    std::vector<std::array<double, 4>> made(all.rbegin(), all.rbegin() + static_cast<std::ptrdiff_t>(std::min(many, all.size())));
+
+    return made;
+}
+
+// The box of the last mark of `text`, a mark of one contour.
+[[nodiscard]] std::array<double, 4> mark_box(const Font& font, const std::string& text) { return last_boxes(font, text, 1).at(0); }
+
+// The file of DejaVu Sans with its table `tag` called otherwise, so that the font has none, or,
+// with `spoiled`, every byte of the table after its first `kept` set to 0xFF.
+[[nodiscard]] Bytes without(std::string file, const std::string& tag, bool spoiled = false, std::size_t kept = 0) {
+    const auto number = [&file](std::size_t at) {
+        std::size_t made = 0;
+
+        for (std::size_t one = 0; one < 4; ++one) made = made << 8 | static_cast<unsigned char>(file.at(at + one));
+
+        return made;
+    };
+    const std::size_t record = file.find(tag);
+
+    if (spoiled) {
+        const std::size_t at = number(record + 8);
+
+        for (std::size_t one = kept; one < number(record + 12); ++one) file.at(at + one) = '\xFF';
+    } else {
+        file.at(record) = '?';
+    }
+
+    return bytes_of(file);
+}
+
+using Sides = std::array<double, 4>;
+
+}
+
+// DejaVu Sans draws the macron U+0304 from -807 to -209 and from 1378 to 1526, 258 over "x". Its
+// anchors, as its file gives them, put it on N 1269 along and 373 up, on x 1122 along, and so on.
+TRIAL("Fonts: a combining mark stands on its letter where the anchors of the font say") {
+    const Font font = Font::builtin();
+
+    SAME(mark_box(font, "N\u0304"), (Sides{462, 1751, 1060, 1899}));
+    SAME(mark_box(font, "E\u0304"), (Sides{375, 1751, 973, 1899}));
+    SAME(mark_box(font, "W\u0304"), (Sides{718, 1751, 1316, 1899}));
+    SAME(mark_box(font, "x\u0304"), (Sides{315, 1378, 913, 1526}));
+    SAME(mark_box(font, "φ\u0304"), (Sides{387, 1378, 985, 1526}));
+    SAME(mark_box(font, "ψ\u0304"), (Sides{381, 1378, 979, 1526}));
+
+    const double before = font.measured("AV", 2048).wide - font.measured("V", 2048).wide;
+
+    SAME(mark_box(font, "AV\u0304")[0], mark_box(font, "V\u0304")[0] + before);
+}
+
+// The marks take no room, and the letters around them are kerned as without them.
+TRIAL("Fonts: combining marks move nothing") {
+    const Font font = Font::builtin();
+
+    SAME(font.measured("N\u0304", 2048), font.measured("N", 2048));
+    SAME(font.measured("A\u0304V\u0302\u0331A", 2048), font.measured("AVA", 2048));
+    SAME(font.measured("Ψ\u0304", 2048), font.measured("Ψ", 2048));
+
+    // A mark at the start, or after a space, is drawn where the font has it.
+    SAME(mark_box(font, "\u0304"), (Sides{-807, 1378, -209, 1526}));
+    SAME(mark_box(font, " \u0304")[0], font.measured(" ", 2048).wide - 807);
+}
+
+// Where the font has no anchor for a letter, as DejaVu Sans has none for the capitals of Greek, the
+// mark comes to the middle of the letter, raised by what the letter is taller than "x"; one under a
+// letter lowered by what goes below the line; one over the middle to the middle.
+TRIAL("Fonts: a combining mark where the font says nothing") {
+    const Font font = Font::builtin();
+
+    SAME(mark_box(font, "Ψ\u0304"), (Sides{508, 1751, 1106, 1899}));
+
+    const std::filesystem::path place = std::filesystem::path{__FILE__}.parent_path().parent_path() / "fonts/DejaVuSans.ttf";
+
+    // The program of the trials may stand on another computer than its sources.
+    if (!std::filesystem::exists(place)) return;
+
+    std::ifstream from{place, std::ios::binary};
+    const std::string file{std::istreambuf_iterator<char>{from}, {}};
+    const Sides reckoned{467, 1751, 1065, 1899};
+
+    SAME(mark_box(Font::read(without(file, "GPOS")), "N\u0304"), reckoned);
+    SAME(mark_box(Font::read(without(file, "GPOS", true, 10)), "N\u0304"), reckoned);
+    SAME(mark_box(Font::read(without(file, "GPOS", true)), "N\u0304"), reckoned);
+
+    for (const Font& one : {Font::read(without(file, "GDEF")), Font::read(without(file, "GDEF", true)), Font::read(without(file, "GDEF", true, 6))}) {
+        SAME(mark_box(one, "N\u0304"), (Sides{462, 1751, 1060, 1899}));
+        SAME(one.measured("N\u0304", 2048), one.measured("N", 2048));
+    }
+
+    const Font bare = Font::read(without(file, "GPOS"));
+
+    // Another mark of the class stands on the first as far as that stands over "x"; one under the
+    // letter keeps to the letter.
+    SAME(mark_box(bare, "N\u0304\u0304"), (Sides{467, 1751 + 406, 1065, 1899 + 406}));
+
+    const double under = mark_box(bare, "x\u0331")[3];
+
+    OUGHT(under < 0);
+    SAME(mark_box(bare, "p\u0331")[3], under - 426);
+    SAME(mark_box(bare, "p\u0304\u0331")[3], under - 426);
+    SAME(mark_box(bare, "N\u0331\u0304"), reckoned);
+
+    const Sides stroke = mark_box(bare, "N\u0338");
+
+    SAME((stroke[0] + stroke[2]) / 2, 766.0);
+    SAME((stroke[1] + stroke[3]) / 2, 746.5);
+}
+
+// Two marks over one letter by the anchors of the font, and a vector over a letter.
+TRIAL("Fonts: marks over marks") {
+    const Font font = Font::builtin();
+
+    for (const char* text : {"N\u0304\u0304", "x\u0304\u0304", "Ψ\u0304\u0304"}) {
+        const std::vector<Sides> two = last_boxes(font, text, 2);
+
+        OUGHT(two[0][1] >= two[1][3]);
+        SAME(two[0][0], two[1][0]);
+    }
+
+    const Sides arrow = mark_box(font, "v\u20D7");
+
+    OUGHT(arrow[0] >= -200 && arrow[2] <= 1412 && arrow[1] > 1120);
 }
 
 TRIAL("Fonts: text filled on a raster covers its stems and leaves its counters") {

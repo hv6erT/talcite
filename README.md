@@ -49,9 +49,9 @@ Each part is a CMake target of its own; a program links the ones it uses.
   PNG, JPEG and GIF).
 - Drawing as on a canvas (`tal::drawing`): paths, strokes, gradients, patterns, clips and images on
   a raster through a `Pen`, rasterized by our own code, and text from TrueType fonts, DejaVu Sans
-  built in. The same pen draws into a `Recording`, which plays again on any pen at any scale and
-  writes itself as SVG (`svg`), its curves and text kept as curves; images, rasters among them,
-  encode as PNG (`media::encoded`).
+  built in, combining marks on their letters. The same pen draws into a `Recording`, which plays
+  again on any pen at any scale and writes itself as SVG (`svg`), its curves and text kept as
+  curves; images, rasters among them, encode as PNG (`media::encoded`).
 
 `tal-meta` (over `tal-image`)
 - What files say of themselves (`tal::meta`): the tags and properties of sound and video files and
