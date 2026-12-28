@@ -77,9 +77,9 @@ LayoutsBar::LayoutsBar(std::shared_ptr<const Words> words) : words_(std::move(wo
     }));
 }
 
-// A step of the wait over "⊞ Layout": it fills further and the words by the pointer say it is
-// about to open; after the last step it asks for the window of the layouts with the card. The
-// card no longer over it (the bar no longer taking it) ends the wait.
+// A step of the wait over "⊞ Layout": it fills further and the words by the pointer say it is about
+// to open; after the last step it asks for the window of the layouts with the card. The card no
+// longer over it (the bar no longer taking it) ends the wait.
 void LayoutsBar::tick(Timer& self) {
     const std::shared_ptr<Card> card = waiting_.lock();
 
@@ -115,8 +115,8 @@ void LayoutsBar::end_spring() {
     ticks_ = 0;
 }
 
-// Whether a card is carried: each carrying asks for the layouts once at most, and a wait over
-// "⊞ Layout" ends with it.
+// Whether a card is carried: each carrying asks for the layouts once at most, and a wait over "⊞
+// Layout" ends with it.
 void LayoutsBar::set_carrying(bool on) {
     carrying_ = on;
     offered_ = false;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -403,12 +404,13 @@ void Align::arrange(Area inside) {
 
 // A split of the room along `along` among its children, in the class "split": each child gets a
 // part of the room in proportion to its part (`part`, the same for all until set), none less than
-// `least` cells while the room holds that much, with `gap` cells between them, where the split
-// draws a line. A border between two children is dragged with the left button from its gap or the
-// cell on either side of it, where nothing under the pointer takes the press; while it is dragged
-// the split has the state `drag`. Every move of a border tells `Resized`. When the room is short of
-// `least` for each child, the children that yield (`Share::yields`) give up their place, and no
-// border shows or moves while one has.
+// `least` cells, or than what a split among them needs for its own children (`needs`), while the
+// room holds that much, with `gap` cells between them, where the split draws a line. A border
+// between two children is dragged with the left button from its gap or the cell on either side of
+// it, where nothing under the pointer takes the press; while it is dragged the split has the state
+// `drag`. Every move of a border tells `Resized`. When the room is short of `least` for each child,
+// the children that yield (`Share::yields`) give up their place, and no border shows or moves while
+// one has.
 Split::Split(Axis along, int gap) : axis(*this, Effect::layout, along), gap_(std::max(gap, 0)) {
     set_classes({"split"});
 
@@ -493,20 +495,20 @@ double Split::part(const Node& child) const {
 }
 
 // Moves the border after the child `border` by `by` cells (forward along the axis when positive):
-// the child before it grows by as much as the one after it shrinks, neither below `least`. From
-// then on every child's part is the length it has, so the room is shared as it now stands. A
-// border that does not stand (past the last child, or before the split is first arranged) and a
-// move that changes nothing do nothing; any other tells `Resized`.
+// the child before it grows by as much as the one after it shrinks, neither below what it needs
+// (`needs`). From then on every child's part is the length it has, so the room is shared as it now
+// stands. A border that does not stand (past the last child, or before the split is first arranged)
+// and a move that changes nothing do nothing; any other tells `Resized`.
 void Split::move_border(std::size_t border, int by) {
     if (crowded_ || border + 1 >= lengths_.size() || by == 0) return;
 
-    const int fewest = std::max(*least, 0);
+    const std::vector<int> fewest = needs();
     const int first = lengths_[border];
     const int both = first + lengths_[border + 1];
 
-    if (both < 2 * fewest) return;
+    if (both < fewest[border] + fewest[border + 1]) return;
 
-    const int now = std::clamp(first + by, fewest, both - fewest);
+    const int now = std::clamp(first + by, fewest[border], both - fewest[border + 1]);
 
     if (now == first) return;
 
@@ -531,6 +533,37 @@ void Split::move_border(std::size_t border, int by) {
     notify(told);
 }
 
+// The cells each child needs at least along the axis: `least`, or more when it is a split whose own
+// children need more (`need`).
+std::vector<int> Split::needs() const {
+    std::vector<int> made;
+
+    for (const Node& one : children()) {
+        const auto* split = dynamic_cast<const Split*>(&one);
+
+        made.push_back(std::max({*least, split != nullptr ? split->need(*axis) : 0, 0}));
+    }
+
+    return made;
+}
+
+// The cells the split needs at least along `way`: along its own axis what its children need
+// (`needs`) with the gaps between them, across it the most that a split among them needs.
+int Split::need(Axis way) const {
+    if (way == *axis) {
+        const std::vector<int> all = needs();
+
+        return std::accumulate(all.begin(), all.end(), gaps(all.size(), gap_));
+    }
+
+    int made = 0;
+
+    for (const Node& one : children())
+        if (const auto* split = dynamic_cast<const Split*>(&one)) made = std::max(made, split->need(way));
+
+    return made;
+}
+
 // How many borders stand between the children: one fewer than there are children.
 std::size_t Split::borders() const {
     const std::size_t count = children().size();
@@ -538,25 +571,22 @@ std::size_t Split::borders() const {
     return count == 0 ? 0 : count - 1;
 }
 
-// Along the axis, every child's `least` with the gaps between them; across it, the largest child.
+// Along the axis, what every child needs with the gaps between them; across it, the largest child.
 Size Split::measure(Limits room) const {
-    const std::size_t count = children().size();
     int thickness = 0;
 
     for (Node& one : children()) thickness = std::max(thickness, across(one.measured(Limits{{0, 0}, room.most}), *axis));
 
-    const int length = static_cast<int>(count) * std::max(*least, 0) + gaps(count, gap_);
-
-    return sized(std::max(length, along(room.least, *axis)), std::max(thickness, across(room.least, *axis)), *axis);
+    return sized(std::max(need(*axis), along(room.least, *axis)), std::max(thickness, across(room.least, *axis)), *axis);
 }
 
 // The children one after another along the axis with the gaps between them, over the full extent
 // across it. The room left after the gaps is shared in proportion to the parts; a child whose share
-// falls below `least` gets `least` and the rest is shared again among the others; the cells the
-// rounding leaves over go one each to the children with the largest remainders, the first of equal
-// ones first. Where the room is less than `least` for each child, the children that yield give up
-// their place first, the highest `yields` first and among equal ones the last, each placed empty
-// at the split's corner, until the others have `least` each; what room there is then goes to those
+// falls below what it needs (`needs`) gets that and the rest is shared again among the others; the
+// cells the rounding leaves over go one each to the children with the largest remainders, the first
+// of equal ones first. Where the room is less than they all need, the children that yield give up
+// their place first, the highest `yields` first and among equal ones the last, each placed empty at
+// the split's corner, until the others have what they need; what room there is then goes to those
 // left as above, shared evenly while it is still short.
 void Split::arrange(Area inside) {
     inside_ = inside;
@@ -569,7 +599,8 @@ void Split::arrange(Area inside) {
         shares.push_back(Share{0, 0, one.share().yields});
     }
 
-    const std::vector<bool> staying = kept(std::vector<int>(all.size(), std::max(*least, 0)), shares, along(inside.size, *axis), gap_);
+    const std::vector<int> needed = needs();
+    const std::vector<bool> staying = kept(needed, shares, along(inside.size, *axis), gap_);
     std::vector<Node*> nodes;
 
     crowded_ = false;
@@ -585,8 +616,12 @@ void Split::arrange(Area inside) {
 
     const std::size_t count = nodes.size();
     const int room = std::max(along(inside.size, *axis) - gaps(count, gap_), 0);
-    const int fewest = std::max(*least, 0);
-    const bool enough = room >= static_cast<int>(count) * fewest;
+    std::vector<int> fewest;
+
+    for (std::size_t one = 0; one < all.size(); ++one)
+        if (staying[one]) fewest.push_back(needed[one]);
+
+    const bool enough = room >= std::accumulate(fewest.begin(), fewest.end(), 0);
     std::vector<double> weights(count, 1.0);
 
     if (enough) {
@@ -597,6 +632,7 @@ void Split::arrange(Area inside) {
         for (std::size_t one = 0; one < all.size(); ++one)
             if (staying[one]) weights.push_back(every[one]);
     }
+
     std::vector<int> made(count, 0);
     std::vector<bool> fixed(count, false);
     std::vector<double> ideal(count, 0);
@@ -607,7 +643,7 @@ void Split::arrange(Area inside) {
 
         for (std::size_t one = 0; one < count; ++one) {
             if (fixed[one]) {
-                rest -= fewest;
+                rest -= fewest[one];
             } else {
                 sum += weights[one];
             }
@@ -620,7 +656,7 @@ void Split::arrange(Area inside) {
 
             ideal[one] = sum > 0 ? static_cast<double>(rest) * weights[one] / sum : 0;
 
-            if (enough && ideal[one] < fewest) {
+            if (enough && ideal[one] < fewest[one]) {
                 fixed[one] = true;
                 again = true;
             }
@@ -632,7 +668,7 @@ void Split::arrange(Area inside) {
     int left = room;
 
     for (std::size_t one = 0; one < count; ++one) {
-        made[one] = fixed[one] ? fewest : static_cast<int>(std::floor(ideal[one]));
+        made[one] = fixed[one] ? fewest[one] : static_cast<int>(std::floor(ideal[one]));
         left -= made[one];
     }
 

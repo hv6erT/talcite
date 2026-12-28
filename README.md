@@ -90,10 +90,11 @@ Each part is a CMake target of its own; a program links the ones it uses.
 
 `tal-workspace` (over `tal-ui`)
 - Panes of cards (`tal::workspace`): a strip of cards on each pane, cards carried between panes with
-  the mouse, eight layouts and their gallery, a pane chosen, a bin, the layout saved and read back.
-  The program gives the cards, their views, the words (`Words`) and what is carried besides cards; the
-  module knows nothing of them. The parts of the style sheet are those of the classes "workspace",
-  "pane", "target", "gallery", "top" and "bin".
+  the mouse, or to the edge of one for a pane of their own, the panes divided by splits in any way,
+  eight layouts and their gallery, a pane chosen, a bin, the layout saved and read back. The program
+  gives the cards, their views, the words (`Words`) and what is carried besides cards; the module
+  knows nothing of them. The parts of the style sheet are those of the classes "workspace", "pane",
+  "target", "gallery", "top" and "bin".
 
 `tal-testing`, `tal-scene`
 - The runner of the trials, with a watch that writes the stacks of a hung run, and a document

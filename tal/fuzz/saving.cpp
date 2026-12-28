@@ -28,6 +28,10 @@ public:
 
     [[nodiscard]] std::string to_pane(std::size_t) const override { return {}; }
 
+    [[nodiscard]] std::string make_pane() const override { return {}; }
+
+    [[nodiscard]] std::string to_new_pane(tal::workspace::Side) const override { return {}; }
+
     [[nodiscard]] std::string to_layouts() const override { return {}; }
 
     [[nodiscard]] std::string to_cell(std::size_t, std::size_t) const override { return {}; }
@@ -88,7 +92,7 @@ std::string saved_again(const tal::json::Value& record) {
     tal::workspace::Workspace space{std::make_shared<Silent>()};
     tal::workspace::Arrangement made = tal::workspace::arranged(record, source);
 
-    space.hold(std::move(made.decks), made.layout, std::move(made.parts));
+    space.hold(std::move(made.decks), made.shape);
 
     return tal::json::written(space.saved());
 }

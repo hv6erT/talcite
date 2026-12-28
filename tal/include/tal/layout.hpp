@@ -110,6 +110,10 @@ private:
 
     [[nodiscard]] std::vector<double> parts() const;
 
+    [[nodiscard]] std::vector<int> needs() const;
+
+    [[nodiscard]] int need(Axis way) const;
+
     [[nodiscard]] int border_spot(std::size_t border) const;
 
     [[nodiscard]] int along_of(Spot one) const;

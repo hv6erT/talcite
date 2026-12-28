@@ -45,22 +45,21 @@ std::string said_of(const Seat& seat, const std::string& empty) {
 // `current` for the one under the cursor, `at`; in the state `mark` for `current`, the layout of
 // the workspace, which has ● in the corner, the part "now"), the number in the top edge (the part
 // "number") and the panes in the part "cell". The tile lit (`lit`: the one under the mouse, else
-// the cursor's) shows where the panes of `current` would sit (`seated`), its cell chosen (`chosen`:
-// the one under the mouse, else the one Tab moved to, else the last): a pane that stays with its
-// number (the part "kept"), a new empty one, "+" where its cell is too narrow for more (the part
-// "new"), the one taking in the cards of the panes that go with their numbers after "←" (the part
-// "joins"). An id of no layout is left out. The arrows move the cursor (up and down a row),
-// Tab the chosen cell, Enter or a click picks a tile (a click the cell under it), a digit from 1
-// picks that tile at once: `LayoutPicked` with its name and cell. The cursor starts on `current`.
-// With the name of a card `carried`, its chosen cell shows "◆" and the name under its words (the
-// part "carried"), and the card carried over the gallery lights the cell under it (the part
-// "aim"), the words by the pointer naming the layout and the cell; dropped on a cell, it picks it.
-Gallery::Gallery(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::optional<std::string> carried)
-    : words_(std::move(words)), current_(std::move(current)), carried_(std::move(carried)) {
+// the cursor's) shows where the `panes` panes there are now would sit (`seated`), its cell chosen
+// (`chosen`: the one under the mouse, else the one Tab moved to, else the last): a pane that stays
+// with its number (the part "kept"), a new empty one, "+" where its cell is too narrow for more
+// (the part "new"), the one taking in the cards of the panes that go with their numbers after "←"
+// (the part "joins"). An id of no layout is left out. The arrows move the cursor (up and down a
+// row), Tab the chosen cell, Enter or a click picks a tile (a click the cell under it), a digit
+// from 1 picks that tile at once: `LayoutPicked` with its name and cell. The cursor starts on
+// `current`, or, when that names none of them, on the first. With the name of a card `carried`, its
+// chosen cell shows "◆" and the name under its words (the part "carried"), and the card carried
+// over the gallery lights the cell under it (the part "aim"), the words by the pointer naming the
+// layout and the cell; dropped on a cell, it picks it.
+Gallery::Gallery(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::size_t panes, std::optional<std::string> carried)
+    : words_(std::move(words)), current_(std::move(current)), had_(panes), carried_(std::move(carried)) {
     add_class("gallery");
     set_focusable(true);
-
-    if (const Layout* now = layout_of(current_)) had_ = panes_of(now->shape);
 
     for (std::string& one : offered)
         if (layout_of(one) != nullptr && std::find(offered_.begin(), offered_.end(), one) == offered_.end()) offered_.push_back(std::move(one));
@@ -157,8 +156,8 @@ Gallery::Gallery(std::shared_ptr<const Words> words, std::vector<std::string> of
 // The tile that shows where the panes would sit: the one under the mouse, else the cursor's.
 std::size_t Gallery::lit() const { return pointed_ ? pointed_->tile : *at; }
 
-// The cell of the lit tile picked for now: the one under the mouse, else the one Tab moved to;
-// none (the last) without either.
+// The cell of the lit tile picked for now: the one under the mouse, else the one Tab moved to; none
+// (the last) without either.
 std::optional<std::size_t> Gallery::chosen() const { return pointed_ ? pointed_->cell : cell_; }
 
 // Picks the tile `which` with its cell `cell`: `LayoutPicked` with its layout's name and the cell;
@@ -284,17 +283,17 @@ std::optional<Gallery::Pointed> Gallery::pointed_at(Spot screen) const {
 }
 
 // The window of the layouts, large as no other (in the class "layouts"), loose: the gallery of the
-// layouts `offered`, the cursor on `current`. A layout picked closes the window and is told on with
-// its cell (`LayoutPicked`); Esc, or a press outside it (which goes on to what lies beneath),
-// closes it. For a card `carried` (its name), the title asks where it should go, and a hint under
-// the gallery says how.
-LayoutsForm::LayoutsForm(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::optional<std::string> carried)
+// layouts `offered` for a workspace of `panes` panes, the cursor on `current`. A layout picked
+// closes the window and is told on with its cell (`LayoutPicked`); Esc, or a press outside it
+// (which goes on to what lies beneath), closes it. For a card `carried` (its name), the title asks
+// where it should go, and a hint under the gallery says how.
+LayoutsForm::LayoutsForm(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::size_t panes, std::optional<std::string> carried)
     : Window(carried ? words->placing(*carried) : words->layouts(), Modal::loose) {
     add_class("layouts");
 
     Column& column = children().add<Column>();
 
-    gallery_ = &column.children().add<Gallery>(words, std::move(offered), std::move(current), carried);
+    gallery_ = &column.children().add<Gallery>(words, std::move(offered), std::move(current), panes, carried);
 
     if (carried) {
         Label& hint = column.children().add<Label>(words->placing_hint());

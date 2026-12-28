@@ -177,6 +177,48 @@ TRIAL("Split: no child below least while the room allows") {
     SAME(lengths(split), (std::vector<int>{9, 9, 4}));
 }
 
+// A split inside a split keeps the room its own children need, along the same axis and across it,
+// when the room is shared and when a border is moved; it gives up its place whole when there is
+// less.
+TRIAL("Split: a split inside one keeps what its children need") {
+    Scene scene{{.screen = {80, 6}}};
+    Document document{scene.time()};
+    Split& split = document.children().add<Split>(Axis::horizontal);
+    Node& one = split.children().add<Node>();
+    Split& down = split.children().add<Split>(Axis::vertical);
+    Split& two = down.children().add<Split>(Axis::horizontal, 1);
+
+    (void)down.children().add<Node>();
+    (void)two.children().add<Node>();
+    (void)two.children().add<Node>();
+
+    for (Split* each : {&split, &two}) each->least = 20;
+
+    down.least = 2;
+    scene.show(document);
+    scene.wait(0ms);
+
+    SAME(lengths(split), (std::vector<int>{39, 41}));
+    SAME(lengths(two), (std::vector<int>{20, 20}));
+
+    split.move_border(0, 10);
+    scene.wait(0ms);
+
+    SAME(lengths(split), (std::vector<int>{39, 41}));
+
+    split.move_border(0, -30);
+    scene.wait(0ms);
+
+    SAME(lengths(split), (std::vector<int>{20, 60}));
+
+    split.least = 40;
+    down.set_share(Share{0, 0, 1});
+    scene.wait(0ms);
+
+    SAME(lengths(split), (std::vector<int>{80, 0}));
+    SAME(one.area().size.wide, 80);
+}
+
 // A move of a border grows the child before it by what the one after it loses, neither below
 // `least`, and tells `Resized` with the border; from then on the parts are the lengths, so a larger
 // screen keeps the proportions. A border past the last child, a move of nothing, a move against a

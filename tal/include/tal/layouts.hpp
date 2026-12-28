@@ -37,6 +37,8 @@ struct Seat {
 
 [[nodiscard]] const Layout* layout_of(std::string_view id);
 
+[[nodiscard]] const Layout* layout_of(const Shape& shape);
+
 [[nodiscard]] std::size_t panes_of(const Shape& shape);
 
 [[nodiscard]] std::shared_ptr<Node> built(const Shape& shape, const std::vector<std::shared_ptr<Node>>& panes);
@@ -54,7 +56,7 @@ struct LayoutPicked : Event {
 
 class Gallery : public Node {
 public:
-    Gallery(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::optional<std::string> carried = std::nullopt);
+    Gallery(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::size_t panes, std::optional<std::string> carried = std::nullopt);
 
     Property<std::size_t> at{*this, Effect::paint, 0};
 
@@ -90,7 +92,7 @@ private:
     std::shared_ptr<const Words> words_;
     std::vector<std::string> offered_;
     std::string current_;
-    std::size_t had_ = 0;
+    std::size_t had_;
     std::optional<std::size_t> cell_;
     std::optional<Pointed> pointed_;
     bool aiming_ = false;
@@ -100,7 +102,7 @@ private:
 
 class LayoutsForm : public Window {
 public:
-    LayoutsForm(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::optional<std::string> carried = std::nullopt);
+    LayoutsForm(std::shared_ptr<const Words> words, std::vector<std::string> offered, std::string current, std::size_t panes, std::optional<std::string> carried = std::nullopt);
 
     [[nodiscard]] Gallery& gallery() const { return *gallery_; }
 

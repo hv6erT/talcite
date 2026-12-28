@@ -6,8 +6,8 @@
 
 namespace tal::workspace {
 
-// What opens once something carried waits over it (a row of a view, a card of a strip, "⊞
-// Layout") fills from the left a step at a time: `spring_steps` of `spring_step`, 800 ms in all.
+// What opens once something carried waits over it (a row of a view, a card of a strip, "⊞ Layout")
+// fills from the left a step at a time: `spring_steps` of `spring_step`, 800 ms in all.
 
 // What a drop over what lies under the pointer does: what is carried goes to `where` (a pane, a
 // place in one, a bin), in the tone `how` (a place that takes it, or one that takes it away),

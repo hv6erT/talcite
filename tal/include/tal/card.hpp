@@ -25,6 +25,8 @@ inline constexpr int spring_steps = 8;
 
 enum class Aiming { target, remove };
 
+enum class Side { left, right, up, down };
+
 struct Welcome {
     Welcome() = default;
 
@@ -201,6 +203,10 @@ public:
     [[nodiscard]] virtual std::string already_here() const = 0;
 
     [[nodiscard]] virtual std::string to_pane(std::size_t number) const = 0;
+
+    [[nodiscard]] virtual std::string make_pane() const = 0;
+
+    [[nodiscard]] virtual std::string to_new_pane(Side side) const = 0;
 
     [[nodiscard]] virtual std::string to_layouts() const = 0;
 

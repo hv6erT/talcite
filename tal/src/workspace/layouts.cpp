@@ -1,5 +1,6 @@
 #include "tal/layouts.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
@@ -7,14 +8,11 @@
 
 #include "tal/layout.hpp"
 
+#include "shapes.hpp"
+
 namespace tal::workspace {
 
 namespace {
-
-// The columns and the rows a pane keeps at least in a split; where a split has less room than that
-// for each, the panes not active give up their place.
-constexpr int least_wide = 24;
-constexpr int least_high = 6;
 
 // A pane.
 Shape pane() { return Shape{}; }
@@ -22,7 +20,14 @@ Shape pane() { return Shape{}; }
 // The shapes `kids` along `axis` in the parts `parts`.
 Shape along(Axis axis, std::vector<double> parts, std::vector<Shape> kids) { return Shape{axis, std::move(parts), std::move(kids)}; }
 
-// Builds the tree of `shape` out of `panes` from `next` on, moving `next` past those used.
+// Whether `one` and `two` divide the room alike, whatever the parts.
+bool alike(const Shape& one, const Shape& two) {
+    return one.axis == two.axis && std::equal(one.kids.begin(), one.kids.end(), two.kids.begin(), two.kids.end(), alike);
+}
+
+// Builds the tree of `shape` out of `panes` from `next` on, moving `next` past those used. A split
+// gives each of its children `least_wide` columns or `least_high` rows at least; where it has less
+// room than that for each, the panes not active give up their place.
 std::shared_ptr<Node> grown(const Shape& shape, const std::vector<std::shared_ptr<Node>>& panes, std::size_t& next) {
     if (!shape.axis) return panes[next++];
 
@@ -94,6 +99,47 @@ const Layout* layout_of(std::string_view id) {
         if (one.id == id) return &one;
 
     return nullptr;
+}
+
+// The layout that divides the room as `shape` does, whatever the parts and however splits along the
+// same axis are nested, or none.
+const Layout* layout_of(const Shape& shape) {
+    const Shape flat = flattened(shape);
+
+    for (const Layout& one : layouts())
+        if (alike(one.shape, flat)) return &one;
+
+    return nullptr;
+}
+
+// `shape` with no split right inside one along the same axis: the children of such a split stand
+// among those of the one that held it, sharing its part.
+Shape flattened(const Shape& shape) {
+    if (!shape.axis) return shape;
+
+    Shape made{shape.axis, {}, {}};
+
+    for (std::size_t at = 0; at < shape.kids.size(); ++at) {
+        Shape kid = flattened(shape.kids[at]);
+
+        if (kid.axis != shape.axis) {
+            made.parts.push_back(shape.parts[at]);
+            made.kids.push_back(std::move(kid));
+
+            continue;
+        }
+
+        const double whole = std::accumulate(kid.parts.begin(), kid.parts.end(), 0.0);
+
+        for (std::size_t one = 0; one < kid.kids.size(); ++one) {
+            const double part = shape.parts[at] * (kid.parts[one] / whole);
+
+            made.parts.push_back(std::isfinite(part) && part > 0 ? part : 1);
+            made.kids.push_back(std::move(kid.kids[one]));
+        }
+    }
+
+    return made;
 }
 
 // How many panes `shape` holds.

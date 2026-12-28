@@ -15,6 +15,8 @@
 
 #include "tal/layouts.hpp"
 
+#include "shapes.hpp"
+
 namespace tal::workspace {
 
 namespace {
@@ -23,8 +25,8 @@ namespace {
 // up theirs.
 constexpr int roomy = 10;
 
-// The panes under `from` in the order of the tree: a split's children one after another, each
-// pane once.
+// The panes under `from` in the order of the tree: a split's children one after another, each pane
+// once.
 void gather_panes(Node& from, std::vector<Pane*>& into) {
     if (auto* pane = dynamic_cast<Pane*>(&from)) {
         into.push_back(pane);
@@ -48,27 +50,95 @@ void gather_splits(Node& from, std::vector<Split*>& into) {
     for (Node& child : from.children()) gather_splits(child, into);
 }
 
+// How `from`, a pane or a split, divides its room.
+Shape shape_of(const Node& from) {
+    const auto* split = dynamic_cast<const Split*>(&from);
+
+    if (split == nullptr) return Shape{};
+
+    Shape made{*split->axis, {}, {}};
+
+    for (const Node& child : split->children()) {
+        made.parts.push_back(split->part(child));
+        made.kids.push_back(shape_of(child));
+    }
+
+    return made;
 }
 
-// A workspace, in the class "workspace": the panes of a layout over the whole of its room, each
-// holding its own cards and showing one of them, in the language of `words`. A press of a mouse
-// button in a pane makes it the active one, as a focus moved there by the mouse does; while panes
-// are being chosen (`choose`) it chooses the pane instead ("+" on its strip asking for a new card).
-// A card carried over a pane is taken by it where a drop changes something: dropped on a gap of its
-// strip it goes there, dropped on another pane's view it goes to the end of that pane's cards, the
-// words by the pointer naming the pane; a pane its last card leaves stays empty, told as `Emptied`.
-// Anything else carried is the program's: a card on a strip that is not shown says whether it takes
-// it (`Card::welcome`), and so does the view of the pane (`View::welcome`), a row of its own or the
-// whole of it, the row or the pane lit meanwhile and the words by the pointer saying where it goes
-// (`Carriage::set_aim`); dropped, it is theirs (`receive`). Such a card, or a row that opens, under
-// it for 800 ms, filling meanwhile, opens (`follow_row_spring`, `follow_card_spring`), the words
-// saying so; a list under it at its first or last row moves, its pane showing which way
-// (`Pane::set_leaning`). A pane's strip picks and closes its cards; "+" on it is told on as
-// `CardAsked`, "Open a card" of an empty pane as `OpenAsked`, a card lifted off a strip and landed
-// as `CardLifted` and `CardLanded`, and whatever else a card tells as it is (`Told`). A focus that
-// waits for a pane to be laid out (`activate`) goes in once the workspace is. The workspace tells
-// `Joined` of every card that comes in, and `Shown` whenever which card a pane shows, the active
-// pane, the cards or the choice change.
+// The layout that shows the panes of `shape` best to a program that knows the layouts alone: its
+// own, or one of as many panes (of four, when there are more) divided along the same axis first.
+const Layout& nearest(const Shape& shape) {
+    if (const Layout* found = layout_of(shape)) return *found;
+
+    const bool across = shape.axis == Axis::horizontal;
+
+    return *layout_of(panes_of(shape) == 3 ? (across ? "left1" : "top1") : "grid4");
+}
+
+// A place in the tree of splits: the child numbered `at` of `parent`, a split or the workspace,
+// with the part it has there.
+struct Standing {
+    Node* parent;
+    std::size_t at;
+    double part;
+};
+
+// Where `one` stands.
+Standing standing(const Node& one) {
+    Standing made{one.parent(), 0, 1};
+
+    for (const Node& child : made.parent->children()) {
+        if (&child == &one) break;
+
+        ++made.at;
+    }
+
+    if (const auto* split = dynamic_cast<const Split*>(made.parent)) made.part = split->part(one);
+
+    return made;
+}
+
+// Puts `one` at `where`, which what stood there has left.
+void stand(const Standing& where, std::shared_ptr<Node> one) {
+    Node& made = where.parent->children().insert(where.at, std::move(one));
+
+    made.set_share(Share{1, 0});
+
+    if (auto* split = dynamic_cast<Split*>(where.parent)) split->set_part(made, where.part);
+}
+
+// Adds to `into` the parts of the splits of `shape`, each split's after those of the split holding
+// it.
+void gather_parts(const Shape& shape, json::Value& into) {
+    for (const double one : shape.parts) into.push(one);
+
+    for (const Shape& kid : shape.kids) gather_parts(kid, into);
+}
+
+}
+
+// A workspace, in the class "workspace": the panes over the whole of its room, divided by splits
+// into one of the layouts or in any other way, each holding its own cards and showing one of them,
+// in the language of `words`. A press of a mouse button in a pane makes it the active one, as a
+// focus moved there by the mouse does; while panes are being chosen (`choose`) it chooses the pane
+// instead ("+" on its strip asking for a new card). A card carried over a pane is taken by it where
+// a drop changes something: dropped on a gap of its strip it goes there, dropped on another pane's
+// view it goes to the end of that pane's cards, the words by the pointer naming the pane; dropped
+// near an edge of a pane large enough, it gets a pane of its own there, the pane divided in half
+// (`Pane::edge_at`). A pane its last card leaves is told (`Emptied`) and goes, its room back to the
+// panes it shared it with; the only pane stays empty. Anything else carried is the program's: a
+// card on a strip that is not shown says whether it takes it (`Card::welcome`), and so does the
+// view of the pane (`View::welcome`), a row of its own or the whole of it, the row or the pane lit
+// meanwhile and the words by the pointer saying where it goes (`Carriage::set_aim`); dropped, it is
+// theirs (`receive`). Such a card, or a row that opens, under it for 800 ms, filling meanwhile,
+// opens (`follow_row_spring`, `follow_card_spring`), the words saying so; a list under it at its
+// first or last row moves, its pane showing which way (`Pane::set_leaning`). A pane's strip picks
+// and closes its cards; "+" on it is told on as `CardAsked`, "Open a card" of an empty pane as
+// `OpenAsked`, a card lifted off a strip and landed as `CardLifted` and `CardLanded`, and whatever
+// else a card tells as it is (`Told`). A focus that waits for a pane to be laid out (`activate`)
+// goes in once the workspace is. The workspace tells `Joined` of every card that comes in, and
+// `Shown` whenever which card a pane shows, the active pane, the cards or the choice change.
 Workspace::Workspace(std::shared_ptr<const Words> words) : words_(std::move(words)) {
     set_classes({"workspace"});
     set_share(Share{1, roomy});
@@ -97,6 +167,8 @@ Workspace::Workspace(std::shared_ptr<const Words> words) : words_(std::move(word
         Phase::capture));
 
     hooks_.add(on<Arranged>([this](Arranged&) {
+        release();
+
         const std::shared_ptr<Node> waiting = focusing_.lock();
 
         focusing_.reset();
@@ -128,8 +200,8 @@ void Workspace::take_over(DragOver& what) {
     if (const auto* carried = dynamic_cast<const CardCarried*>(what.carried.get()); pane != nullptr && carried != nullptr) {
         if (const std::shared_ptr<Card> card = carried->card.lock()) {
             aim = pane->aim_at(what.screen, *card);
-            told.taken = aim ? aim->slot.has_value() : pane_of(*card) != pane;
-            told.where = words_->to_pane(pane->number());
+            told.taken = aim ? aim->slot || aim->edge : pane_of(*card) != pane;
+            told.where = aim && aim->edge ? words_->to_new_pane(*aim->edge) : words_->to_pane(pane->number());
         }
     } else if (pane != nullptr && what.carried != nullptr) {
         if (const std::optional<std::size_t> card = hidden_at(*pane, what.screen)) {
@@ -165,16 +237,11 @@ void Workspace::take_over(DragOver& what) {
     if (told.taken) what.accept(pane->taker());
 }
 
-// Holds `decks` in panes laid out as the layout called `layout` says, one deck a pane, and the
-// splits in `parts` when they fit. A layout of another name, a count of decks other than its
-// panes', throws std::invalid_argument; a deck without cards leaves its pane empty. The first pane
+// Holds `decks` in panes laid out as `shape` says, one deck a pane. A count of decks other than its
+// panes' throws std::invalid_argument; a deck without cards leaves its pane empty. The first pane
 // becomes the active one.
-void Workspace::hold(std::vector<Deck> decks, std::string_view layout, std::vector<double> parts) {
-    const Layout* found = layout_of(layout);
-
-    if (found == nullptr) throw std::invalid_argument{"workspace::Workspace::hold: no layout \"" + std::string{layout} + "\""};
-
-    if (decks.size() != panes_of(found->shape)) throw std::invalid_argument{"workspace::Workspace::hold: not a deck a pane"};
+void Workspace::hold(std::vector<Deck> decks, const Shape& shape) {
+    if (decks.size() != panes_of(shape)) throw std::invalid_argument{"workspace::Workspace::hold: not a deck a pane"};
 
     choice_.reset();
 
@@ -188,7 +255,8 @@ void Workspace::hold(std::vector<Deck> decks, std::string_view layout, std::vect
     }
 
     active_ = made.front()->weak_from_this();
-    place(std::move(made), found->id, parts);
+    heard_.clear();
+    place(made, shape);
 
     for (Card* one : cards()) join(*one);
 
@@ -227,9 +295,10 @@ void Workspace::join(Card& card) {
     notify(told_on);
 }
 
-// Closes `card`: its pane shows the card before it (after it, for the first), or nothing when it
-// was the pane's only one (`take_out`). A busy card (`Card::busy`) stays, told on as `CloseHeld`,
-// unless `anyway`. False for a card in no pane, and for one that stays.
+// Closes `card`: its pane shows the card before it (after it, for the first), or goes when it was
+// its only one (`fold`), the pane active last before it then active in its place. A busy card
+// (`Card::busy`) stays, told on as `CloseHeld`, unless `anyway`. False for a card in no pane, and
+// for one that stays.
 bool Workspace::close(Card& card, bool anyway) {
     Pane* pane = pane_of(card);
 
@@ -243,14 +312,31 @@ bool Workspace::close(Card& card, bool anyway) {
         return false;
     }
 
+    const bool was = pane == active();
+    const bool held = focused_inside();
+
     (void)take_out(*pane, card);
 
-    if (pane == active()) activate(*pane);
+    const bool folded = fold(*pane);
+
+    if (was) activate(folded ? *recent().front() : *pane);
+    else if (folded && held) activate(*active());
+    else if (folded) light(active());
 
     point_arrows();
     tell_shown();
 
     return true;
+}
+
+// Whether the focus is in one of the panes.
+bool Workspace::focused_inside() const {
+    const Document* in = document();
+
+    for (const Node* at = in != nullptr ? in->focused() : nullptr; at != nullptr; at = at->parent())
+        if (at == this) return true;
+
+    return false;
 }
 
 // Puts `made` in the place of `card` among the cards of its pane, just before it, and lets `card`
@@ -273,9 +359,9 @@ bool Workspace::replace(Card& card, std::shared_ptr<Card> made) {
 }
 
 // Moves `card` into the gap `slot` of the cards of `into` (0 before the first, the count after the
-// last; none after the last) and shows it there, the pane made active; the pane it leaves may stay
-// empty (`take_out`). Within its own pane it changes places only, the pane showing what it showed.
-// A card in no pane, and a gap where it stands already, do nothing, and false says so.
+// last; none after the last) and shows it there, the pane made active; the pane it leaves goes when
+// it was its only card (`fold`). Within its own pane it changes places only, the pane showing what
+// it showed. A card in no pane, and a gap where it stands already, do nothing, and false says so.
 bool Workspace::move(Card& card, Pane& into, std::optional<std::size_t> slot) {
     Pane* from = pane_of(card);
 
@@ -299,14 +385,80 @@ bool Workspace::move(Card& card, Pane& into, std::optional<std::size_t> slot) {
         return true;
     }
 
-    std::shared_ptr<Card> held = take_out(*from, card);
-
-    into.put(std::move(held), gap);
-    into.show(card);
+    carry_over(card, *from, into, gap);
+    (void)fold(*from);
     activate(into);
     point_arrows();
 
     return true;
+}
+
+// Takes `card` out of `from` and puts it into the gap `gap` of the cards of `into`, another pane,
+// shown there.
+void Workspace::carry_over(Card& card, Pane& from, Pane& into, std::size_t gap) {
+    into.put(take_out(from, card), gap);
+    into.show(card);
+}
+
+// Moves `card` into a new pane on the side `side` of `pane`, which is divided in half for it; the
+// new pane becomes active, and the one the card leaves goes when it was its only card (`fold`).
+// False, with nothing done, for a card in no pane, a pane too small (`Pane::divisible`), one
+// without cards, and one holding no card but `card`.
+bool Workspace::move_beside(Card& card, Pane& pane, Side side) {
+    if (pane_of(card) == nullptr || !pane.divisible(side) || pane.cards().empty() || (pane.cards().size() == 1 && pane.place_of(card))) return false;
+
+    const bool across = side == Side::left || side == Side::right;
+    const bool before = side == Side::left || side == Side::up;
+    const auto made = std::make_shared<Pane>(words_);
+    const Standing where = standing(pane);
+
+    made->hold(Deck{});
+    made->set_hints(hints_);
+
+    const std::shared_ptr<Node> old = where.parent->children().remove(pane);
+    const Shape halves{across ? Axis::horizontal : Axis::vertical, {1, 1}, {Shape{}, Shape{}}};
+
+    stand(where, built(halves, before ? std::vector<std::shared_ptr<Node>>{made, old} : std::vector<std::shared_ptr<Node>>{old, made}));
+    listen_to(*made);
+    renumber();
+
+    return move(card, *made, std::nullopt);
+}
+
+// Takes `pane` out when it holds no card and is not the only one, and says whether it did: its room
+// goes back to the panes it shared its split with, and a split left with one child gives its place
+// to that child. The pane is kept until the next layout (`release`), for it may be telling now what
+// emptied it.
+bool Workspace::fold(Pane& pane) {
+    auto* split = dynamic_cast<Split*>(pane.parent());
+
+    if (!pane.cards().empty() || split == nullptr) return false;
+
+    leaving_.push_back(std::static_pointer_cast<Pane>(split->children().remove(pane)));
+
+    if (split->children().size() == 1) {
+        const Standing where = standing(*split);
+        std::shared_ptr<Node> last = split->children().remove(*split->children().begin());
+
+        (void)where.parent->children().remove(*split);
+        stand(where, std::move(last));
+    }
+
+    renumber();
+
+    return true;
+}
+
+// Lets go of the panes that left the tree, but for one whose card is still carried: it is to hear
+// that the card landed.
+void Workspace::release() {
+    std::erase_if(leaving_, [this](const std::shared_ptr<Pane>& one) {
+        if (one->holding() != nullptr) return false;
+
+        heard_.erase(one.get());
+
+        return true;
+    });
 }
 
 // Shows `card` in its pane, which becomes active.
@@ -337,8 +489,8 @@ void Workspace::cycle(bool back) {
 // Lays the panes out as the layout called `layout` says (another name does nothing), its cell
 // `chosen` picked by the person (see `seated`): the panes there were keep their cards and sit in
 // their cells in order; a new pane is empty; the cards of the panes past the layout's join the
-// chosen cell's pane, after its own. The active pane stays active while it stays; when it goes,
-// the pane its cards joined is, showing the card it showed.
+// chosen cell's pane, after its own. The active pane stays active while it stays; when it goes, the
+// pane its cards joined is, showing the card it showed.
 void Workspace::lay(std::string_view layout, std::optional<std::size_t> chosen) {
     const Layout* found = layout_of(layout);
 
@@ -374,9 +526,16 @@ void Workspace::lay(std::string_view layout, std::optional<std::size_t> chosen) 
 
     const bool stays = std::find_if(made.begin(), made.end(), [was](const std::shared_ptr<Pane>& one) { return one.get() == was; }) != made.end();
 
-    for (Pane* one : old) (void)one->parent()->children().remove(*one);
+    for (Pane* one : old) {
+        const auto taken = std::static_pointer_cast<Pane>(one->parent()->children().remove(*one));
 
-    place(std::move(made), found->id, {});
+        if (std::find(made.begin(), made.end(), taken) != made.end()) continue;
+
+        taken->hold(Deck{});
+        leaving_.push_back(taken);
+    }
+
+    place(made, found->shape);
     renumber();
 
     if (!stays && taking != nullptr && showing != nullptr) taking->show(*showing);
@@ -390,8 +549,31 @@ void Workspace::lay(std::string_view layout, std::optional<std::size_t> chosen) 
     point_arrows();
 }
 
-// Every pane in the language spoken now (`Pane::reword`); when the focus was in the active pane,
-// it goes into the pane's new view.
+// Lays the panes out as `lay` does, with `card` after the cards of the pane in the cell numbered
+// `cell`, shown there, that pane made active. The layout stays the one asked for: a pane `card`
+// leaves empty waits for a card as the new ones do. False, with nothing done, for a card in no
+// pane, and for a layout or a cell there is not.
+bool Workspace::lay_for(Card& card, std::string_view layout, std::size_t cell) {
+    const Layout* found = layout_of(layout);
+
+    if (found == nullptr || cell >= panes_of(found->shape) || pane_of(card) == nullptr) return false;
+
+    lay(layout);
+
+    Pane& from = *pane_of(card);
+    Pane& into = *panes()[cell];
+
+    if (&from == &into) into.show(card);
+    else carry_over(card, from, into, into.cards().size());
+
+    activate(into);
+    point_arrows();
+
+    return true;
+}
+
+// Every pane in the language spoken now (`Pane::reword`); when the focus was in the active pane, it
+// goes into the pane's new view.
 void Workspace::reword() {
     const Document* in = document();
     Pane* now = active();
@@ -609,14 +791,27 @@ void Workspace::give_up_choice() {
     tell_shown();
 }
 
-// The workspace as the layout keeps it: its version (`layout_version`), the layout, pane after pane
-// its lasting cards' records (not those that cannot come back, `Card::lasting`) and the place among
-// them of the card it shows (the first when that one does not last), the number of the active pane,
-// and the parts of the splits, each split's after those of the split holding it.
+// How the panes divide the room now.
+Shape Workspace::shape() const { return children().empty() ? Shape{} : shape_of(*children().begin()); }
+
+// The id of the layout the panes stand in, whatever room each has; empty for none of them.
+std::string Workspace::layout() const {
+    const Layout* found = layout_of(shape());
+
+    return found != nullptr ? found->id : std::string{};
+}
+
+// The workspace as the layout keeps it: its version (`layout_version`), how the panes divide the
+// room (`tree`), pane after pane its lasting cards' records (not those that cannot come back,
+// `Card::lasting`) and the place among them of the card it shows (the first when that one does not
+// last), and the number of the active pane. For a program that reads only version 1, which knows
+// the layouts alone, also the one nearest (`nearest`) and, when the panes stand in it, the parts of
+// its splits: such a program shows every card, and leaves a layout of a newer version as it is.
 json::Value Workspace::saved() const {
     json::Value made = json::Value::object();
     json::Value decks = json::Value::array();
     json::Value parts = json::Value::array();
+    const Shape divided = shape();
     const std::vector<Pane*> all = panes();
     const auto at = std::find(all.begin(), all.end(), active());
 
@@ -639,15 +834,11 @@ json::Value Workspace::saved() const {
         decks.push(std::move(deck));
     }
 
-    std::vector<Split*> found;
-
-    for (Node& child : children()) gather_splits(child, found);
-
-    for (Split* split : found)
-        for (const Node& child : split->children()) parts.push(split->part(child));
+    if (layout_of(divided) != nullptr) gather_parts(flattened(divided), parts);
 
     made.put("version", layout_version);
-    made.put("layout", layout_);
+    made.put("tree", written_tree(divided));
+    made.put("layout", nearest(divided).id);
     made.put("panes", std::move(decks));
     made.put("active", static_cast<std::int64_t>(at == all.end() ? 1 : at - all.begin() + 1));
     made.put("parts", std::move(parts));
@@ -655,40 +846,17 @@ json::Value Workspace::saved() const {
     return made;
 }
 
-// Holds `panes` laid out as the layout called `layout` (which there is) says, in place of what it
-// held, listening to what is dropped on each; `parts` gives the parts of the splits, in the order
-// `saved` keeps them, when there are as many as the splits have children.
-void Workspace::place(std::vector<std::shared_ptr<Pane>> panes, const std::string& layout, const std::vector<double>& parts) {
-    for (const std::shared_ptr<Pane>& one : panes) one->set_hints(hints_);
-
-    const Layout& found = *layout_of(layout);
-    std::vector<std::shared_ptr<Node>> nodes(panes.begin(), panes.end());
-
-    heard_.clear();
+// Holds `panes`, standing nowhere, laid out as `shape` says, in place of what it held, listening to
+// what each tells.
+void Workspace::place(const std::vector<std::shared_ptr<Pane>>& panes, const Shape& shape) {
     children().clear();
-    (void)children().add(built(found.shape, nodes));
-    layout_ = layout;
+    (void)children().add(built(shape, std::vector<std::shared_ptr<Node>>(panes.begin(), panes.end())));
 
-    std::vector<Split*> held;
-
-    for (Node& child : children()) gather_splits(child, held);
-
-    std::size_t many = 0;
-
-    for (Split* split : held) many += split->children().size();
-
-    if (many == parts.size()) {
-        std::size_t next = 0;
-
-        for (Split* split : held)
-            for (Node& child : split->children()) {
-                const double part = parts[next++];
-
-                split->set_part(child, part > 0 ? part : 1);
-            }
+    for (const std::shared_ptr<Pane>& one : panes) {
+        one->set_hints(hints_);
+        heard_.erase(one.get());
+        listen_to(*one);
     }
-
-    for (const std::shared_ptr<Pane>& one : panes) listen_to(*one);
 }
 
 // Listens to `pane`: what is dropped on it, its strip picking, closing, lifting and landing cards,
@@ -721,9 +889,10 @@ void Workspace::renumber() {
 }
 
 // What was dropped on `onto`: a card carried to its strip goes into the gap aimed at; one carried
-// to its view goes to the end of its cards, unless it is the pane's own. Anything else goes to the
-// card not shown it fell on on the strip when that takes it, else to the view when it takes it
-// still where it was lit: by the row it fell on, or by the whole of it.
+// near an edge gets a pane of its own there (`move_beside`); one carried to its view goes to the
+// end of its cards, unless it is the pane's own. Anything else goes to the card not shown it fell
+// on on the strip when that takes it, else to the view when it takes it still where it was lit: by
+// the row it fell on, or by the whole of it.
 void Workspace::take_drop(Pane& onto, const Dropped& what) {
     const bool receiving = onto.receiving();
     const std::optional<Pane::Aim> aim = onto.aimed();
@@ -737,7 +906,8 @@ void Workspace::take_drop(Pane& onto, const Dropped& what) {
         if (card == nullptr) return;
 
         if (aim) {
-            if (aim->slot) (void)move(*card, onto, aim->slot);
+            if (aim->edge) (void)move_beside(*card, onto, *aim->edge);
+            else if (aim->slot) (void)move(*card, onto, aim->slot);
         } else if (pane_of(*card) != &onto) {
             (void)move(*card, onto, std::nullopt);
         }
@@ -778,6 +948,8 @@ void Workspace::lift(Card& card) {
 // told on as `CardLanded`.
 void Workspace::land() {
     for (Pane* one : panes()) one->set_holding(nullptr);
+
+    for (const std::shared_ptr<Pane>& one : leaving_) one->set_holding(nullptr);
 
     clear_aims();
     give_up_choice();
@@ -912,7 +1084,8 @@ void Workspace::tick(Timer& self) {
     if (Document* in = document()) in->follow_shift();
 }
 
-// Takes `card` out of `pane` and gives it; when that leaves the pane empty, it is told (`Emptied`).
+// Takes `card` out of `pane` and gives it; when that leaves the pane empty, it is told (`Emptied`),
+// before the pane goes (`fold`).
 std::shared_ptr<Card> Workspace::take_out(Pane& pane, Card& card) {
     std::shared_ptr<Card> made = pane.take(card);
 

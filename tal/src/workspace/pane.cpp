@@ -1,6 +1,7 @@
 #include "tal/workspace.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <stdexcept>
 #include <string_view>
@@ -10,6 +11,8 @@
 #include "tal/style.hpp"
 #include "tal/surface.hpp"
 #include "tal/text.hpp"
+
+#include "shapes.hpp"
 
 namespace tal::workspace {
 
@@ -44,6 +47,20 @@ std::string clipped(std::string_view text, int columns, text::Rendering how) {
     return made + "…";
 }
 
+// The half of `room` on its side `side`.
+Area half_of(Area room, Side side) {
+    const Size half{room.size.wide / 2, room.size.high / 2};
+
+    switch (side) {
+        case Side::left: return Area{room.at, {half.wide, room.size.high}};
+        case Side::right: return Area{{room.at.x + room.size.wide - half.wide, room.at.y}, {half.wide, room.size.high}};
+        case Side::up: return Area{room.at, {room.size.wide, half.high}};
+        case Side::down: return Area{{room.at.x, room.at.y + room.size.high - half.high}, {room.size.wide, half.high}};
+    }
+
+    return room;
+}
+
 // `words` in the middle of the row `y` of `onto`, a space on either side, in the look `look`.
 void draw_centered(Canvas& onto, int y, const std::string& words, const Look& look, text::Rendering how) {
     const std::string said = "  " + clipped(words, onto.size().wide - 6, how) + "  ";
@@ -55,21 +72,31 @@ void draw_centered(Canvas& onto, int y, const std::string& words, const Look& lo
 
 // The veil over a pane while a pane is being chosen, in the class "target" ("target here" for the
 // pane the choice keeps things in; a veil in the skin, the view's letters staying in its look),
-// with what choosing the pane does in the middle (the part "words"). Under the pointer it is in
-// the state `hover`; taking a card carried, in `drag`. The pane places it only while it has a
-// target.
+// with what choosing the pane does in the middle (the part "words"). Under the pointer it is in the
+// state `hover`; taking a card carried, in `drag`. The pane places it only while it has a target. A
+// second one, `half`, stands over the half of the pane that a card carried over its edge would get
+// as a pane of its own, with the words for that (`Words::make_pane`); the first one says nothing
+// then.
 class Pane::Mark : public Node {
 public:
-    // A veil in the class "target".
-    Mark() { set_classes({"target"}); }
+    // A veil in the class "target", over the whole pane or over a `half` of it.
+    explicit Mark(bool half) : fresh_(half) { set_classes({"target"}); }
 
 protected:
     // The words.
     void paint(Canvas& onto) const override {
         const auto* pane = dynamic_cast<const Pane*>(parent());
 
-        if (pane != nullptr && pane->target()) draw_centered(onto, onto.size().high / 2, pane->target()->words, look("words"), rendering());
+        if (pane == nullptr) return;
+
+        const bool halved = pane->aimed() && pane->aimed()->edge;
+
+        if (fresh_ && halved) draw_centered(onto, onto.size().high / 2, pane->words_->make_pane(), look("words"), rendering());
+        else if (!fresh_ && !halved && pane->target()) draw_centered(onto, onto.size().high / 2, pane->target()->words, look("words"), rendering());
     }
+
+private:
+    bool fresh_;
 };
 
 // A pane, in the class "pane": a frame whose top edge holds the strip of the pane's cards, and
@@ -97,7 +124,8 @@ Pane::Pane(std::shared_ptr<const Words> words) : words_(std::move(words)), open_
     add_class("pane");
     set_share(Share{1, 0});
     opener_ = &children().add<Button>(open_);
-    mark_ = &children().add<Mark>();
+    mark_ = &children().add<Mark>(false);
+    half_ = &children().add<Mark>(true);
 
     hooks_.add(open_->on<Run>([this](Run&) {
         OpenAsked asked{*this};
@@ -111,7 +139,7 @@ Pane::Pane(std::shared_ptr<const Words> words) : words_(std::move(words)), open_
         if (!what.taken()) answer_strip(what);
     }));
 
-    hooks_.add(mark_->on<Dropped>([this](Dropped& what) { notify(what); }));
+    for (Mark* one : {mark_, half_}) hooks_.add(one->on<Dropped>([this](Dropped& what) { notify(what); }));
 }
 
 // Holds the cards of `deck` (none missing, else std::invalid_argument; none at all leaves the pane
@@ -232,8 +260,16 @@ void Pane::set_active(bool on) { set_state(State::current, on); }
 // things here), or none.
 void Pane::set_target(std::optional<Target> one) {
     target_ = std::move(one);
-    mark_->set_classes(target_ && target_->here ? std::vector<std::string>{"target", "here"} : std::vector<std::string>{"target"});
+    dress_mark();
     relayout();
+}
+
+// The classes of the veil: "here" is left out while a card is over an edge of the pane, so that the
+// half it would get stands out.
+void Pane::dress_mark() {
+    const bool here = target_ && target_->here && !(aim_ && aim_->edge);
+
+    mark_->set_classes(here ? std::vector<std::string>{"target", "here"} : std::vector<std::string>{"target"});
 }
 
 // Whether the view of the pane as a whole takes what is carried over it (`View::welcome`).
@@ -248,8 +284,8 @@ void Pane::set_note(std::string said) {
     repaint();
 }
 
-// Which way the list of the view moves under something carried: down (true), up, or none; the
-// arrow at that end of the bar shows it.
+// Which way the list of the view moves under something carried: down (true), up, or none; the arrow
+// at that end of the bar shows it.
 void Pane::set_leaning(std::optional<bool> down) {
     if (down == leaning_) return;
 
@@ -287,24 +323,33 @@ void Pane::tell_landed() {
     notify(told);
 }
 
-// What a card carried over the strip would do there (`aim_at`), shown on it: the gap it would go
-// into marked ▌ (the part "slot"); none off the strip.
+// What a card carried over the pane would do there (`aim_at`), shown on it: the gap of the strip it
+// would go into marked ▌ (the part "slot"), or the half it would get lit; none elsewhere.
 void Pane::aim(std::optional<Aim> one) {
     if (one == aim_) return;
 
     aim_ = one;
-    repaint();
+    dress_mark();
+    relayout();
 }
 
-// What the card `carried` brought to `screen`, a spot of the screen, would do on the strip: go into
-// the gap past the cards whose middle lies before the spot (the first gap on a strip without cards;
-// none where it stands already, the gaps on either side of it). None off the strip.
+// What the card `carried` brought to `screen`, a spot of the screen, would do there. On the strip:
+// go into the gap past the cards whose middle lies before the spot (the first gap on a strip
+// without cards; none where it stands already, the gaps on either side of it). Near an edge
+// (`edge_at`): get a pane of its own there. None over the rest of the pane.
 std::optional<Pane::Aim> Pane::aim_at(Spot screen, const Card& carried) const {
     const std::optional<Spot> here = local(screen);
 
-    if (!here || here->y != 0) return std::nullopt;
+    if (!here) return std::nullopt;
 
     Aim made;
+
+    if (here->y != 0) {
+        made.edge = edge_at(*here, carried);
+
+        return made.edge ? std::optional<Aim>{made} : std::nullopt;
+    }
+
     std::optional<std::size_t> slot;
 
     if (cards_.empty()) slot = 0;
@@ -326,9 +371,48 @@ std::optional<Pane::Aim> Pane::aim_at(Spot screen, const Card& carried) const {
     return made;
 }
 
-// The node that takes what is carried over the pane: the veil of a choice while it shows (which is
-// lit so), else the pane.
-Node& Pane::taker() { return target_ ? static_cast<Node&>(*mark_) : *this; }
+// The edge of the pane under `here`, a spot counted from its corner, that would give `carried` a
+// pane of its own: the nearest, within a quarter of the way across the pane or down it under the
+// strip, of those along which the pane can be divided (`divisible`). None for a pane without cards,
+// and for one holding no card but `carried`.
+std::optional<Side> Pane::edge_at(Spot here, const Card& carried) const {
+    struct Way {
+        Side side;
+        int off;
+        int length;
+    };
+
+    if (cards_.empty() || (cards_.size() == 1 && place_of(carried))) return std::nullopt;
+
+    const int wide = area().size.wide;
+    const int high = area().size.high - 1;
+    const std::array<Way, 4> ways{Way{Side::left, here.x, wide}, Way{Side::right, wide - 1 - here.x, wide}, Way{Side::up, here.y - 1, high}, Way{Side::down, high - here.y, high}};
+    const Way* best = nullptr;
+
+    for (const Way& one : ways) {
+        if (one.off < 0 || one.off * 4 >= one.length || !divisible(one.side)) continue;
+
+        if (best == nullptr || one.off * best->length < best->off * one.length) best = &one;
+    }
+
+    return best != nullptr ? std::optional<Side>{best->side} : std::nullopt;
+}
+
+// Whether the pane, as large as it stands, can be divided for a new one on its side `side`: each
+// half keeps the room a pane has at least.
+bool Pane::divisible(Side side) const {
+    const Size whole = area().size;
+
+    return side == Side::left || side == Side::right ? whole.wide >= 2 * least_wide : whole.high >= 2 * least_high;
+}
+
+// The node that takes what is carried over the pane, which is lit so: the half a card would get
+// while it is over an edge, the veil of a choice while it shows, else the pane.
+Node& Pane::taker() {
+    if (aim_ && aim_->edge) return *half_;
+
+    return target_ ? static_cast<Node&>(*mark_) : *this;
+}
 
 // The card of the strip under `screen`, a spot of the screen; none off the cards.
 std::optional<std::size_t> Pane::card_at(Spot screen) const {
@@ -350,7 +434,8 @@ bool Pane::adding_at(Spot screen) const {
 Size Pane::measure(Limits room) const { return view_ != nullptr ? view_->measured(room) : Size{0, 0}; }
 
 // The view over the whole inside (or, without one, "Open a card" in the middle with the hints under
-// it), the veil over it while it shows; the strip scrolled to the shown card when that changed.
+// it), the veil over it while it shows, and over that the half a card over an edge would get; the
+// strip scrolled to the shown card when that changed.
 void Pane::arrange(Area inside) {
     const Area none{inside.at, {0, 0}};
 
@@ -380,6 +465,7 @@ void Pane::arrange(Area inside) {
 
     opener_->place(view_ == nullptr ? Area{middle, button} : none);
     mark_->place(target_ ? inside : none);
+    half_->place(aim_ && aim_->edge ? half_of(inside, *aim_->edge) : none);
     hinted_at_ = middle.y + button.high + 1 - inside.at.y;
 }
 
@@ -471,8 +557,8 @@ void Pane::outline(Canvas& box) const {
     }
 }
 
-// The hints under "Open a card" while there is no view, each in the middle of its row, a row
-// below the button.
+// The hints under "Open a card" while there is no view, each in the middle of its row, a row below
+// the button.
 void Pane::paint(Canvas& onto) const {
     if (view_ != nullptr || hints_.empty()) return;
 

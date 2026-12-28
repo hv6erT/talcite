@@ -16,6 +16,7 @@
 #include "tal/event.hpp"
 #include "tal/geometry.hpp"
 #include "tal/json.hpp"
+#include "tal/layouts.hpp"
 #include "tal/node.hpp"
 
 namespace tal::workspace {
@@ -60,6 +61,7 @@ class Pane : public Node {
 public:
     struct Aim {
         std::optional<std::size_t> slot;
+        std::optional<Side> edge;
 
         friend bool operator==(const Aim&, const Aim&) = default;
     };
@@ -133,6 +135,8 @@ public:
 
     [[nodiscard]] std::optional<Aim> aim_at(Spot screen, const Card& carried) const;
 
+    [[nodiscard]] bool divisible(Side side) const;
+
     [[nodiscard]] bool adding_at(Spot screen) const;
 
     [[nodiscard]] std::optional<std::size_t> card_at(Spot screen) const;
@@ -191,6 +195,10 @@ private:
 
     [[nodiscard]] std::optional<Piece> piece_at(Spot screen) const;
 
+    [[nodiscard]] std::optional<Side> edge_at(Spot here, const Card& carried) const;
+
+    void dress_mark();
+
     void set_view();
 
     void listen();
@@ -214,6 +222,7 @@ private:
     Button* opener_ = nullptr;
     std::shared_ptr<Action> open_;
     Mark* mark_ = nullptr;
+    Mark* half_ = nullptr;
     std::size_t number_ = 0;
     std::optional<Target> target_;
     bool receiving_ = false;
@@ -230,8 +239,6 @@ private:
     std::vector<Hook> heard_;
     Hooks hooks_;
 };
-
-enum class Side { left, right, up, down };
 
 struct CloseHeld : Event {
     explicit CloseHeld(Card& one) : card(one) {}
@@ -296,7 +303,7 @@ class Workspace : public Node {
 public:
     explicit Workspace(std::shared_ptr<const Words> words);
 
-    void hold(std::vector<Deck> decks, std::string_view layout, std::vector<double> parts = {});
+    void hold(std::vector<Deck> decks, const Shape& shape);
 
     [[nodiscard]] std::vector<Card*> cards() const;
 
@@ -306,6 +313,8 @@ public:
 
     bool move(Card& card, Pane& into, std::optional<std::size_t> slot);
 
+    bool move_beside(Card& card, Pane& pane, Side side);
+
     bool replace(Card& card, std::shared_ptr<Card> made);
 
     void pick(Card& card);
@@ -314,7 +323,11 @@ public:
 
     void lay(std::string_view layout, std::optional<std::size_t> chosen = std::nullopt);
 
-    [[nodiscard]] const std::string& layout() const { return layout_; }
+    bool lay_for(Card& card, std::string_view layout, std::size_t cell);
+
+    [[nodiscard]] std::string layout() const;
+
+    [[nodiscard]] Shape shape() const;
 
     [[nodiscard]] std::vector<Pane*> panes() const;
 
@@ -359,7 +372,13 @@ private:
         Timer timer;
     };
 
-    void place(std::vector<std::shared_ptr<Pane>> panes, const std::string& layout, const std::vector<double>& parts);
+    void place(const std::vector<std::shared_ptr<Pane>>& panes, const Shape& shape);
+
+    bool fold(Pane& pane);
+
+    void release();
+
+    [[nodiscard]] bool focused_inside() const;
 
     void listen_to(Pane& pane);
 
@@ -374,6 +393,8 @@ private:
     void lift(Card& card);
 
     std::shared_ptr<Card> take_out(Pane& pane, Card& card);
+
+    void carry_over(Card& card, Pane& from, Pane& into, std::size_t gap);
 
     void land();
 
@@ -402,10 +423,10 @@ private:
     void tell_shown();
 
     std::shared_ptr<const Words> words_;
-    std::string layout_;
     std::weak_ptr<Node> active_;
     std::weak_ptr<Node> focusing_;
     std::map<const Pane*, Hooks> heard_;
+    std::vector<std::shared_ptr<Pane>> leaving_;
     Spot over_;
     std::vector<std::weak_ptr<Node>> recent_;
     std::shared_ptr<const Choice> choice_;
@@ -448,13 +469,12 @@ private:
 
 struct Arrangement {
     std::vector<Deck> decks;
-    std::string layout;
+    Shape shape;
     std::size_t active = 1;
-    std::vector<double> parts;
     bool newer = false;
 };
 
-inline constexpr std::int64_t layout_version = 1;
+inline constexpr std::int64_t layout_version = 2;
 
 class CardSource {
 public:

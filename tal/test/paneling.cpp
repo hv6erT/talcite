@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -61,6 +62,19 @@ public:
     [[nodiscard]] std::string already_here() const override { return "Here already"; }
 
     [[nodiscard]] std::string to_pane(std::size_t number) const override { return "pane " + std::to_string(number); }
+
+    [[nodiscard]] std::string make_pane() const override { return "New pane"; }
+
+    [[nodiscard]] std::string to_new_pane(tal::workspace::Side side) const override {
+        switch (side) {
+            case tal::workspace::Side::left: return "a new pane, left";
+            case tal::workspace::Side::right: return "a new pane, right";
+            case tal::workspace::Side::up: return "a new pane, up";
+            case tal::workspace::Side::down: return "a new pane, down";
+        }
+
+        return {};
+    }
 
     [[nodiscard]] std::string to_layouts() const override { return "layouts"; }
 
@@ -252,15 +266,15 @@ std::vector<std::string> titles(const Pane& pane) {
     return made;
 }
 
-// Two panes side by side, each 42 wide, on a screen 84 by 12: a, b and c on the left, d on the
-// right; and a node of no width that lifts.
+// Two panes side by side over `screen`, each 42 wide and 12 high unless it says otherwise: a, b and
+// c on the left, d on the right; and a node of no width that lifts.
 struct Shown {
-    Shown() : document(scene.time()) {
+    explicit Shown(tal::Size screen = {84, 12}) : scene{{.screen = screen}}, document(scene.time()) {
         tal::Row& row = document.children().add<tal::Row>();
 
         lifter = &row.children().add<Lifter>();
         space = &row.children().add<Workspace>(words());
-        space->hold({Deck{{a, b, c}, 0}, Deck{{d}, 0}}, "cols2");
+        space->hold({Deck{{a, b, c}, 0}, Deck{{d}, 0}}, tal::workspace::layout_of("cols2")->shape);
         document.set_sheet(tal::StyleSheet::parsed(R"({"rules": [{"select": "pane", "style": {"border": "thin"}}], "glyphs": {"pane.thumb": "#", "pane.up": "^", "pane.down": "v", "bin.sign": "x"}})"));
         scene.show(document);
         scene.wait(0ms);
@@ -272,10 +286,26 @@ struct Shown {
 
     // A spot on the card `which` of the strip of `pane`.
     [[nodiscard]] static Spot tab(const Pane& pane, std::size_t which) {
-        for (int x = 0; x < 84; ++x)
+        for (int x = 0; x < 200; ++x)
             if (pane.card_at(Spot{x, 0}) == std::optional<std::size_t>{which}) return Spot{x + 1, 0};
 
         return Spot{-1, -1};
+    }
+
+    // Presses at `from` and carries what it lifts to `to`; what the words by the pointer say there.
+    std::string carry(Spot from, Spot to) {
+        document.mouse(Press::down, MouseButton::left, from);
+        document.mouse(Press::move, MouseButton::left, Spot{from.x, 5});
+
+        return over(to);
+    }
+
+    // Moves what is carried to `to`; what the words by the pointer say there.
+    std::string over(Spot to) {
+        document.mouse(Press::move, MouseButton::left, to);
+        scene.wait(0ms);
+
+        return document.carried() != nullptr ? document.carried()->said() : std::string{};
     }
 
     // Carries with the mouse from `from` to `to`, letting go there.
@@ -287,7 +317,7 @@ struct Shown {
         scene.wait(0ms);
     }
 
-    Scene scene{{.screen = {84, 12}}};
+    Scene scene;
     Document document;
     std::shared_ptr<Notes> a = std::make_shared<Notes>("a");
     std::shared_ptr<Notes> b = std::make_shared<Notes>("b");
@@ -336,7 +366,7 @@ TRIAL("Workspace: the strip of a pane") {
 }
 
 // A busy card stays when it is asked to close, and says so; closed anyway, or closing by its own
-// word, it goes; its pane is told empty with the last of its cards, and stays.
+// word, it goes; its pane is told empty with the last of its cards, and goes; the only pane stays.
 TRIAL("Workspace: cards close") {
     Shown here;
     int held = 0;
@@ -348,10 +378,10 @@ TRIAL("Workspace: cards close") {
     OUGHT(!here.space->close(*here.d));
     SAME(held, 1);
     OUGHT(here.space->close(*here.d, true));
-    OUGHT(here.right().cards().empty());
     SAME(last, std::vector<std::string>{"d"});
+    SAME(here.space->panes().size(), std::size_t{1});
     here.scene.wait(0ms);
-    OUGHT(here.scene.where("Open").has_value());
+    SAME(here.left().area().size.wide, 84);
 
     const std::weak_ptr<Card> gone = here.c;
 
@@ -359,6 +389,169 @@ TRIAL("Workspace: cards close") {
     here.scene.wait(0ms);
     SAME(titles(here.left()), (std::vector<std::string>{"a", "b"}));
     OUGHT(gone.expired());
+
+    (void)here.space->close(*here.a);
+    (void)here.space->close(*here.b);
+    here.scene.wait(0ms);
+    SAME(here.space->panes().size(), std::size_t{1});
+    OUGHT(here.left().cards().empty() && here.scene.where("Open").has_value());
+    SAME(last, (std::vector<std::string>{"d", "b"}));
+}
+
+namespace {
+
+// The splits and the widths of the panes of `space`, in order, as text: "[30 [15 15]]" a split
+// across of a pane 30 wide and a split across of two, "(…)" a split down.
+std::string divided(const Workspace& space) {
+    std::vector<Pane*> panes = space.panes();
+    std::size_t next = 0;
+
+    const std::function<std::string(const tal::workspace::Shape&)> said = [&](const tal::workspace::Shape& shape) {
+        if (!shape.axis) return std::to_string(panes.at(next++)->area().size.wide);
+
+        const bool across = shape.axis == tal::Axis::horizontal;
+        std::string made = across ? "[" : "(";
+
+        for (const tal::workspace::Shape& kid : shape.kids) made += (made.size() > 1 ? " " : "") + said(kid);
+
+        return made + (across ? "]" : ")");
+    };
+
+    return said(space.shape());
+}
+
+}
+
+// A card carried near an edge of a pane gets a pane of its own there: within a quarter of the way
+// from the edge, under the strip, the nearest edge; the half it would get says so. Elsewhere it
+// goes to the pane as ever, and Esc changes nothing.
+TRIAL("Workspace: a new pane at an edge") {
+    Shown here{{120, 24}};
+
+    SAME(here.carry(Shown::tab(here.left(), 0), Spot{118, 8}), std::string{"a → a new pane, right"});
+    SAME(here.document.carried()->tone(), std::string{"target"});
+    OUGHT(here.scene.where("New pane").has_value() && here.scene.where("New pane")->x > 90);
+    OUGHT(!here.scene.where("Move here").has_value() && here.scene.where("Here already").has_value());
+
+    SAME(here.over(Spot{105, 12}), std::string{"a → a new pane, right"});
+    SAME(here.over(Spot{104, 12}), std::string{"a → pane 2"});
+    OUGHT(!here.scene.where("New pane").has_value() && here.scene.where("Move here").has_value());
+    SAME(here.over(Spot{75, 12}), std::string{"a → pane 2"});
+    SAME(here.over(Spot{74, 12}), std::string{"a → a new pane, left"});
+    SAME(here.over(Spot{90, 6}), std::string{"a → a new pane, up"});
+    SAME(here.over(Spot{90, 7}), std::string{"a → pane 2"});
+    SAME(here.over(Spot{90, 17}), std::string{"a → pane 2"});
+    SAME(here.over(Spot{90, 18}), std::string{"a → a new pane, down"});
+    SAME(here.over(Spot{118, 20}), std::string{"a → a new pane, right"});
+    SAME(here.over(Spot{110, 0}), std::string{"a → pane 2"});
+
+    here.scene.press(Key{Code::escape});
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[60 60]"});
+    OUGHT(!here.scene.where("New pane").has_value() && here.space->choosing() == nullptr);
+
+    here.drag(Shown::tab(here.left(), 0), Spot{118, 12});
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[60 [30 30]]"});
+    SAME(titles(*here.space->panes()[1]), std::vector<std::string>{"d"});
+    SAME(titles(here.right()), std::vector<std::string>{"a"});
+    SAME(here.space->active(), &here.right());
+    SAME(here.right().number(), std::size_t{3});
+    SAME(here.space->layout(), std::string{"cols3"});
+    OUGHT(here.document.focused() != nullptr);
+
+    here.drag(Shown::tab(here.left(), 0), Spot{10, 2});
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[(60 60) [30 30]]"});
+
+    // On a narrower screen every pane keeps its place while there is room for all.
+    here.scene.resize({78, 24});
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[(30 30) [24 24]]"});
+    here.scene.resize({120, 24});
+    here.scene.wait(0ms);
+    SAME(titles(here.left()), std::vector<std::string>{"b"});
+    SAME(titles(*here.space->panes()[1]), std::vector<std::string>{"c"});
+    SAME(here.space->layout(), std::string{});
+}
+
+// Where no edge gives a pane: in a pane too small for two along it, in one holding no card but the
+// one carried, and in an empty one, which takes the card whole.
+TRIAL("Workspace: edges that give no pane") {
+    Shown here;
+
+    SAME(here.carry(Shown::tab(here.left(), 0), Spot{83, 5}), std::string{"a → pane 2"});
+    SAME(here.over(Spot{60, 11}), std::string{"a → a new pane, down"});
+    here.scene.press(Key{Code::escape});
+
+    SAME(here.carry(Shown::tab(here.right(), 0), Spot{60, 11}), std::string{"d"});
+    here.scene.press(Key{Code::escape});
+    OUGHT(!here.space->move_beside(*here.d, here.right(), tal::workspace::Side::down));
+    OUGHT(!here.space->move_beside(*here.a, here.right(), tal::workspace::Side::left));
+
+    Shown wide{{120, 24}};
+
+    wide.space->lay("cols2", 1);
+    wide.space->lay("one");
+    wide.space->lay("cols2", 1);
+    wide.scene.wait(0ms);
+    OUGHT(wide.right().cards().empty());
+    SAME(wide.carry(Shown::tab(wide.left(), 0), Spot{118, 12}), std::string{"a → pane 2"});
+    wide.scene.press(Key{Code::escape});
+    SAME(wide.space->panes().size(), std::size_t{2});
+}
+
+// The only card of a pane dropped elsewhere: the pane goes, and the carrying ends as any other
+// does, told once.
+TRIAL("Workspace: a pane its last card leaves goes") {
+    Shown here{{120, 24}};
+    int landed = 0;
+    const tal::Hook hook = here.space->on<tal::workspace::CardLanded>([&landed](tal::workspace::CardLanded&) { ++landed; });
+
+    here.drag(Shown::tab(here.right(), 0), Spot{30, 12});
+    SAME(landed, 1);
+    OUGHT(here.space->choosing() == nullptr);
+    SAME(divided(*here.space), std::string{"120"});
+    SAME(titles(here.left()), (std::vector<std::string>{"a", "b", "c", "d"}));
+    OUGHT(!here.left().target() && here.left().holding() == nullptr);
+
+    // Its room goes back to the pane it was divided from, and the split between them with it.
+    OUGHT(here.space->move_beside(*here.d, here.left(), tal::workspace::Side::right));
+    here.scene.wait(0ms);
+    OUGHT(here.space->move_beside(*here.c, *here.space->panes()[0], tal::workspace::Side::down));
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[(60 60) 60]"});
+
+    // The pane a card leaves for a new one goes at the same time.
+    OUGHT(here.space->move_beside(*here.c, here.right(), tal::workspace::Side::left));
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[60 [30 30]]"});
+    SAME(titles(*here.space->panes()[1]), std::vector<std::string>{"c"});
+
+    // The pane active last before is active again.
+    here.space->activate(here.left());
+    here.space->activate(here.right());
+    here.space->activate(*here.space->panes()[1]);
+    OUGHT(here.space->close(*here.c));
+    here.scene.wait(0ms);
+    SAME(here.space->active(), &here.right());
+    SAME(divided(*here.space), std::string{"[60 60]"});
+
+    // A pane that is not active goes, and the active one stays so.
+    OUGHT(here.space->move_beside(*here.b, here.left(), tal::workspace::Side::up));
+    here.space->activate(here.right());
+    OUGHT(here.space->close(*here.b));
+    here.scene.wait(0ms);
+    SAME(here.space->active(), &here.right());
+    OUGHT(here.right().view() != nullptr && here.document.focused() != nullptr);
+
+    // Of three beside each other, the others share the room as wide as they are.
+    here.space->hold({Deck{{here.a}, 0}, Deck{{here.b}, 0}, Deck{{here.c}, 0}}, tal::workspace::Shape{tal::Axis::horizontal, {2, 1, 1}, {{}, {}, {}}});
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[60 30 30]"});
+    OUGHT(here.space->close(*here.c));
+    here.scene.wait(0ms);
+    SAME(divided(*here.space), std::string{"[80 40]"});
 }
 
 // A card carried: into a gap of another strip, and onto the view of another pane, after its cards;
@@ -534,6 +727,18 @@ TRIAL("Workspace: the layouts and their gallery") {
     OUGHT(here.right().cards().empty());
     here.space->lay("one");
     SAME(titles(here.left()), (std::vector<std::string>{"a", "b", "c", "d"}));
+    OUGHT(here.space->lay_for(*here.a, "cols2", 1));
+    SAME(titles(here.right()), std::vector<std::string>{"a"});
+    SAME(here.space->active(), &here.right());
+
+    // The only card of a pane carried to another cell: the layout asked for stays, the pane empty.
+    OUGHT(here.space->lay_for(*here.a, "cols3", 2));
+    SAME(here.space->panes().size(), std::size_t{3});
+    OUGHT(here.space->panes()[1]->cards().empty());
+    SAME(titles(here.right()), std::vector<std::string>{"a"});
+    OUGHT(!here.space->lay_for(*here.a, "cols2", 2));
+    SAME(here.space->layout(), std::string{"cols3"});
+    here.space->lay("one");
     here.space->lay("nine");
     SAME(here.space->layout(), std::string{"one"});
 
@@ -543,7 +748,7 @@ TRIAL("Workspace: the layouts and their gallery") {
 
     for (const tal::workspace::Layout& one : tal::workspace::layouts()) all.push_back(one.id);
 
-    tal::workspace::Gallery& gallery = document.children().add<tal::workspace::Gallery>(words(), all, "cols2", "a");
+    tal::workspace::Gallery& gallery = document.children().add<tal::workspace::Gallery>(words(), all, "cols2", std::size_t{2}, "a");
     std::vector<std::string> picked;
     const tal::Hook hook = gallery.on<tal::workspace::LayoutPicked>([&picked](tal::workspace::LayoutPicked& what) { picked.push_back(what.layout + (what.cell ? std::to_string(*what.cell) : "")); });
 
@@ -667,7 +872,7 @@ TRIAL("Workspace: saved and read back") {
     const tal::json::Value saved = here.space->saved();
     tal::workspace::Arrangement made = tal::workspace::arranged(saved, kept);
 
-    SAME(made.layout, std::string{"cols2"});
+    SAME(tal::workspace::layout_of(made.shape)->id, std::string{"cols2"});
     SAME(made.active, std::size_t{2});
     SAME(made.decks[0].cards.size(), std::size_t{2});
     SAME(made.decks[0].cards[1]->id(), here.c->id());
@@ -675,7 +880,7 @@ TRIAL("Workspace: saved and read back") {
 
     Workspace other{words()};
 
-    other.hold(std::move(made.decks), made.layout, std::move(made.parts));
+    other.hold(std::move(made.decks), made.shape);
     other.activate(*other.panes()[1]);
     SAME(tal::json::written(other.saved()), tal::json::written(saved));
 
@@ -683,6 +888,60 @@ TRIAL("Workspace: saved and read back") {
 
     newer.put("version", tal::workspace::layout_version + 1);
     OUGHT(tal::workspace::arranged(newer, kept).newer);
+
+    // The panes divided as no layout does: the same tree and parts again, and beside them the
+    // layout nearest for a program that knows the layouts alone.
+    const tal::workspace::Shape odd{tal::Axis::vertical, {3, 1}, {tal::workspace::Shape{tal::Axis::horizontal, {1, 2}, {{}, {}}}, tal::workspace::Shape{tal::Axis::horizontal, {1, 1, 5}, {{}, {}, {}}}}};
+
+    other.hold({Deck{{here.a}, 0}, Deck{{here.b}, 0}, Deck{{here.c}, 0}, Deck{{here.d}, 0}, Deck{}}, odd);
+
+    const tal::json::Value record = other.saved();
+    tal::workspace::Arrangement again = tal::workspace::arranged(record, kept);
+
+    SAME(tal::json::written(*record.find("tree")), std::string{R"({"axis":"down","parts":[3.0,1.0],"kids":[{"axis":"across","parts":[1.0,2.0],"kids":["pane","pane"]},{"axis":"across","parts":[1.0,1.0,5.0],"kids":["pane","pane","pane"]}]})"});
+    SAME(record.find("layout")->string(), std::string{"grid4"});
+    SAME(record.find("parts")->size(), std::size_t{0});
+    other.hold(std::move(again.decks), again.shape);
+    SAME(tal::json::written(other.saved()), tal::json::written(record));
+
+    // Version 1: the layout by its name, its parts when there are as many as it has.
+    tal::workspace::Arrangement old = tal::workspace::arranged(tal::json::parsed(R"({"version": 1, "layout": "left1", "parts": [3, 1, 2, 5], "panes": [{"cards": []}, {"cards": []}, {"cards": []}]})"), kept);
+
+    SAME(old.shape.parts, (std::vector<double>{3, 1}));
+    SAME(old.shape.kids[1].parts, (std::vector<double>{2, 5}));
+    old = tal::workspace::arranged(tal::json::parsed(R"({"layout": "cols2", "parts": [3], "panes": [{"cards": []}, {"cards": []}, {"cards": [{"named": "x"}]}]})"), kept);
+    SAME(old.shape.parts, (std::vector<double>{1, 1}));
+    SAME(old.decks[1].cards.size(), std::size_t{1});
+
+    const auto with_tree = [&kept](const std::string& tree, std::size_t panes) {
+        std::string decks;
+
+        for (std::size_t one = 0; one < panes; ++one) decks += one > 0 ? R"(, {"cards": []})" : R"({"cards": []})";
+
+        return tal::workspace::arranged(tal::json::parsed(R"({"version": 2, "tree": )" + tree + R"(, "panes": [)" + decks + "]}"), kept);
+    };
+    const auto row = [](std::size_t panes) {
+        std::string parts;
+        std::string kids;
+
+        for (std::size_t one = 0; one < panes; ++one) {
+            parts += one > 0 ? ", 1" : "1";
+            kids += one > 0 ? R"(, "pane")" : R"("pane")";
+        }
+
+        return R"({"axis": "across", "parts": [)" + parts + R"(], "kids": [)" + kids + "]}";
+    };
+
+    SAME(with_tree(R"("pane")", 1).decks.size(), std::size_t{1});
+    SAME(with_tree(R"({"axis": "down", "parts": [0, "x"], "kids": ["pane", "pane"]})", 2).shape.parts, (std::vector<double>{1, 1}));
+    SAME(with_tree(row(64), 64).decks.size(), std::size_t{64});
+    THREW((void)with_tree(row(65), 65));
+    THREW((void)with_tree(row(3), 2));
+    THREW((void)with_tree(row(3), 4));
+
+    for (const char* wrong : {"null", "3", R"("panel")", R"({"axis": "across", "parts": [1], "kids": ["pane"]})", R"({"axis": "across", "parts": [1], "kids": ["pane", "pane"]})",
+                              R"({"axis": "askew", "parts": [1, 1], "kids": ["pane", "pane"]})", R"({"parts": [1, 1], "kids": ["pane", "pane"]})", R"({"axis": "down", "parts": [1, 1], "kids": ["pane", 2]})"})
+        THREW((void)with_tree(wrong, 2));
 
     for (const char* wrong : {"[]", "{}", R"({"layout": "nine", "panes": []})", R"({"layout": "one", "panes": []})", R"({"layout": "one", "panes": [{}]})", R"({"layout": "one", "panes": [{"cards": [{}]}]})", R"({"layout": 1})"})
         THREW((void)tal::workspace::arranged(tal::json::parsed(wrong), kept));
