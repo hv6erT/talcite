@@ -446,6 +446,13 @@ endif()
 add_library(tal-ui-docs STATIC src/leaves.cpp src/previewed.cpp src/webview.cpp src/written.cpp)
 target_link_libraries(tal-ui-docs PUBLIC tal-ui tal-docs)
 
+# tal-workspace: panes of cards over tal-ui: the cards and their strips, the layouts and their
+# gallery, what is carried between panes, the bin and the saved layout. It knows nothing of files or
+# of anything else a program shows on its cards.
+add_library(tal-workspace STATIC src/workspace/bin.cpp src/workspace/card.cpp src/workspace/carriage.cpp src/workspace/gallery.cpp src/workspace/layouts.cpp src/workspace/layoutsbar.cpp
+  src/workspace/pane.cpp src/workspace/saving.cpp src/workspace/view.cpp src/workspace/workspace.cpp)
+target_link_libraries(tal-workspace PUBLIC tal-ui)
+
 # tal-media: all the media at once, for a program that wants them all (images, what files say,
 # documents and their views).
 add_library(tal-media INTERFACE)
@@ -535,7 +542,7 @@ if(TALCITE_TESTS)
   # The programs the trial binaries pretend to be (pretending.cpp) are shared by every suite.
   file(GLOB TAL_TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
   add_executable(tal-test ${TAL_TEST_SOURCES} tools/generating.cpp)
-  target_link_libraries(tal-test PRIVATE tal-testing tal-scene tal-net tal-media tal-plotting)
+  target_link_libraries(tal-test PRIVATE tal-testing tal-scene tal-net tal-media tal-plotting tal-workspace)
   # The trials of the helper with the rights of an administrator start it as the person.
   add_dependencies(tal-test tal-elevated)
   # Some trials check internal parts (the console translation without VT, the generator of texts)
