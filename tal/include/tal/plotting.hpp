@@ -100,6 +100,7 @@ struct Field {
     std::size_t columns = 0;
     std::size_t rows = 0;
     std::vector<double> values;
+    std::vector<std::vector<drawing::Point>> region = {};
 
     [[nodiscard]] drawing::Point node(std::size_t column, std::size_t row) const;
 
@@ -108,7 +109,7 @@ struct Field {
 
 template <class Function>
 [[nodiscard]] Field sampled(Function&& function, const Scale& x, const Scale& y, std::size_t columns, std::size_t rows) {
-    Field made{x, y, columns, rows, {}};
+    Field made{x, y, columns, rows, {}, {}};
 
     if (columns < 2 || rows < 2) return made;
 

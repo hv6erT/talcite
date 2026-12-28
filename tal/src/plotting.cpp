@@ -320,14 +320,52 @@ namespace {
 // The most nodes a field may have: 2²⁶, half a gigabyte of values.
 constexpr std::size_t most_nodes = std::size_t{1} << 26;
 
+// The most points of the loops of its region.
+constexpr std::size_t most_bends = 65536;
+
 // Throws Trouble malformed unless `field` has two columns and two rows of nodes at least and a
-// value for each, and Trouble full past `most_nodes` nodes.
+// value for each, and every loop of its region three finite points at least; Trouble full past
+// `most_nodes` nodes or `most_bends` points of the region.
 void check_field(const Field& field) {
     if (field.columns < 2 || field.rows < 2) throw Trouble{tal::Kind::malformed, "A field of fewer than two columns or two rows."};
 
     if (field.columns > most_nodes / field.rows) throw Trouble{tal::Kind::full, "A field of more than " + std::to_string(most_nodes) + " nodes."};
 
     if (field.values.size() != field.columns * field.rows) throw Trouble{tal::Kind::malformed, "A field without a value for each of its nodes."};
+
+    std::size_t bends = 0;
+
+    for (const std::vector<Point>& loop : field.region) {
+        if (loop.size() < 3 || !std::all_of(loop.begin(), loop.end(), [](const Point& one) { return std::isfinite(one.x) && std::isfinite(one.y); }))
+            throw Trouble{tal::Kind::malformed, "A region of a field with a loop of fewer than three points or of points that are not finite."};
+
+        bends += loop.size();
+    }
+
+    if (bends > most_bends) throw Trouble{tal::Kind::full, "A region of a field of more than " + std::to_string(most_bends) + " points."};
+}
+
+// The number between `low` and `high` at the share `part` of the way, the ends weighed by it, so
+// that no difference of them overflows.
+[[nodiscard]] double between_ends(double low, double high, double part) { return low * (1 - part) + high * part; }
+
+// Where the side of a loop from `one` to `other` crosses the height `y`; none when both ends lie on
+// one side of it (an end on it counts as below).
+[[nodiscard]] std::optional<double> crossing(const Point& one, const Point& other, double y) {
+    if ((one.y > y) == (other.y > y)) return std::nullopt;
+
+    return between_ends(one.x, other.x, (y / 2 - one.y / 2) / (other.y / 2 - one.y / 2));
+}
+
+// Whether `at` lies in what `loops` enclose, by the even-odd rule: a loop inside another is a hole.
+[[nodiscard]] bool enclosed(const std::vector<std::vector<Point>>& loops, Point at) {
+    bool made = false;
+
+    for (const std::vector<Point>& loop : loops)
+        for (std::size_t side = 0; side < loop.size(); ++side)
+            if (const std::optional<double> x = crossing(loop[side], loop[(side + 1) % loop.size()], at.y); x && *x <= at.x) made = !made;
+
+    return made;
 }
 
 // The value of `field` (shaped) at the column `across` and the row `up` counted in nodes, both
@@ -366,6 +404,17 @@ void check_field(const Field& field) {
         }
 
     return std::clamp(sum / weight, least, most);
+}
+
+// The value of `field` (shaped) at `at`, x and y, whatever its region; not a number outside its
+// nodes.
+[[nodiscard]] double valued(const Field& field, Point at, bool smooth) {
+    const double last_column = static_cast<double>(field.columns - 1);
+    const double last_row = static_cast<double>(field.rows - 1);
+    const double across = field.x.placed(at.x, 0, last_column);
+    const double up = field.y.placed(at.y, 0, last_row);
+
+    return across >= 0 && across <= last_column && up >= 0 && up <= last_row ? sample(field, across, up, smooth) : std::numeric_limits<double>::quiet_NaN();
 }
 
 // A color in Oklab, Ottosson's space of perceived lightness and hue.
@@ -411,10 +460,6 @@ struct Lab {
 // The color of the bytes `red`, `green` and `blue` (sRGB).
 [[nodiscard]] Color hex(int red, int green, int blue) { return Color{static_cast<float>(red) / 255.0F, static_cast<float>(green) / 255.0F, static_cast<float>(blue) / 255.0F, 1}; }
 
-// The point between `low` and `high` at the share `part` of the way, the ends weighed by it, so
-// that no difference of them overflows.
-[[nodiscard]] double between_ends(double low, double high, double part) { return low * (1 - part) + high * part; }
-
 }
 
 // The place of the node in `column` and `row`: the columns spread over x from its low end to its
@@ -430,28 +475,25 @@ Point Field::node(std::size_t column, std::size_t row) const {
     return Point{column + 1 == columns ? x.high() : x.valued(static_cast<double>(column), 0, last_column), row + 1 == rows ? y.high() : y.valued(static_cast<double>(row), 0, last_row)};
 }
 
-// The value of the field at `at` (x and y): that of the nearest node, or, `smooth`, weighed
-// between the four around it (bilinearly, as their places lie along each scale); not a number
-// outside the field or where the nearest node has no finite value. Throws as `check_field`.
+// The value of the field at `at` (x and y): that of the nearest node, or, `smooth`, weighed between
+// the four around it (bilinearly, as their places lie along each scale); not a number outside the
+// field, or its region where it has one, or where the nearest node has no finite value. Throws as
+// `check_field`.
 double Field::value(Point at, bool smooth) const {
     check_field(*this);
 
-    const double across = x.placed(at.x, 0, static_cast<double>(columns - 1));
-    const double up = y.placed(at.y, 0, static_cast<double>(rows - 1));
-
-    if (!(across >= 0 && across <= static_cast<double>(columns - 1) && up >= 0 && up <= static_cast<double>(rows - 1))) return std::numeric_limits<double>::quiet_NaN();
-
-    return sample(*this, across, up, smooth);
+    return region.empty() || enclosed(region, at) ? valued(*this, at, smooth) : std::numeric_limits<double>::quiet_NaN();
 }
 
 // The lines of `field` at `level`, in its values, by marching squares: a cell of four nodes with
-// finite values is crossed on each side whose nodes lie one at or above the level and one below,
-// at the place between them where the level falls (weighed by the values, as the nodes lie along
-// each scale); a cell crossed on all four sides (a saddle) joins its sides so as to cut off the
-// corners on the other side of the level from the mean of its four values. The pieces are joined
-// where they meet into lines: open ones from an edge of the field or a node without a value, then
-// closed ones, whose last point is their first. None for a level that is not a number or is
-// endless, since every node then lies on one side of it. Throws as `check_field`.
+// finite values is crossed on each side whose nodes lie one at or above the level and one below, at
+// the place between them where the level falls (weighed by the values, as the nodes lie along each
+// scale); a cell crossed on all four sides (a saddle) joins its sides so as to cut off the corners
+// on the other side of the level from the mean of its four values. The pieces are joined where they
+// meet into lines: open ones from an edge of the field or a node without a value, then closed ones,
+// whose last point is their first. None for a level that is not a number or is endless, since every
+// node then lies on one side of it. The region of the field is not looked at. Throws as
+// `check_field`.
 std::vector<std::vector<Point>> contoured(const Field& field, double level) {
     check_field(field);
 
@@ -792,12 +834,44 @@ void draw_mark(Pen& pen, Mark mark, double size, Point at, const Color& ink) {
     return plot.contours.empty() ? nullptr : &plot.contours.front().field;
 }
 
-// The values of `field` that are finite numbers.
+// The values of `field` that are finite numbers; of one with a region, those of the nodes in it and
+// those it takes at the points of its edge, so that what fills the nodes beyond counts only as far
+// as it shapes the field up to the edge.
 [[nodiscard]] std::vector<double> finite_of(const Field& field) {
     std::vector<double> made;
-
-    for (const double one : field.values)
+    const auto keep = [&made](double one) {
         if (std::isfinite(one)) made.push_back(one);
+    };
+
+    if (field.region.empty()) {
+        for (const double one : field.values) keep(one);
+
+        return made;
+    }
+
+    std::vector<double> along(field.columns);
+
+    for (std::size_t column = 0; column < field.columns; ++column) along[column] = field.node(column, 0).x;
+
+    for (std::size_t row = 0; row < field.rows; ++row) {
+        const double y = field.node(0, row).y;
+        std::vector<double> crossings;
+
+        for (const std::vector<Point>& loop : field.region)
+            for (std::size_t side = 0; side < loop.size(); ++side)
+                if (const std::optional<double> x = crossing(loop[side], loop[(side + 1) % loop.size()], y)) crossings.push_back(*x);
+
+        std::sort(crossings.begin(), crossings.end());
+
+        for (std::size_t column = 0, passed = 0; column < field.columns; ++column) {
+            while (passed < crossings.size() && crossings[passed] <= along[column]) ++passed;
+
+            if (passed % 2 == 1) keep(field.values[row * field.columns + column]);
+        }
+    }
+
+    for (const std::vector<Point>& loop : field.region)
+        for (const Point& one : loop) keep(valued(field, one, true));
 
     return made;
 }
@@ -1188,11 +1262,81 @@ constexpr double most_side = 1024;
 // The steps the palette of a heat map is read through.
 constexpr std::size_t shades = 1024;
 
+// The region of `field` as it lies on the pixels of `layout`, its points outside the axes (below
+// zero on a logarithmic one) left out.
+[[nodiscard]] std::vector<std::vector<Point>> placed(const Field& field, const Layout& layout) {
+    std::vector<std::vector<Point>> made;
+
+    for (const std::vector<Point>& loop : field.region) {
+        std::vector<Point>& kept = made.emplace_back();
+
+        for (const Point& one : loop) {
+            const Point pixel{at(layout.x, one.x, layout.data, true), at(layout.y, one.y, layout.data, false)};
+
+            if (std::isfinite(pixel.x) && std::isfinite(pixel.y)) kept.push_back(pixel);
+        }
+    }
+
+    return made;
+}
+
+// Narrows what `pen` draws to what `loops` enclose, their edges smooth.
+void clip_to(Pen& pen, const std::vector<std::vector<Point>>& loops) {
+    Path made;
+
+    for (const std::vector<Point>& loop : loops) {
+        if (loop.empty()) continue;
+
+        made.move(loop.front());
+
+        for (std::size_t one = 1; one < loop.size(); ++one) made.line(loop[one]);
+
+        made.close();
+    }
+
+    pen.clip(made, drawing::Rule::evenodd);
+}
+
+// Whether the whole of `box` lies in what `loops` enclose: its middle does, and none of their sides
+// passes through it.
+[[nodiscard]] bool holds(const std::vector<std::vector<Point>>& loops, const Rect& box) {
+    // The share of the way along a side at which it enters or leaves the box between `low` and
+    // `high` along one axis narrows [`from`, `upto`]; false once nothing of it is left.
+    const auto narrowed = [](double start, double end, double low, double high, double& from, double& upto) {
+        const double step = end - start;
+
+        if (step == 0) return start >= low && start <= high;
+
+        const double one = (low - start) / step;
+        const double other = (high - start) / step;
+
+        from = std::max(from, std::min(one, other));
+        upto = std::min(upto, std::max(one, other));
+
+        return from <= upto;
+    };
+
+    if (!enclosed(loops, Point{box.at.x + box.wide / 2, box.at.y + box.high / 2})) return false;
+
+    for (const std::vector<Point>& loop : loops)
+        for (std::size_t side = 0; side < loop.size(); ++side) {
+            const Point& one = loop[side];
+            const Point& other = loop[(side + 1) % loop.size()];
+            double from = 0;
+            double upto = 1;
+
+            if (narrowed(one.x, other.x, box.at.x, box.at.x + box.wide, from, upto) && narrowed(one.y, other.y, box.at.y, box.at.y + box.high, from, upto)) return false;
+        }
+
+    return true;
+}
+
 // The heat `heat` drawn with `pen` over the data of `layout`, its values read on `range`: an image
 // of the pixels of the data (on whole pixels, so that it goes onto them one for one, where a side
 // measures no more than `most_side`; else of `most_side` stretched over it), each the color of the
 // field's value at its middle, from the nearest node or smoothed as the heat asks; clear outside
-// the field and where it has no value. Values beyond the range take the color of its end.
+// the field and where it has no value, and cut along the edge of its region, where it has one.
+// Values beyond the range take the color of its end.
 void draw_heat(Pen& pen, const Heat& heat, const Scale& range, const Layout& layout) {
     const Rect& data = layout.data;
     const Field& field = heat.field;
@@ -1259,7 +1403,90 @@ void draw_heat(Pen& pen, const Heat& heat, const Scale& range, const Layout& lay
         }
     }
 
+    pen.save();
+
+    if (!field.region.empty()) clip_to(pen, placed(field, layout));
+
     pen.draw(media::Pixels{media::Size{columns, rows}, {media::Still{std::move(rgba), {}}}}, Rect{Point{left, top}, wide_, high_});
+    pen.restore();
+}
+
+// How far along `line`, in pixels, it crosses the sides of `loops`, in order.
+[[nodiscard]] std::vector<double> crossed(const std::vector<Point>& line, const std::vector<std::vector<Point>>& loops) {
+    std::vector<double> made;
+    double walked = 0;
+
+    for (std::size_t at = 1; at < line.size(); ++at) {
+        const Point& from = line[at - 1];
+        const Point step{line[at].x - from.x, line[at].y - from.y};
+        const double piece = std::hypot(step.x, step.y);
+        const auto beside = [&](const Point& one) { return step.x * (one.y - from.y) - step.y * (one.x - from.x); };
+
+        for (const std::vector<Point>& loop : loops)
+            for (std::size_t side = 0; side < loop.size(); ++side) {
+                const Point& one = loop[side];
+                const Point& other = loop[(side + 1) % loop.size()];
+
+                if ((beside(one) > 0) == (beside(other) > 0)) continue;
+
+                const Point edge{other.x - one.x, other.y - one.y};
+                const double share = ((one.x - from.x) * edge.y - (one.y - from.y) * edge.x) / (step.x * edge.y - step.y * edge.x);
+
+                if (share >= 0 && share < 1) made.push_back(walked + share * piece);
+            }
+
+        walked += piece;
+    }
+
+    std::sort(made.begin(), made.end());
+
+    return made;
+}
+
+// The middle, along it, of `line` in pixels, or of its longest part in what `loops` enclose, where
+// there are any; none when that is shorter than `least`.
+[[nodiscard]] std::optional<Point> midway(const std::vector<Point>& line, const std::vector<std::vector<Point>>& loops, double least) {
+    double whole = 0;
+
+    for (std::size_t at = 1; at < line.size(); ++at) whole += std::hypot(line[at].x - line[at - 1].x, line[at].y - line[at - 1].y);
+
+    if (line.empty() || whole < least) return std::nullopt;
+
+    double from = 0;
+    double length = whole;
+
+    if (!loops.empty()) {
+        std::vector<double> ends = crossed(line, loops);
+        bool inside = enclosed(loops, line.front());
+        double start = 0;
+
+        length = 0;
+        ends.push_back(whole);
+
+        for (const double end : ends) {
+            if (inside && end - start > length) {
+                from = start;
+                length = end - start;
+            }
+
+            inside = !inside;
+            start = end;
+        }
+    }
+
+    if (length < least) return std::nullopt;
+
+    double left = from + length / 2;
+
+    for (std::size_t at = 1; at < line.size(); ++at) {
+        const double piece = std::hypot(line[at].x - line[at - 1].x, line[at].y - line[at - 1].y);
+
+        if (left <= piece && piece > 0) return Point{line[at - 1].x + (line[at].x - line[at - 1].x) * (left / piece), line[at - 1].y + (line[at].y - line[at - 1].y) * (left / piece)};
+
+        left -= piece;
+    }
+
+    return std::nullopt;
 }
 
 // The label of the contour at `level` among `levels`, in `language`: with the decimals of the
@@ -1273,10 +1500,11 @@ void draw_heat(Pen& pen, const Heat& heat, const Scale& range, const Layout& lay
 }
 
 // The contours of `plot` drawn with `pen` over the data of `laid` (the caller clips to it): the
-// lines of each set at its levels in its color (the ink, partly seen through, by default), no
-// wider than `reach`, thinned as series are; labelled, where asked, with the level in the middle of
-// each line long enough to hold three of its label, where the label lies within the data and clear
-// of the others (64 at most), the lines broken around the labels.
+// lines of each set at its levels in its color (the ink, partly seen through, by default), no wider
+// than `reach`, thinned as series are, cut along the edge of the region of their field, where it
+// has one; labelled, where asked, with the level in the middle of each line (of the longest part of
+// it in the region) long enough to hold three of its label, where the label lies within the data
+// and the region and clear of the others (64 at most), the lines broken around the labels.
 void draw_contours(Pen& pen, const Font& font, const Plot& plot, const Laid& laid, double reach) {
     constexpr std::size_t most_labels = 64;
     const Rect& data = laid.layout.data;
@@ -1288,6 +1516,7 @@ void draw_contours(Pen& pen, const Font& font, const Plot& plot, const Laid& lai
         Path lines;
         Color color;
         double width = 1;
+        std::vector<std::vector<Point>> region;
     };
 
     struct Label {
@@ -1305,6 +1534,7 @@ void draw_contours(Pen& pen, const Font& font, const Plot& plot, const Laid& lai
 
         set.color = contours.color.value_or(Color{plot.theme.ink.r, plot.theme.ink.g, plot.theme.ink.b, plot.theme.ink.a * 0.7F});
         set.width = std::min(contours.width, reach);
+        set.region = placed(contours.field, laid.layout);
 
         for (const double level : levels) {
             const std::string text = contours.labels ? level_text(level, levels, language) : std::string{};
@@ -1315,38 +1545,22 @@ void draw_contours(Pen& pen, const Font& font, const Plot& plot, const Laid& lai
                 std::vector<Point> run;
                 const auto ended = [&] {
                     const std::vector<Point> kept = thinned(run, thinning);
-                    double length = 0;
 
                     for (std::size_t at = 0; at < kept.size(); ++at) {
                         if (at == 0) set.lines.move(kept[at]);
                         else set.lines.line(kept[at]);
-
-                        if (at > 0) length += std::hypot(kept[at].x - kept[at - 1].x, kept[at].y - kept[at - 1].y);
                     }
 
-                    if (!text.empty() && labels.size() < most_labels && length >= 3 * box_wide) {
-                        double walked = 0;
+                    if (!text.empty() && labels.size() < most_labels)
+                        if (const std::optional<Point> middle = midway(kept, set.region, 3 * box_wide)) {
+                            const Rect box{Point{middle->x - box_wide / 2, middle->y - box_high / 2}, box_wide, box_high};
+                            const bool within = box.at.x >= data.at.x && box.at.y >= data.at.y && box.at.x + box.wide <= data.at.x + data.wide && box.at.y + box.high <= data.at.y + data.high;
+                            const bool clear = std::none_of(labels.begin(), labels.end(), [&](const Label& other) {
+                                return box.at.x < other.box.at.x + other.box.wide && other.box.at.x < box.at.x + box.wide && box.at.y < other.box.at.y + other.box.high && other.box.at.y < box.at.y + box.high;
+                            });
 
-                        for (std::size_t at = 1; at < kept.size(); ++at) {
-                            const double piece = std::hypot(kept[at].x - kept[at - 1].x, kept[at].y - kept[at - 1].y);
-
-                            if (walked + piece >= length / 2 && piece > 0) {
-                                const double part = (length / 2 - walked) / piece;
-                                const Point middle{kept[at - 1].x + (kept[at].x - kept[at - 1].x) * part, kept[at - 1].y + (kept[at].y - kept[at - 1].y) * part};
-                                const Rect box{Point{middle.x - box_wide / 2, middle.y - box_high / 2}, box_wide, box_high};
-                                const bool within = box.at.x >= data.at.x && box.at.y >= data.at.y && box.at.x + box.wide <= data.at.x + data.wide && box.at.y + box.high <= data.at.y + data.high;
-                                const bool clear = std::none_of(labels.begin(), labels.end(), [&](const Label& other) {
-                                    return box.at.x < other.box.at.x + other.box.wide && other.box.at.x < box.at.x + box.wide && box.at.y < other.box.at.y + other.box.high && other.box.at.y < box.at.y + box.high;
-                                });
-
-                                if (within && clear) labels.push_back(Label{box, text, Color{set.color.r, set.color.g, set.color.b, 1}});
-
-                                break;
-                            }
-
-                            walked += piece;
+                            if (within && clear && (contours.field.region.empty() || holds(set.region, box))) labels.push_back(Label{box, text, Color{set.color.r, set.color.g, set.color.b, 1}});
                         }
-                    }
 
                     run.clear();
                 };
@@ -1383,7 +1597,12 @@ void draw_contours(Pen& pen, const Font& font, const Plot& plot, const Laid& lai
         style.width = set.width;
         style.join = drawing::Join::round;
         style.cap = drawing::Cap::round;
+        pen.save();
+
+        if (!set.region.empty()) clip_to(pen, set.region);
+
         pen.stroke(set.lines, set.color, style);
+        pen.restore();
     }
 
     pen.restore();

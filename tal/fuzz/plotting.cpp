@@ -21,13 +21,13 @@
 // than 4096 bins are neither made nor plotted, since the plots of an input would otherwise hold
 // millions of points and cost the time of their drawing, not of a fault; and fields of up to 17 by
 // 17 nodes read at points, cut into contours and plotted as heat maps and contours with palettes of
-// their own, ranges, middles and levels (E11). Numbers are small (a byte) or whole (eight bytes,
-// any double, NaN and the infinities among them). Troubles may come; nothing may crash, hang or
-// touch memory out of bounds. Ticks are no more than asked (two at least) and lie within their
-// scale; labels are as many as ticks; the layout keeps the data within its rectangle; a trace's
-// span ends at its last sample; the bins of values hold each finite one once, and a histogram has a
-// bar for each bin; a contour has two points at least. The input is read in a fixed order, so that
-// it means the same to every compiler.
+// their own, ranges, middles, levels and regions (E11), with the units of the axes equal or not.
+// Numbers are small (a byte) or whole (eight bytes, any double, NaN and the infinities among them).
+// Troubles may come; nothing may crash, hang or touch memory out of bounds. Ticks are no more than
+// asked (two at least) and lie within their scale; labels are as many as ticks; the layout keeps
+// the data within its rectangle; a trace's span ends at its last sample; the bins of values hold
+// each finite one once, and a histogram has a bar for each bin; a contour has two points at least.
+// The input is read in a fixed order, so that it means the same to every compiler.
 namespace {
 
 using namespace tal::drawing;
@@ -84,9 +84,10 @@ std::optional<Scale> scale(Reading& reading) {
     }
 }
 
-// The next field of `reading`: its scales (0 to 1 where one is malformed), from 2 to 17 columns
-// and rows (or, now and then, one column or none, which is malformed), and a value for each node,
-// the last few left out now and then.
+// The next field of `reading`: its scales (0 to 1 where one is malformed), from 2 to 17 columns and
+// rows (or, now and then, one column or none, which is malformed), and a value for each node, the
+// last few left out now and then; and, for some, a region of up to three loops of up to eight
+// points, those of nodes or any.
 Field field(Reading& reading) {
     Field made;
 
@@ -105,6 +106,23 @@ Field field(Reading& reading) {
     for (std::size_t at = 0; at < many && reading.left(); ++at) made.values.push_back(reading.byte() & 1 ? reading.number() : static_cast<double>(at % 7));
 
     while (made.values.size() < many) made.values.push_back(static_cast<double>(made.values.size() % 5));
+
+    if (shape & 0x40 && made.columns >= 2)
+        for (int loops = reading.byte() % 4; loops > 0; --loops) {
+            std::vector<Point>& loop = made.region.emplace_back();
+
+            for (int bends = reading.byte() % 9; bends > 0; --bends) {
+                if (reading.byte() & 1) {
+                    loop.push_back(reading.point());
+
+                    continue;
+                }
+
+                const std::size_t column = reading.byte() % made.columns;
+
+                loop.push_back(made.node(column, reading.byte() % made.rows));
+            }
+        }
 
     return made;
 }
@@ -181,7 +199,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             case 5:
                 plot.letters = reading.number();
                 plot.legend = static_cast<Corner>(reading.byte() % 6);
-                plot.title = reading.byte() % 2 == 0 ? "" : "Plot";
+                plot.title = reading.byte() % 2 == 0 ? "" : "N\u0304 Plot";
                 break;
             case 6: {
                 const Rect area{reading.point(), reading.number(), reading.number()};

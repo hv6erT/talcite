@@ -68,8 +68,9 @@ Each part is a CMake target of its own; a program links the ones it uses.
 
 `tal-plotting` (over `tal-image`)
 - Plots drawn with a pen: scales straight and logarithmic with their ticks and labels, series as
-  lines, marks, bars and steps, histograms, heat maps with their bar of colors, contours,
-  palettes mixed in Oklab, the readout under the cursor, and traces of samples in time.
+  lines, marks, bars and steps, histograms, heat maps with their bar of colors, contours, both cut
+  along the region of their field (`Field::region`), palettes mixed in Oklab, the readout under the
+  cursor, and traces of samples in time.
 
 `tal-ui` (over `tal-image`)
 - `App` shows a `Document` in the terminal: it probes what the terminal can do (colors, the mouse,

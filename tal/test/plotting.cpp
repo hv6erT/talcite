@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <thread>
@@ -1475,4 +1476,261 @@ TRIAL("Plotting: a heat map in the colors of its field with its bar; contours ov
 
     thin.heat->field.columns = 1;
     SAME(trouble_of([&] { (void)thin.laid(font, area); }), std::optional<Kind>{Kind::malformed});
+}
+
+namespace {
+
+// The circle around (`x`, `y`) of the radius `radius` as a loop of 180 points.
+[[nodiscard]] std::vector<Point> circle(double x, double y, double radius) {
+    std::vector<Point> made;
+
+    for (int one = 0; one < 180; ++one) made.push_back(Point{x + radius * std::cos(one * std::numbers::pi / 90), y + radius * std::sin(one * std::numbers::pi / 90)});
+
+    return made;
+}
+
+// The pixels of `plot` drawn 400 by 300.
+[[nodiscard]] tal::media::Pixels drawing_of(const Plot& plot) {
+    Raster raster{tal::media::Size{400, 300}};
+    Pen pen{raster};
+
+    (void)plot.draw(pen, Font::builtin(), Rect{Point{0, 0}, 400, 300});
+
+    return raster.pixels();
+}
+
+// The pixel of the point (`x`, `y`) of the data of `layout`.
+[[nodiscard]] std::pair<int, int> pixel_of(const Layout& layout, double x, double y) {
+    return {static_cast<int>(std::floor(layout.x.placed(x, layout.data.at.x, layout.data.at.x + layout.data.wide))), static_cast<int>(std::floor(layout.y.placed(y, layout.data.at.y + layout.data.high, layout.data.at.y)))};
+}
+
+// How much of the inside of the data of `layout` is painted, in units of its axes.
+[[nodiscard]] double painted(const tal::media::Pixels& pixels, const Layout& layout) {
+    double sum = 0;
+
+    for (int y = static_cast<int>(layout.data.at.y) + 3; y < static_cast<int>(layout.data.at.y + layout.data.high) - 3; ++y)
+        for (int x = static_cast<int>(layout.data.at.x) + 3; x < static_cast<int>(layout.data.at.x + layout.data.wide) - 3; ++x) sum += alpha(pixels, x, y);
+
+    return sum * (layout.x.high() - layout.x.low()) / layout.data.wide * (layout.y.high() - layout.y.low()) / layout.data.high;
+}
+
+}
+
+// A heat map of a coarse field with a region ends at the edge of the region, smooth, with nothing
+// left bare inside and nothing painted beyond: a disc, a ring, a disc in two pieces.
+TRIAL("Plotting: a heat map cut along the region of its field") {
+    using std::numbers::pi;
+
+    Plot plot;
+
+    plot.heat = tal::plotting::Heat{tal::plotting::sampled([](double, double) { return 1.0; }, Scale(-1.5, 1.5), Scale(-1.5, 1.5), 7, 7)};
+    plot.heat->range = Scale(0, 1);
+    plot.heat->bar = false;
+    plot.heat->field.region = {circle(0, 0, 1)};
+
+    const Layout laid = plot.laid(Font::builtin(), Rect{Point{0, 0}, 400, 300});
+    const auto at = [&laid](const tal::media::Pixels& pixels, double x, double y) {
+        const auto [column, row] = pixel_of(laid, x, y);
+
+        return alpha(pixels, column, row);
+    };
+    const tal::media::Pixels disc = drawing_of(plot);
+
+    OUGHT(std::abs(painted(disc, laid) - pi) < 0.01);
+
+    for (int one = 0; one < 24; ++one) {
+        const double x = std::cos(one * pi / 12);
+        const double y = std::sin(one * pi / 12);
+
+        SAME(at(disc, 0.97 * x, 0.97 * y), 1.0);
+        SAME(at(disc, 1.03 * x, 1.03 * y), 0.0);
+    }
+
+    plot.heat->field.region = {circle(0, 0, 1), circle(0, 0, 0.5)};
+
+    const tal::media::Pixels ring = drawing_of(plot);
+
+    OUGHT(std::abs(painted(ring, laid) - pi * 0.75) < 0.01);
+    SAME(at(ring, 0, 0), 0.0);
+    SAME(at(ring, 0.75, 0), 1.0);
+
+    plot.heat->field.region = {circle(-0.7, 0, 0.5), circle(0.7, 0, 0.5)};
+
+    const tal::media::Pixels two = drawing_of(plot);
+
+    OUGHT(std::abs(painted(two, laid) - pi / 2) < 0.01);
+    SAME(at(two, 0, 0), 0.0);
+    SAME(at(two, -0.7, 0), 1.0);
+
+    tal::drawing::Recording recording{tal::media::Size{400, 300}};
+
+    {
+        Pen pen{recording};
+
+        (void)plot.draw(pen, Font::builtin(), Rect{Point{0, 0}, 400, 300});
+    }
+
+    OUGHT(tal::drawing::svg(recording).find("clip-rule=\"evenodd\"") != std::string::npos);
+
+    // On a logarithmic axis the points of the region lie where its values do.
+    Plot logarithmic;
+
+    logarithmic.heat = tal::plotting::Heat{tal::plotting::sampled([](double, double) { return 1.0; }, Scale(1, 1000, Spacing::logarithmic), Scale(0, 1), 4, 2)};
+    logarithmic.heat->bar = false;
+    logarithmic.heat->field.region = {{Point{10, 0.25}, Point{100, 0.25}, Point{100, 0.75}, Point{10, 0.75}}};
+
+    const Layout log_laid = logarithmic.laid(Font::builtin(), Rect{Point{0, 0}, 400, 300});
+    const tal::media::Pixels box = drawing_of(logarithmic);
+    const auto [inside_x, inside_y] = pixel_of(log_laid, 12, 0.5);
+    const auto [outside_x, outside_y] = pixel_of(log_laid, 8, 0.5);
+
+    SAME(alpha(box, inside_x, inside_y), 1.0);
+    SAME(alpha(box, outside_x, outside_y), 0.0);
+}
+
+// What fills the nodes beyond the edge of the region, past those next to it, shows nowhere: not in
+// the range of the colors, the levels, the lines or the value under the cursor; the values at the
+// edge itself count.
+TRIAL("Plotting: what lies beyond the region of a field changes nothing") {
+    const auto bowl = [](double beyond) {
+        return tal::plotting::sampled([beyond](double x, double y) { return std::hypot(x, y) > 1.5 ? beyond : 1 - x * x - y * y; }, Scale(-1.8, 1.8), Scale(-1.8, 1.8), 13, 13);
+    };
+    const auto plotted = [&bowl](double beyond, std::optional<Point> cursor) {
+        Plot plot;
+
+        plot.heat = tal::plotting::Heat{bowl(beyond)};
+        plot.heat->field.region = {circle(0, 0, 1)};
+        plot.contours = {tal::plotting::Contours{plot.heat->field}};
+        plot.cursor = cursor;
+
+        return plot;
+    };
+    const tal::media::Pixels plain = drawing_of(plotted(-1.25, std::nullopt));
+
+    for (const double beyond : {1e6, -1e6, std::numeric_limits<double>::quiet_NaN()}) OUGHT(drawing_of(plotted(beyond, std::nullopt)).stills().front().rgba == plain.stills().front().rgba);
+
+    const Layout laid = plotted(0, std::nullopt).laid(Font::builtin(), Rect{Point{0, 0}, 400, 300});
+    const auto pixel = [&laid](double x, double y) {
+        const auto [column, row] = pixel_of(laid, x, y);
+
+        return Point{column + 0.5, row + 0.5};
+    };
+    const auto boxed = [&](const Point& cursor) {
+        Plot marked = plotted(0, cursor);
+
+        marked.cursor_line = false;
+
+        return drawing_of(marked).stills().front().rgba != drawing_of(plotted(0, std::nullopt)).stills().front().rgba;
+    };
+
+    OUGHT(boxed(pixel(0.5, 0)));
+    OUGHT(!boxed(pixel(1.2, 0)));
+
+    tal::plotting::Field field = bowl(7);
+
+    field.region = {circle(0, 0, 1), circle(0, 0, 0.4)};
+    OUGHT(std::abs(field.value(Point{0.6, 0}) - 0.64) < 1e-12);
+    OUGHT(std::isnan(field.value(Point{0, 0})));
+    OUGHT(std::isnan(field.value(Point{1.01, 0})));
+    OUGHT(std::isnan(field.value(Point{0.8, 0.8})));
+
+    // Between the nodes inside and those beyond, the bowl falls to its edge: the least color stands
+    // for the least value there, not for that of the last node inside.
+    const Plot reach = plotted(0, std::nullopt);
+    double edge = 1;
+    double node = 1;
+
+    for (const Point& one : circle(0, 0, 1)) edge = std::min(edge, plotted(0, std::nullopt).heat->field.value(Point{one.x * (1 - 1e-9), one.y * (1 - 1e-9)}));
+
+    for (std::size_t row = 0; row < 13; ++row)
+        for (std::size_t column = 0; column < 13; ++column) {
+            const double value = reach.heat->field.value(reach.heat->field.node(column, row));
+
+            if (std::isfinite(value)) node = std::min(node, value);
+        }
+
+    OUGHT(edge < node);
+
+    Plot ranged = reach;
+
+    ranged.heat->range = Scale(edge, 1);
+    OUGHT(ranged.laid(Font::builtin(), Rect{Point{0, 0}, 400, 300}).data == reach.laid(Font::builtin(), Rect{Point{0, 0}, 400, 300}).data);
+
+    const tal::media::Pixels by_itself = drawing_of(reach);
+    const tal::media::Pixels as_asked = drawing_of(ranged);
+
+    for (const double x : {-0.98, -0.5, 0.0, 0.7}) {
+        const auto [column, row] = pixel_of(laid, x, 0.02);
+
+        for (int channel = 0; channel < 3; ++channel) OUGHT(std::abs(tone(by_itself, column, row, channel) - tone(as_asked, column, row, channel)) < 2.0 / 255);
+    }
+}
+
+// The lines of the contours end at the edge of the region; a label stands in the middle of the part
+// of its line inside, and only where the whole of it lies inside.
+TRIAL("Plotting: contours cut along the region of their field") {
+    Plot plot;
+    tal::plotting::Contours set;
+
+    set.field = tal::plotting::sampled([](double x, double) { return x; }, Scale(-1.5, 1.5), Scale(-1.5, 1.5), 7, 7);
+    set.field.region = {circle(0, -0.4, 1)};
+    set.levels = {0};
+    set.color = Color{1, 0, 0, 1};
+    set.width = 2;
+    set.labels = false;
+    plot.contours = {set};
+
+    const Layout laid = plot.laid(Font::builtin(), Rect{Point{0, 0}, 400, 300});
+    const auto at = [&laid](const tal::media::Pixels& pixels, double y, int over = 0) {
+        const auto [column, row] = pixel_of(laid, 0, y);
+
+        return alpha(pixels, column, row - over);
+    };
+    const tal::media::Pixels line = drawing_of(plot);
+
+    OUGHT(at(line, 0.57) > 0.9 && at(line, -1.37) > 0.9);
+    SAME(at(line, 0.63), 0.0);
+    SAME(at(line, -1.43), 0.0);
+
+    plot.contours.front().labels = true;
+
+    const tal::media::Pixels labelled = drawing_of(plot);
+
+    SAME(at(labelled, -0.4, 5), 0.0);
+    OUGHT(at(labelled, 0, 5) > 0.9);
+
+    // A strip narrower than the label, however long the line in it, has none.
+    plot.contours.front().field.region = {{Point{-0.02, -1.4}, Point{0.02, -1.4}, Point{0.02, 1.4}, Point{-0.02, 1.4}}};
+
+    const tal::media::Pixels strip = drawing_of(plot);
+
+    OUGHT(at(strip, 0, 5) > 0.9 && at(strip, 0) > 0.9);
+
+    // Of a line the region cuts in two the longer part has the label.
+    plot.contours.front().field.region = {{Point{-1, 0.8}, Point{1, 0.8}, Point{1, 1.4}, Point{-1, 1.4}}, {Point{-1, -1.4}, Point{1, -1.4}, Point{1, 0.2}, Point{-1, 0.2}}};
+
+    const tal::media::Pixels parts = drawing_of(plot);
+
+    OUGHT(at(parts, 1.1, 5) > 0.9);
+    SAME(at(parts, 0.5), 0.0);
+    SAME(at(parts, -0.6, 5), 0.0);
+}
+
+// A loop of fewer than three points or of points that are not finite is malformed, too many points
+// too much; a loop needs not be closed by its first point again, but may be.
+TRIAL("Plotting: regions that are none") {
+    tal::plotting::Field field = tal::plotting::sampled([](double x, double) { return x; }, Scale(0, 1), Scale(0, 1), 3, 3);
+    const auto kind = [&field] { return trouble_of([&field] { (void)field.value(Point{0.5, 0.25}); }); };
+
+    field.region = {{Point{0, 0}, Point{1, 0}}};
+    SAME(kind(), std::optional<Kind>{Kind::malformed});
+    field.region = {{Point{0, 0}, Point{1, 0}, Point{1, std::numeric_limits<double>::infinity()}}};
+    SAME(kind(), std::optional<Kind>{Kind::malformed});
+    field.region = {std::vector<Point>(65537, Point{0, 0})};
+    SAME(kind(), std::optional<Kind>{Kind::full});
+    field.region = {{Point{0, 0}, Point{1, 0}, Point{1, 1}}};
+    SAME(field.value(Point{0.5, 0.25}), 0.5);
+    field.region.front().push_back(Point{0, 0});
+    SAME(field.value(Point{0.5, 0.25}), 0.5);
+    OUGHT(std::isnan(field.value(Point{0.25, 0.5})));
 }
