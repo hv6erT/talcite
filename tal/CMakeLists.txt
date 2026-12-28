@@ -440,6 +440,10 @@ if(WIN32)
   target_link_libraries(tal-ui PUBLIC user32 normaliz shlwapi setupapi cfgmgr32)
 endif()
 
+if(TALCITE_LEGACY_CONSOLE)
+  target_compile_definitions(tal-ui PRIVATE TALCITE_LEGACY_CONSOLE)
+endif()
+
 # tal-ui-docs: the views of documents over tal-ui and tal-docs: the pages of a document (`Leaves`),
 # its text version when it has none (`previewed`, `transcript`, `written`) and a page of the web
 # (`Webview`).

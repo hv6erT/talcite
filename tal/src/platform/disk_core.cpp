@@ -462,7 +462,7 @@ namespace {
 [[nodiscard]] stood::space_info spaced(const path& where, std::error_code& trouble) {
 #ifdef _WIN32
     std::error_code ignored;
-    const path folder = !stood::is_directory(where, ignored) && where.has_parent_path() ? where.parent_path() : where;
+    const path folder = !stood::is_directory(long_form(where), ignored) && where.has_parent_path() ? where.parent_path() : where;
     std::wstring asked = folder.wstring();
 
     if (!asked.empty() && asked.back() != L'\\') asked += L'\\';

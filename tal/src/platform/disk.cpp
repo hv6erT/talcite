@@ -612,7 +612,7 @@ public:
             const path where = absolute(one);
             std::error_code trouble;
 
-            if (!std::filesystem::exists(where, trouble)) throw ::tal::Trouble{::tal::Kind::missing, "The path leads nowhere.", core::told(where).text()};
+            if (!std::filesystem::exists(core::long_form(where), trouble)) throw ::tal::Trouble{::tal::Kind::missing, "The path leads nowhere.", core::told(where).text()};
 
             return core::told(core::canonical_at(where));
         });
