@@ -206,6 +206,38 @@ TRIAL("Mosaic: an empty cell is not drawn, a partly covered one follows the silh
 
 // --- Cutting -------------------------------------------------------------------------------------
 
+// A line a subcell thick on nothing, as a grid or a curve of a plot is where the terminal has only
+// block characters: lying it stays a lying bar near its place, also cut off in the middle of the
+// cell, and upright an upright one.
+TRIAL("Mosaic: a thin line over nothing keeps its direction and its side of the cell") {
+    const auto lined = [](bool lying, int place, int length) {
+        std::vector<std::uint8_t> made = flat({8, 8}, 0, 0, 0, 0);
+
+        for (int along = 0; along < length; ++along) {
+            const int at = lying ? place * 8 + along : along * 8 + place;
+
+            made[static_cast<std::size_t>(at) * 4] = 200;
+            made[static_cast<std::size_t>(at) * 4 + 3] = 255;
+        }
+
+        return one(held({8, 8}, made), Blocks::basic).cell.cluster;
+    };
+
+    std::string rows;
+    std::string columns;
+    std::string cut;
+
+    for (int place = 0; place < 8; ++place) {
+        rows += lined(true, place, 8);
+        columns += lined(false, place, 8);
+        cut += lined(true, place, 5);
+    }
+
+    SAME(rows, std::string{"▔▔▔▔▁▁▂▁"});
+    SAME(columns, std::string{"▏▎▏▏▕▕▕▕"});
+    SAME(cut, std::string{"▔▔▔▔▁▁▂▁"});
+}
+
 TRIAL("Mosaic: a horizontal split gives the sextant of the top row") {
     const Drawn got = one(held({2, 3}, banded(2, 3, 0, 1)), Blocks::sextants);
 

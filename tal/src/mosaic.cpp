@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -49,11 +50,11 @@ struct Shape {
 // Block characters from Unicode 1.1, which every terminal font has. The quadrants describe all
 // sixteen 2x2 patterns; the eighths cut the cell horizontally and vertically at eight places.
 //
-// The table is asymmetric and has to be: apart from the halves, there are no "upper" and "right"
-// eighths in Block Elements; they live only at U+1FB00, where the sextants already are. The
-// complementary patterns come out anyway, because the complement of a lower eighth is a lower
+// The table is asymmetric and has to be: apart from the halves, Block Elements have a single upper
+// and a single right eighth; the thicker ones live only at U+1FB00, where the sextants already are.
+// The complementary patterns come out anyway, because the complement of a lower eighth is a lower
 // eighth of another height, and ink and paper swap roles by themselves.
-constexpr std::array<Shape, 28> shapes{{
+constexpr std::array<Shape, 29> shapes{{
     {0x2598, Family::quarters, 0b0001},
     {0x259D, Family::quarters, 0b0010},
     {0x2580, Family::quarters, 0b0011},
@@ -84,6 +85,7 @@ constexpr std::array<Shape, 28> shapes{{
     {0x258B, Family::columns, 0b00011111},
     {0x258A, Family::columns, 0b00111111},
     {0x2589, Family::columns, 0b01111111},
+    {0x2595, Family::columns, 0b10000000},
 }};
 
 // The sextant for six bits, counted from the top left. Four patterns live outside their block:
@@ -197,7 +199,7 @@ struct Split {
 // The best block-character cut of a fully covered 8x8 cell, with the statistics of both parts.
 [[nodiscard]] Split blocked(const std::array<Heap, 64>& parts, const Heap& whole) {
     // Four quadrants, eight rows and eight columns, gathered once per cell, not once per shape.
-    // Otherwise each of the twenty-eight shapes would walk over all sixty-four subcells.
+    // Otherwise each of the twenty-nine shapes would walk over all sixty-four subcells.
     std::array<Heap, 4> quarters;
     std::array<Heap, 8> rows;
     std::array<Heap, 8> columns;
@@ -294,9 +296,32 @@ struct Split {
     return made;
 }
 
+// How far the shape and the covered subcells lie from each other: the way between their middles
+// along both axes, in halves of a subcell. The rows and the columns covered run from `first` to
+// `last`, those of the shape from the first key to the last.
+[[nodiscard]] int apart(const Shape& shape, Spot first, Spot last) {
+    int from = 8;
+    int upto = -1;
+
+    for (int key = 0; key < 8; ++key)
+        if ((shape.keys & (1u << key)) != 0) {
+            from = std::min(from, key);
+            upto = std::max(upto, key);
+        }
+
+    const bool rows = shape.family == Family::rows;
+    const int across = rows ? 7 : from + upto;
+    const int down = rows ? from + upto : 7;
+
+    return std::abs(across - first.x - last.x) + std::abs(down - first.y - last.y);
+}
+
 // The glyph for a partly covered cell: the shape follows the silhouette, not the color. The cut
-// edge has to come out where it really is, and there is only one color anyway, because the
-// visible subcells are a handful.
+// edge has to come out where it really is, and there is only one color anyway, because the visible
+// subcells are a handful. What is wider than high is never drawn with an upright bar, nor what is
+// higher than wide with a lying one: a line a subcell thick shares as much with either, and would
+// turn into a row of upright strokes. Of shapes as wrong as each other the one nearest in size
+// wins, and then the one nearest in place.
 [[nodiscard]] char32_t shaped(const std::array<bool, 64>& covered, int filled, Blocks kind) {
     if (kind >= Blocks::sextants) {
         unsigned bits = 0;
@@ -310,22 +335,34 @@ struct Split {
     std::array<int, 4> quarters{};
     std::array<int, 8> rows{};
     std::array<int, 8> columns{};
+    Spot first{7, 7};
+    Spot last{0, 0};
 
     for (std::size_t at = 0; at < covered.size(); ++at) {
         if (!covered[at]) continue;
 
         const std::size_t down = at / 8;
         const std::size_t across = at % 8;
+        const Spot here{static_cast<int>(across), static_cast<int>(down)};
 
+        first = Spot{std::min(first.x, here.x), std::min(first.y, here.y)};
+        last = Spot{std::max(last.x, here.x), std::max(last.y, here.y)};
         ++rows[down];
         ++columns[across];
         ++quarters[(down >= 4 ? 2 : 0) + (across >= 4 ? 1 : 0)];
     }
 
+    const int wide = last.x - first.x;
+    const int high = last.y - first.y;
+
     char32_t made = U'█';
-    int wrongest = std::numeric_limits<int>::max();
+    std::array<int, 3> worst;
+
+    worst.fill(std::numeric_limits<int>::max());
 
     for (const Shape& shape : shapes) {
+        if ((shape.family == Family::columns && wide > high) || (shape.family == Family::rows && high > wide)) continue;
+
         const std::size_t much = shape.family == Family::quarters ? 4 : 8;
         const int weight = shape.family == Family::quarters ? 16 : 8;
 
@@ -344,10 +381,12 @@ struct Split {
         // The symmetric difference: how many subcells the shape covers in excess plus how many
         // covered ones it misses.
         const int wrong = held + filled - 2 * shared;
+        const int far = shape.family == Family::quarters ? 0 : apart(shape, first, last);
+        const std::array<int, 3> here{wrong, std::abs(held - filled), far};
 
-        if (wrong >= wrongest) continue;
+        if (here >= worst) continue;
 
-        wrongest = wrong;
+        worst = here;
         made = shape.glyph;
     }
 
