@@ -9,11 +9,14 @@
 #include "tal/clock.hpp"
 #include "tal/document.hpp"
 #include "tal/event.hpp"
+#include "tal/executor.hpp"
 #include "tal/geometry.hpp"
 #include "tal/key.hpp"
 #include "tal/node.hpp"
 #include "tal/port.hpp"
+#include "tal/process.hpp"
 #include "tal/style.hpp"
+#include "tal/task.hpp"
 
 #include "tal/testing.hpp"
 
@@ -631,4 +634,14 @@ TRIAL("Timers: ring on the document's clock, earliest first; a dropped one never
     OUGHT(!stage.document.alarm().has_value());
 }
 
+}
+
+// The program links tal-core alone: were a part of the events left in tal-ui, it would not build.
+TRIAL("Bell: a program without a terminal says and hears events on tal-core alone") {
+    tal::Loop loop;
+    tal::Command what;
+
+    what.program = tal::beside_us("tal-core-alone");
+
+    SAME(tal::wait(loop, tal::Process::run(what)).exit.code, 0);
 }

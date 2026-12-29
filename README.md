@@ -27,8 +27,9 @@ Each part is a CMake target of its own; a program links the ones it uses.
   folders, known folders, network shares; `fs::Memory`, files in memory for trials.
 - Processes through the port `Processes`, held, let go and limited while they run, ended with the
   program that started them or run with the rights of an administrator on demand, with a scripted
-  adapter for trials; paths, streams, JSON, XML, zip and tar archives (plain or through gzip, with
-  our own inflate).
+  adapter for trials; events said through a `Bell` and heard through a `Hook`, in a program without
+  a terminal too; paths, streams, JSON, XML, zip and tar archives (plain or through gzip, with our
+  own inflate).
 - Text: UTF-8, terminal cells, letter case, collation and the rules of languages; the texts of a
   program in its languages and its settings, both generated from JSON while it is built
   (`tal_texts`, `tal_settings`), and the rules a translation must keep (`tal::wording`); the log,

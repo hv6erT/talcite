@@ -15,16 +15,18 @@ endif()
 # tal::core: tasks and their owners, executors, the clock, troubles, ports, the
 # log, paths, the files port with its memory adapter, network shares, streams, the processes port
 # with its scripted adapter, JSON, XML, archives (zip and tar, plain or through gzip, with our own
-# inflate), text (UTF-8, terminal cells, letter case, collation and the rules of
-# languages), the dictionary of a program's texts, its settings, and in platform/ the system's adapters of the ports, built in as their defaults. It
-# depends on nothing but the standard library and the system's own libraries.
+# inflate), text (UTF-8, terminal cells, letter case, collation and the rules of languages), the
+# dictionary of a program's texts, its settings, events with the geometry and the keys they carry,
+# and in platform/ the system's adapters of the ports, built in as their defaults. It depends on
+# nothing but the standard library and the system's own libraries.
 find_package(Threads REQUIRED)
 
 add_library(tal-core STATIC src/framing.cpp src/archive.cpp src/archives.cpp src/basics.cpp src/checksums.cpp src/fourier.cpp src/crypto.cpp src/executor.cpp src/stalls.cpp src/deflate.cpp src/fs.cpp src/inflate.cpp src/memory.cpp src/notify.cpp src/path.cpp src/process.cpp src/share.cpp src/secrets.cpp src/stream.cpp src/sums.cpp src/tar.cpp src/undoing.cpp src/packing.cpp src/task.cpp
   src/collate.cpp src/composing.cpp src/json.cpp src/language.cpp src/mending.cpp src/settings.cpp src/text.cpp src/texts.cpp src/unicode.cpp src/wording.cpp src/xml.cpp src/zip.cpp
   src/platform/bell.cpp src/platform/child_core.cpp src/platform/sealed_core.cpp src/hexing.cpp src/placed.cpp src/progress.cpp src/platform/cipher_core.cpp src/platform/crypto_core.cpp src/platform/copy_core.cpp src/platform/disk.cpp src/platform/disk_core.cpp src/platform/file_core.cpp
   src/platform/language_core.cpp src/platform/restraint_core.cpp
-  src/platform/trash_core.cpp src/platform/watch_core.cpp src/simulation.cpp)
+  src/platform/trash_core.cpp src/platform/watch_core.cpp src/simulation.cpp
+  src/event.cpp src/geometry.cpp src/key.cpp)
 target_include_directories(tal-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(tal-core PUBLIC Threads::Threads)
 target_compile_features(tal-core PUBLIC cxx_std_20)
@@ -423,13 +425,12 @@ if(TAL_WEBVIEW2)
   target_compile_definitions(tal-docs PRIVATE TAL_WEBVIEW2)
 endif()
 
-# tal::ui: the geometry of cells, looks and style sheets with their selectors
-# and the built-in sheet, the surface of cells a frame is painted on, keys and events, and the
-# tree of nodes with its document, which delivers events, keeps the focus and the timers, and
-# styles, lays out and paints what changed. Pictures come from tal-image: drawn in characters, or
-# sent to the terminal as sixel or kitty pixels.
-add_library(tal-ui STATIC src/action.cpp src/app.cpp src/capabilities.cpp src/clipboard.cpp src/desktop.cpp src/desktops.cpp src/conhost.cpp src/xterming.cpp src/locating.cpp src/telling.cpp src/console.cpp src/damage.cpp src/decoder.cpp src/diff.cpp src/document.cpp src/emulator.cpp src/terminal.cpp src/editing.cpp src/event.cpp src/fields.cpp
-  src/controls.cpp src/geometry.cpp src/key.cpp src/layout.cpp src/menu.cpp src/model.cpp src/pages.cpp src/editor.cpp src/lining.cpp src/dropping.cpp src/spooling.cpp src/image.cpp src/drawn.cpp src/mosaic.cpp src/node.cpp src/sixel.cpp src/style.cpp src/surface.cpp src/undo.cpp src/views.cpp src/vt.cpp src/window.cpp
+# tal::ui: looks and style sheets with their selectors and the built-in sheet, the surface of cells
+# a frame is painted on, and the tree of nodes with its document, which delivers events, keeps the
+# focus and the timers, and styles, lays out and paints what changed. Pictures come from tal-image:
+# drawn in characters, or sent to the terminal as sixel or kitty pixels.
+add_library(tal-ui STATIC src/action.cpp src/app.cpp src/capabilities.cpp src/clipboard.cpp src/desktop.cpp src/desktops.cpp src/conhost.cpp src/xterming.cpp src/locating.cpp src/telling.cpp src/console.cpp src/damage.cpp src/decoder.cpp src/diff.cpp src/document.cpp src/emulator.cpp src/terminal.cpp src/editing.cpp src/fields.cpp
+  src/controls.cpp src/layout.cpp src/menu.cpp src/model.cpp src/pages.cpp src/editor.cpp src/lining.cpp src/dropping.cpp src/spooling.cpp src/image.cpp src/drawn.cpp src/mosaic.cpp src/node.cpp src/sixel.cpp src/style.cpp src/surface.cpp src/undo.cpp src/views.cpp src/vt.cpp src/window.cpp
   src/platform/console_core.cpp)
 target_link_libraries(tal-ui PUBLIC tal-image)
 
@@ -549,6 +550,10 @@ if(TALCITE_TESTS)
   target_link_libraries(tal-test PRIVATE tal-testing tal-scene tal-net tal-media tal-plotting tal-workspace)
   # The trials of the helper with the rights of an administrator start it as the person.
   add_dependencies(tal-test tal-elevated)
+  # A program on tal-core alone, which links only when the events lie there whole; a trial runs it.
+  add_executable(tal-core-alone test/alone/ringing.cpp)
+  target_link_libraries(tal-core-alone PRIVATE tal-core)
+  add_dependencies(tal-test tal-core-alone)
   # Some trials check internal parts (the console translation without VT, the generator of texts)
   # through their headers.
   target_include_directories(tal-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/tools")
