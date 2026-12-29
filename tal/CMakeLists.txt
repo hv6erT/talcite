@@ -26,7 +26,7 @@ add_library(tal-core STATIC src/framing.cpp src/archive.cpp src/archives.cpp src
   src/platform/bell.cpp src/platform/child_core.cpp src/platform/sealed_core.cpp src/hexing.cpp src/placed.cpp src/progress.cpp src/platform/cipher_core.cpp src/platform/crypto_core.cpp src/platform/copy_core.cpp src/platform/disk.cpp src/platform/disk_core.cpp src/platform/file_core.cpp
   src/platform/language_core.cpp src/platform/restraint_core.cpp
   src/platform/trash_core.cpp src/platform/watch_core.cpp src/simulation.cpp
-  src/event.cpp src/geometry.cpp src/key.cpp)
+  src/event.cpp src/geometry.cpp src/key.cpp src/logging.cpp)
 target_include_directories(tal-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(tal-core PUBLIC Threads::Threads)
 target_compile_features(tal-core PUBLIC cxx_std_20)

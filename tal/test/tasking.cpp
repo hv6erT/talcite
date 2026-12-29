@@ -419,13 +419,13 @@ TRIAL("Scope: an unhandled failure of its work goes to the log, a cancellation d
     const auto entries = tal::recent();
     int failures = 0;
 
-    for (const std::string& one : entries)
-        if (one.find("Unhandled failure in a task: zawiodło") != std::string::npos) ++failures;
+    for (const tal::LogEntry& one : entries)
+        if (one.level == tal::Level::error && one.said.find("Unhandled failure in a task: zawiodło") != std::string::npos) ++failures;
 
     OUGHT(failures >= 1);
     OUGHT(expected.failures() == 1);
 
-    for (const std::string& one : entries) OUGHT(one.find("cancelled") == std::string::npos);
+    for (const tal::LogEntry& one : entries) OUGHT(one.said.find("cancelled") == std::string::npos);
 }
 
 TRIAL("first(): the first success wins and the other tasks are destroyed") {

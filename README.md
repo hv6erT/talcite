@@ -33,7 +33,7 @@ Each part is a CMake target of its own; a program links the ones it uses.
 - Text: UTF-8, terminal cells, letter case, collation and the rules of languages; the texts of a
   program in its languages and its settings, both generated from JSON while it is built
   (`tal_texts`, `tal_settings`), and the rules a translation must keep (`tal::wording`); the log,
-  troubles (`tal::Trouble` and its kinds).
+  in memory and on demand in a file (`logging_into`), troubles (`tal::Trouble` and its kinds).
 - Digests and ciphers from the system: CNG on Windows, the kernel's AF_ALG on Linux.
 - The fast Fourier transform (`tal::fourier`): complex in place, real samples, the Hann window.
 

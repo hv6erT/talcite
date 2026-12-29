@@ -7,9 +7,7 @@
 #include "platform/core.hpp"
 
 #include <atomic>
-#include <cstdio>
 #include <cstdlib>
-#include <deque>
 #include <mutex>
 #include <string>
 
@@ -67,70 +65,6 @@ std::string_view spoken(Kind kind) {
     }
 
     return "other";
-}
-
-namespace {
-
-// The last entries of the log, kept for a crash report: at most this many.
-constexpr std::size_t kept_entries = 200;
-
-// The log's memory: the last entries, under one lock.
-struct Logbook {
-    std::mutex guard;
-    std::deque<std::string> entries;
-};
-
-// The process's one logbook, made on first use and never destroyed, so that logging from a thread
-// that outlives static destruction still finds it.
-[[nodiscard]] Logbook& logbook() {
-    static auto* const made = new Logbook;
-
-    return *made;
-}
-
-// The level as the prefix of an entry.
-[[nodiscard]] std::string_view prefix(Level level) {
-    switch (level) {
-        case Level::debug: return "debug: ";
-        case Level::info: return "info: ";
-        case Level::warning: return "warning: ";
-        case Level::error: return "error: ";
-    }
-
-    return "";
-}
-
-}
-
-// Writes an entry: into the memory of the last entries, and to the error stream when `TAL_LOG` is
-// set or the build is a debug build and the entry is an error.
-void log(Level level, std::string_view said) {
-    std::string entry{prefix(level)};
-
-    entry += said;
-
-#ifndef NDEBUG
-    const bool loud = level == Level::error || std::getenv("TAL_LOG") != nullptr;
-#else
-    const bool loud = std::getenv("TAL_LOG") != nullptr;
-#endif
-
-    if (loud) std::fprintf(stderr, "%s\n", entry.c_str());
-
-    Logbook& book = logbook();
-    const std::lock_guard<std::mutex> kept{book.guard};
-
-    book.entries.push_back(std::move(entry));
-
-    if (book.entries.size() > kept_entries) book.entries.pop_front();
-}
-
-// The last entries of the log, oldest first.
-std::vector<std::string> recent() {
-    Logbook& book = logbook();
-    const std::lock_guard<std::mutex> kept{book.guard};
-
-    return {book.entries.begin(), book.entries.end()};
 }
 
 namespace {
