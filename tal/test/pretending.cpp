@@ -576,6 +576,21 @@ bool typed_line(std::string& line) {
     }
 }
 
+#ifdef _WIN32
+
+// Writes into the file `given[0]` whether it has a console and whether that one has a window to
+// see.
+[[nodiscard]] int consoled(Given given) {
+    const HWND window = GetConsoleWindow();
+    std::ofstream into{std::filesystem::path{tal::text::wide(first(given))}};
+
+    into << (GetConsoleCP() != 0 ? "console" : "none") << ' ' << (window != nullptr && IsWindowVisible(window) != 0 ? "seen" : "unseen") << std::flush;
+
+    return 0;
+}
+
+#endif
+
 // For every line it reads, writes how many logical processors it may run on and whether it stands
 // in the background; "apart" when a second thread of it, there from the start, may run on others.
 [[nodiscard]] int allowed(Given) {
@@ -639,6 +654,9 @@ const tal::testing::Pretending pretended[] = {
     {"farewell", &farewell}, {"forsaking", &forsaking}, {"where", &where},     {"around", &surrounded},
     {"args", &args},         {"ending", &ending},     {"ticking", &ticking},   {"ticking-both", &ticking_both},
     {"allowed", &allowed},   {"tying", &tying},       {"ticking-into", &ticking_into},
+#ifdef _WIN32
+    {"consoled", &consoled},
+#endif
 };
 
 }

@@ -991,6 +991,33 @@ TRIAL("System: allow() holds a running program to some processors, and back to a
 
 #endif
 
+#ifdef _WIN32
+
+// A program let loose has a console, so what it starts shares it and Ctrl+Break reaches them all,
+// but nobody sees its window.
+TRIAL("System: a program let loose has a console without a window") {
+    tal::Loop loop;
+    const std::filesystem::path told = std::filesystem::temp_directory_path() / ("talcite-consoled-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::string said;
+
+    (void)started(loop, pretended({"consoled", tal::text::narrow(told.native())}, tal::Mode::detached));
+
+    for (int tries = 0; tries < 200 && said.empty(); ++tries) {
+        std::this_thread::sleep_for(50ms);
+
+        std::ifstream from{told};
+
+        said.assign(std::istreambuf_iterator<char>{from}, {});
+    }
+
+    std::error_code ignored;
+
+    std::filesystem::remove(told, ignored);
+    SAME(said, std::string{"console unseen"});
+}
+
+#endif
+
 #ifdef __linux__
 
 // What cannot be held to is said, and the rest is in force all the same.

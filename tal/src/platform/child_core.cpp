@@ -2106,8 +2106,10 @@ void spawn(Living& held, const Command& what, bool ahead, std::optional<Size> te
 // it without a word. Each message is a character and eight bytes in one write, shorter than
 // PIPE_BUF and therefore atomic, in whatever order the two arrive.
 //
-// Windows: a process without a console, in its own group, taken out of our job when the job allows
-// it (otherwise it would die together with the job), without inheriting handles.
+// Windows: a process with a console of its own that has no window, in its own group, taken out of
+// our job when the job allows it (otherwise it would die together with the job), without inheriting
+// handles. Without a console at all every console program it starts would open one of its own, in a
+// window, and no Ctrl+Break would reach it.
 #ifdef _WIN32
 
 std::int64_t loosed(const Command& what) {
@@ -2126,7 +2128,7 @@ std::int64_t loosed(const Command& what) {
 
     PROCESS_INFORMATION told{};
 
-    const DWORD flags = CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    const DWORD flags = CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
 
     BOOL done = CreateProcessW(launch.application.c_str(), launch.line.data(), nullptr, nullptr, FALSE,
                                flags | CREATE_BREAKAWAY_FROM_JOB, around.data(),
