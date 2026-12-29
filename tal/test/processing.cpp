@@ -27,6 +27,7 @@
 
 #include "tal/testing.hpp"
 
+#include "platform/restraint.hpp"
 #include "platform/starting.hpp"
 #include "quieting.hpp"
 
@@ -379,7 +380,7 @@ TRIAL("Process: a scripted program sees that it is held, let go, and what it is 
             const bool behind = with.priority.load() == tal::Priority::background;
 
             co_await with.output.write(tal::bytes(std::string{with.held.load() ? "held " : "free "} + std::to_string(with.cores.load()) + " " +
-                                                  std::to_string(static_cast<int>(with.share.load() * 100)) + (with.frugal.load() ? " frugal" : " full") +
+                                                  std::to_string(with.skipped.load()) + " " + std::to_string(static_cast<int>(with.share.load() * 100)) + (with.frugal.load() ? " frugal" : " full") +
                                                   (behind ? " behind" : " beside")));
         }
     });
@@ -392,19 +393,19 @@ TRIAL("Process: a scripted program sees that it is held, let go, and what it is 
         return tal::text::of(tal::wait(loop, child.output().read(100)));
     };
 
-    SAME(told(), std::string{"free 0 100 full beside"});
+    SAME(told(), std::string{"free 0 0 100 full beside"});
 
     child.hold();
-    child.allow({4, 0.5, true, tal::Priority::background});
-    SAME(told(), std::string{"held 4 50 frugal behind"});
+    child.allow({4, 2, 0.5, true, tal::Priority::background});
+    SAME(told(), std::string{"held 4 2 50 frugal behind"});
 
     child.release();
     child.allow({});
-    SAME(told(), std::string{"free 0 100 full beside"});
+    SAME(told(), std::string{"free 0 0 100 full beside"});
 
-    THREW(child.allow({0, 0.0, false, tal::Priority::normal}));
-    THREW(child.allow({0, -1.0, false, tal::Priority::normal}));
-    SAME(told(), std::string{"free 0 100 full beside"});
+    THREW(child.allow({0, 0, 0.0, false, tal::Priority::normal}));
+    THREW(child.allow({0, 0, -1.0, false, tal::Priority::normal}));
+    SAME(told(), std::string{"free 0 0 100 full beside"});
 }
 
 TRIAL("Process: a detached program runs on its own and an opened one needs no script; both are lost") {
@@ -937,7 +938,7 @@ TRIAL("System: stop() and kill() end a held program") {
     // Nothing is left to hold, to let go or to limit.
     stopped.hold();
     stopped.release();
-    stopped.allow({1, 1.0, false, tal::Priority::background});
+    stopped.allow({1, 0, 1.0, false, tal::Priority::background});
 }
 
 #if defined(_WIN32) || defined(__linux__)
@@ -967,13 +968,13 @@ TRIAL("System: allow() holds a running program to some processors, and back to a
     child.allow({});
     SAME(told(), whole);
 
-    child.allow({1, 1.0, false, tal::Priority::normal});
+    child.allow({1, 0, 1.0, false, tal::Priority::normal});
     SAME(told(), std::string{"1 beside"});
 
-    child.allow({100000, 1.0, false, tal::Priority::normal});
+    child.allow({100000, 0, 1.0, false, tal::Priority::normal});
     SAME(told(), whole);
 
-    child.allow({1, 1.0, false, tal::Priority::background});
+    child.allow({1, 0, 1.0, false, tal::Priority::background});
     SAME(told(), std::string{"1 behind"});
 
     // The processors come back even when the priority may not.
@@ -990,6 +991,22 @@ TRIAL("System: allow() holds a running program to some processors, and back to a
 }
 
 #endif
+
+// Four cores of two logical processors each: one of every core before a second of any, some
+// skipped, on from the start again at the end, and all of them when as many or more are asked for.
+TRIAL("Restraint: programs that skip each other's processors get others, and always as many as they ask for") {
+    const std::vector<std::vector<int>> cores{{0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    const auto given = [&cores](unsigned many, unsigned skipped) { return tal::platform::spread_over(cores, many, skipped); };
+
+    SAME(given(2, 0), (std::vector<int>{0, 1}));
+    SAME(given(2, 2), (std::vector<int>{2, 3}));
+    SAME(given(3, 3), (std::vector<int>{3, 4, 5}));
+    SAME(given(3, 6), (std::vector<int>{6, 7, 0}));
+    SAME(given(2, 17), (std::vector<int>{1, 2}));
+    SAME(given(0, 3), (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+    SAME(given(9, 3), (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+    OUGHT(tal::platform::spread_over({}, 2, 1).empty());
+}
 
 #ifdef _WIN32
 
@@ -1020,6 +1037,42 @@ TRIAL("System: a program let loose has a console without a window") {
 
 #ifdef __linux__
 
+// Two programs that skip each other's processors run on different ones.
+TRIAL("System: allow() leaves the processors skipped to others") {
+    tal::Loop loop;
+    const auto on = [](const tal::Process& child) {
+        std::ifstream from{"/proc/" + std::to_string(child.id()) + "/status"};
+        std::string line;
+
+        while (std::getline(from, line))
+            if (line.starts_with("Cpus_allowed_list:")) return line.substr(18);
+
+        return std::string{};
+    };
+
+    const tal::Process one = started(loop, pretended({"allowed"}));
+    const tal::Process two = started(loop, pretended({"allowed"}));
+    const std::string whole = on(one);
+
+    one.allow({1, 0, 1.0, false, tal::Priority::normal});
+    two.allow({1, 1, 1.0, false, tal::Priority::normal});
+
+    if (std::thread::hardware_concurrency() > 1) OUGHT(on(one) != on(two));
+
+    const std::string first = on(one);
+
+    one.allow({1, 1, 1.0, false, tal::Priority::normal});
+    SAME(on(one), on(two));
+    one.allow({1, 0, 1.0, false, tal::Priority::normal});
+    SAME(on(one), first);
+    one.allow({});
+    SAME(on(one), whole);
+}
+
+#endif
+
+#ifdef __linux__
+
 // What cannot be held to is said, and the rest is in force all the same.
 TRIAL("System: a share of time without a control group is unsupported, and the processors are limited still") {
     tal::Loop loop;
@@ -1028,7 +1081,7 @@ TRIAL("System: a share of time without a control group is unsupported, and the p
     std::optional<tal::Kind> why;
 
     try {
-        child.allow({1, 0.5, false, tal::Priority::normal});
+        child.allow({1, 0, 0.5, false, tal::Priority::normal});
     } catch (const tal::Trouble& one) {
         why = one.kind();
     }
@@ -1070,7 +1123,7 @@ TRIAL("System: a frugal program is clamped to a lower clock, and no longer once 
     bool held = true;
 
     try {
-        child.allow({0, 1.0, true, tal::Priority::normal});
+        child.allow({0, 0, 1.0, true, tal::Priority::normal});
     } catch (const tal::Trouble& why) {
         OUGHT(why.kind() == tal::Kind::unsupported);
 
@@ -1235,7 +1288,7 @@ TRIAL("Process: a scripted program with the rights of an administrator is refuse
     THREW(agreed.hold());
     THREW(agreed.kill());
     THREW(agreed.stop());
-    THREW(agreed.allow({1, 1.0, false, tal::Priority::normal}));
+    THREW(agreed.allow({1, 0, 1.0, false, tal::Priority::normal}));
     SAME(tal::wait(loop, agreed.ended()).code, 7);
     SAME(tal::wait(loop, tal::drained(agreed.output())).size(), std::size_t{0});
 
@@ -1286,7 +1339,7 @@ TRIAL("System: a program with the rights of an administrator goes through pkexec
     THREW(running.stop());
     THREW(running.kill());
     THREW(running.hold());
-    THREW(running.allow({1, 1.0, false, tal::Priority::normal}));
+    THREW(running.allow({1, 0, 1.0, false, tal::Priority::normal}));
     running.release();
     SAME(tal::wait(loop, running.ended()).code, 0);
 }
@@ -1298,6 +1351,6 @@ TRIAL("System: a program let loose is not ours to hold or to limit") {
     const tal::Process loose = started(loop, pretended({"sleeping", "100"}, tal::Mode::detached));
 
     THREW(loose.hold());
-    THREW(loose.allow({1, 1.0, false, tal::Priority::normal}));
+    THREW(loose.allow({1, 0, 1.0, false, tal::Priority::normal}));
     loose.release();
 }

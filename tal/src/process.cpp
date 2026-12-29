@@ -124,10 +124,12 @@ void Process::release() const {
 }
 
 // Holds the process, with all it started, to a part of the machine from now on: at most `cores`
-// logical processors, on cores apart while there are enough (0 for all of them), at most `share` of
-// the time of those, a lower clock when `frugal`, and `background` behind everything else that
-// runs. Each call says the whole allowance. What the system cannot hold it to is thrown as
-// `Kind::unsupported` or `Kind::denied`, once everything it can is in force.
+// logical processors, on cores apart while there are enough (0 for all of them), the first
+// `skipped` of them left to others (counted on from the first again where there are too few, so
+// that the process always gets as many as it is allowed), at most `share` of the time of those, a
+// lower clock when `frugal`, and `background` behind everything else that runs. Each call says the
+// whole allowance. What the system cannot hold it to is thrown as `Kind::unsupported` or
+// `Kind::denied`, once everything it can is in force.
 void Process::allow(const Allowance& allowance) const {
     if (!(allowance.share > 0.0)) throw Trouble{Kind::malformed, "A share of the processors has to be above zero."};
 
@@ -218,6 +220,7 @@ struct Acting : Spawned {
         if (running == nullptr) return;
 
         running->cores = allowance.cores;
+        running->skipped = allowance.skipped;
         running->share = allowance.share;
         running->frugal = allowance.frugal;
         running->priority = allowance.priority;

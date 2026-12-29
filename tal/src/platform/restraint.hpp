@@ -9,7 +9,7 @@
 
 namespace tal::platform {
 
-[[nodiscard]] std::vector<int> spread_over(const std::vector<std::vector<int>>& cores, unsigned many);
+[[nodiscard]] std::vector<int> spread_over(const std::vector<std::vector<int>>& cores, unsigned many, unsigned skipped = 0);
 
 #ifdef _WIN32
 

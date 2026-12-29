@@ -1,6 +1,7 @@
 #include "restraint.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 
@@ -43,9 +44,10 @@
 
 namespace tal::platform {
 
-// The first `many` logical processors out of `cores` (each a core with its logical processors),
-// one of every core before a second of any; all of them for 0 or for more than there are.
-std::vector<int> spread_over(const std::vector<std::vector<int>>& cores, unsigned many) {
+// `many` logical processors out of `cores` (each a core with its logical processors), one of every
+// core before a second of any, after the first `skipped` in that order and on from its start again
+// once it ends; all of them for 0 or for more than there are.
+std::vector<int> spread_over(const std::vector<std::vector<int>>& cores, unsigned many, unsigned skipped) {
     std::vector<int> made;
     std::size_t deepest = 0;
 
@@ -55,7 +57,10 @@ std::vector<int> spread_over(const std::vector<std::vector<int>>& cores, unsigne
         for (const std::vector<int>& one : cores)
             if (at < one.size()) made.push_back(one[at]);
 
-    if (many != 0 && many < made.size()) made.resize(many);
+    if (many == 0 || many >= made.size()) return made;
+
+    std::rotate(made.begin(), made.begin() + static_cast<std::ptrdiff_t>(skipped % made.size()), made.end());
+    made.resize(many);
 
     return made;
 }
@@ -275,14 +280,15 @@ void Restraint::allow(void* process, void* job, const Allowance& allowance) {
 
     const std::vector<std::vector<int>> cores = cores_among(ours);
     const std::vector<int> all = spread_over(cores, 0);
-    const std::vector<int> some = spread_over(cores, allowance.cores);
+    const std::vector<int> some = spread_over(cores, allowance.cores, allowance.skipped);
+    const bool cores_change = allowance.cores != allowance_.cores || allowance.skipped != allowance_.skipped;
 
-    if (allowance.cores != allowance_.cores || allowance.priority != allowance_.priority) {
+    if (cores_change || allowance.priority != allowance_.priority) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
 
         bool done = QueryInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof limit, nullptr) != 0;
 
-        if (allowance.cores != allowance_.cores) {
+        if (cores_change) {
             limit.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_AFFINITY;
             limit.BasicLimitInformation.Affinity = 0;
 
@@ -301,6 +307,7 @@ void Restraint::allow(void* process, void* job, const Allowance& allowance) {
             keep_first(met, Trouble{::tal::Kind::unsupported, "Cannot limit the processors and the priority of the program."});
         } else {
             allowance_.cores = allowance.cores;
+            allowance_.skipped = allowance.skipped;
             allowance_.priority = allowance.priority;
         }
     }
@@ -597,7 +604,7 @@ void Restraint::allow(std::int64_t leader, const Allowance& allowance) {
 #ifdef __linux__
     std::optional<Trouble> met;
 
-    const bool cores_change = allowance.cores != allowance_.cores;
+    const bool cores_change = allowance.cores != allowance_.cores || allowance.skipped != allowance_.skipped;
     const bool priority_changes = allowance.priority != allowance_.priority;
     const bool clock_changes = allowance.frugal != allowance_.frugal;
 
@@ -613,7 +620,7 @@ void Restraint::allow(std::int64_t leader, const Allowance& allowance) {
         if (::sched_getaffinity(0, sizeof ours, &ours) != 0)
             throw Trouble{std::error_code{errno, std::generic_category()}, "The processors of the machine are not known."};
 
-        for (const int one : spread_over(cores_among(ours), allowance.cores)) CPU_SET(one, &some);
+        for (const int one : spread_over(cores_among(ours), allowance.cores, allowance.skipped)) CPU_SET(one, &some);
     }
 
     const int nice = allowance.priority == Priority::background ? last_nice : ::getpriority(PRIO_PROCESS, 0);
@@ -660,7 +667,11 @@ void Restraint::allow(std::int64_t leader, const Allowance& allowance) {
         if (!fresh) break;
     }
 
-    if (cores_held) allowance_.cores = allowance.cores;
+    if (cores_held) {
+        allowance_.cores = allowance.cores;
+        allowance_.skipped = allowance.skipped;
+    }
+
     if (priority_held) allowance_.priority = allowance.priority;
     if (clock_held) allowance_.frugal = allowance.frugal;
 

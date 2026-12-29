@@ -55,6 +55,7 @@ enum class Priority { normal, background };
 
 struct Allowance {
     unsigned cores = 0;
+    unsigned skipped = 0;
     double share = 1.0;
     bool frugal = false;
     Priority priority = Priority::normal;
@@ -156,6 +157,7 @@ struct Running {
     std::atomic<int> rows{24};
     std::atomic<bool> held{false};
     std::atomic<unsigned> cores{0};
+    std::atomic<unsigned> skipped{0};
     std::atomic<double> share{1.0};
     std::atomic<bool> frugal{false};
     std::atomic<Priority> priority{Priority::normal};
