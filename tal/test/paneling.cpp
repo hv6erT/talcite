@@ -761,6 +761,54 @@ TRIAL("Workspace: the layouts and their gallery") {
     SAME(picked, (std::vector<std::string>{"rows20", "one"}));
 }
 
+// The gallery in a small room: four narrower tiles in a row as long as they fit, then fewer, and
+// lower ones where the rows do not fit. Whatever the room, all eight lie in it, a click on the last
+// one picks it, down goes to the tile below, and a card carried shows its name in the cell.
+TRIAL("Gallery: the tiles shrink to a small screen and stay where they are seen") {
+    struct Case {
+        tal::Size screen;
+        std::size_t across = 0;
+        tal::Size whole;
+    };
+
+    std::vector<std::string> all;
+
+    for (const tal::workspace::Layout& one : tal::workspace::layouts()) all.push_back(one.id);
+
+    for (const Case& one : {Case{{120, 40}, 4, {94, 19}}, Case{{94, 19}, 4, {94, 19}}, Case{{93, 19}, 4, {91, 19}}, Case{{80, 24}, 4, {79, 19}}, Case{{67, 18}, 4, {67, 18}}, Case{{60, 40}, 3, {59, 29}},
+                            Case{{60, 24}, 3, {59, 24}}, Case{{40, 40}, 2, {39, 39}}, Case{{40, 24}, 2, {39, 24}}, Case{{20, 40}, 1, {20, 40}}}) {
+        Scene scene{{.screen = one.screen}};
+        Document document{scene.time()};
+        tal::workspace::Gallery& gallery = document.children().add<tal::workspace::Gallery>(words(), all, "one", std::size_t{2}, "nest");
+        std::vector<std::string> picked;
+        const tal::Hook hook = gallery.on<tal::workspace::LayoutPicked>([&picked](tal::workspace::LayoutPicked& what) { picked.push_back(what.layout); });
+
+        scene.show(document);
+        gallery.focus();
+        scene.wait(0ms);
+
+        const tal::Size whole = gallery.measured(tal::Limits{{0, 0}, one.screen});
+
+        SAME(whole.wide, one.whole.wide);
+        SAME(whole.high, one.whole.high);
+        OUGHT(gallery.measured(tal::Limits{{0, 0}, whole}) == whole);
+
+        for (const char* number : {" 1 ", " 8 "}) OUGHT(scene.where(number).has_value());
+
+        scene.press(Key{Code::down});
+        SAME(*gallery.at, one.across);
+
+        scene.press(Key{Code::tab});
+        scene.wait(0ms);
+
+        OUGHT(scene.where("◆ ne").has_value());
+
+        if (const std::optional<Spot> last = scene.where(" 8 ")) scene.click({last->x + 1, last->y + 1});
+
+        SAME(picked, std::vector<std::string>{"left3"});
+    }
+}
+
 // "⊞ Layout" over the panes: a click asks for the layouts, and so does a card held over it.
 TRIAL("Workspace: the bar of the layouts") {
     Scene scene{{.screen = {40, 4}}};
