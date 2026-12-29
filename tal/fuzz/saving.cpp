@@ -28,10 +28,6 @@ public:
 
     [[nodiscard]] std::string to_pane(std::size_t) const override { return {}; }
 
-    [[nodiscard]] std::string make_pane() const override { return {}; }
-
-    [[nodiscard]] std::string to_new_pane(tal::workspace::Side) const override { return {}; }
-
     [[nodiscard]] std::string to_layouts() const override { return {}; }
 
     [[nodiscard]] std::string to_cell(std::size_t, std::size_t) const override { return {}; }

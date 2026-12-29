@@ -63,19 +63,6 @@ public:
 
     [[nodiscard]] std::string to_pane(std::size_t number) const override { return "pane " + std::to_string(number); }
 
-    [[nodiscard]] std::string make_pane() const override { return "New pane"; }
-
-    [[nodiscard]] std::string to_new_pane(tal::workspace::Side side) const override {
-        switch (side) {
-            case tal::workspace::Side::left: return "a new pane, left";
-            case tal::workspace::Side::right: return "a new pane, right";
-            case tal::workspace::Side::up: return "a new pane, up";
-            case tal::workspace::Side::down: return "a new pane, down";
-        }
-
-        return {};
-    }
-
     [[nodiscard]] std::string to_layouts() const override { return "layouts"; }
 
     [[nodiscard]] std::string to_cell(std::size_t layout, std::size_t cell) const override { return "layout " + std::to_string(layout) + ", cell " + std::to_string(cell); }
@@ -422,35 +409,43 @@ std::string divided(const Workspace& space) {
 
 }
 
-// A card carried near an edge of a pane gets a pane of its own there: within a quarter of the way
-// from the edge, under the strip, the nearest edge; the half it would get says so. Elsewhere it
-// goes to the pane as ever, and Esc changes nothing.
-TRIAL("Workspace: a new pane at an edge") {
+// A card carried over a pane goes into that pane wherever it is let go under the strip, in its
+// corners and at its edges too: a pane of its own it gets from the layouts and by the commands. Esc
+// changes nothing.
+TRIAL("Workspace: a card dropped anywhere on a pane goes into it") {
+    for (const Spot to : {Spot{61, 1}, Spot{118, 1}, Spot{61, 22}, Spot{118, 22}, Spot{60, 12}, Spot{119, 12}, Spot{90, 1}, Spot{90, 23}, Spot{90, 12}}) {
+        Shown here{{120, 24}};
+
+        SAME(here.carry(Shown::tab(here.left(), 0), to), std::string{"a → pane 2"});
+        SAME(here.document.carried()->tone(), std::string{"target"});
+
+        // In the middle the words by the pointer lie over those of the pane.
+        if (to.y != 12) OUGHT(here.scene.where("Move here").has_value() && here.scene.where("Here already").has_value());
+
+        here.scene.press(Key{Code::escape});
+        here.scene.wait(0ms);
+        SAME(titles(here.right()), std::vector<std::string>{"d"});
+
+        here.drag(Shown::tab(here.left(), 0), to);
+        SAME(divided(*here.space), std::string{"[60 60]"});
+        SAME(titles(here.right()), (std::vector<std::string>{"d", "a"}));
+        SAME(here.space->active(), &here.right());
+    }
+
+    // Over its own pane there is nowhere to go.
     Shown here{{120, 24}};
 
-    SAME(here.carry(Shown::tab(here.left(), 0), Spot{118, 8}), std::string{"a → a new pane, right"});
-    SAME(here.document.carried()->tone(), std::string{"target"});
-    OUGHT(here.scene.where("New pane").has_value() && here.scene.where("New pane")->x > 90);
-    OUGHT(!here.scene.where("Move here").has_value() && here.scene.where("Here already").has_value());
-
-    SAME(here.over(Spot{105, 12}), std::string{"a → a new pane, right"});
-    SAME(here.over(Spot{104, 12}), std::string{"a → pane 2"});
-    OUGHT(!here.scene.where("New pane").has_value() && here.scene.where("Move here").has_value());
-    SAME(here.over(Spot{75, 12}), std::string{"a → pane 2"});
-    SAME(here.over(Spot{74, 12}), std::string{"a → a new pane, left"});
-    SAME(here.over(Spot{90, 6}), std::string{"a → a new pane, up"});
-    SAME(here.over(Spot{90, 7}), std::string{"a → pane 2"});
-    SAME(here.over(Spot{90, 17}), std::string{"a → pane 2"});
-    SAME(here.over(Spot{90, 18}), std::string{"a → a new pane, down"});
-    SAME(here.over(Spot{118, 20}), std::string{"a → a new pane, right"});
-    SAME(here.over(Spot{110, 0}), std::string{"a → pane 2"});
-
+    SAME(here.carry(Shown::tab(here.left(), 0), Spot{2, 12}), std::string{"a"});
     here.scene.press(Key{Code::escape});
-    here.scene.wait(0ms);
-    SAME(divided(*here.space), std::string{"[60 60]"});
-    OUGHT(!here.scene.where("New pane").has_value() && here.space->choosing() == nullptr);
+}
 
-    here.drag(Shown::tab(here.left(), 0), Spot{118, 12});
+// A card beside a pane gets a pane of its own there, half of the room of that pane; a layout is
+// known by its division. On a narrower screen every pane keeps its place while there is room for
+// all.
+TRIAL("Workspace: a card gets a pane of its own beside another") {
+    Shown here{{120, 24}};
+
+    OUGHT(here.space->move_beside(*here.a, here.right(), tal::workspace::Side::right));
     here.scene.wait(0ms);
     SAME(divided(*here.space), std::string{"[60 [30 30]]"});
     SAME(titles(*here.space->panes()[1]), std::vector<std::string>{"d"});
@@ -458,13 +453,11 @@ TRIAL("Workspace: a new pane at an edge") {
     SAME(here.space->active(), &here.right());
     SAME(here.right().number(), std::size_t{3});
     SAME(here.space->layout(), std::string{"cols3"});
-    OUGHT(here.document.focused() != nullptr);
 
-    here.drag(Shown::tab(here.left(), 0), Spot{10, 2});
+    OUGHT(here.space->move_beside(*here.b, here.left(), tal::workspace::Side::up));
     here.scene.wait(0ms);
     SAME(divided(*here.space), std::string{"[(60 60) [30 30]]"});
 
-    // On a narrower screen every pane keeps its place while there is room for all.
     here.scene.resize({78, 24});
     here.scene.wait(0ms);
     SAME(divided(*here.space), std::string{"[(30 30) [24 24]]"});
@@ -475,17 +468,11 @@ TRIAL("Workspace: a new pane at an edge") {
     SAME(here.space->layout(), std::string{});
 }
 
-// Where no edge gives a pane: in a pane too small for two along it, in one holding no card but the
-// one carried, and in an empty one, which takes the card whole.
-TRIAL("Workspace: edges that give no pane") {
+// No pane beside one too small for two along that side, nor for the only card of a pane beside
+// itself; an empty pane takes a card whole.
+TRIAL("Workspace: a pane that gives no room beside it") {
     Shown here;
 
-    SAME(here.carry(Shown::tab(here.left(), 0), Spot{83, 5}), std::string{"a → pane 2"});
-    SAME(here.over(Spot{60, 11}), std::string{"a → a new pane, down"});
-    here.scene.press(Key{Code::escape});
-
-    SAME(here.carry(Shown::tab(here.right(), 0), Spot{60, 11}), std::string{"d"});
-    here.scene.press(Key{Code::escape});
     OUGHT(!here.space->move_beside(*here.d, here.right(), tal::workspace::Side::down));
     OUGHT(!here.space->move_beside(*here.a, here.right(), tal::workspace::Side::left));
 
@@ -496,6 +483,7 @@ TRIAL("Workspace: edges that give no pane") {
     wide.space->lay("cols2", 1);
     wide.scene.wait(0ms);
     OUGHT(wide.right().cards().empty());
+    OUGHT(!wide.space->move_beside(*wide.a, wide.right(), tal::workspace::Side::down));
     SAME(wide.carry(Shown::tab(wide.left(), 0), Spot{118, 12}), std::string{"a → pane 2"});
     wide.scene.press(Key{Code::escape});
     SAME(wide.space->panes().size(), std::size_t{2});

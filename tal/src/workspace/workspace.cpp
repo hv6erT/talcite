@@ -124,9 +124,7 @@ void gather_parts(const Shape& shape, json::Value& into) {
 // focus moved there by the mouse does; while panes are being chosen (`choose`) it chooses the pane
 // instead ("+" on its strip asking for a new card). A card carried over a pane is taken by it where
 // a drop changes something: dropped on a gap of its strip it goes there, dropped on another pane's
-// view it goes to the end of that pane's cards, the words by the pointer naming the pane; dropped
-// near an edge of a pane large enough, it gets a pane of its own there, the pane divided in half
-// (`Pane::edge_at`). A pane its last card leaves is told (`Emptied`) and goes, its room back to the
+// view it goes to the end of that pane's cards, the words by the pointer naming the pane. A pane its last card leaves is told (`Emptied`) and goes, its room back to the
 // panes it shared it with; the only pane stays empty. Anything else carried is the program's: a
 // card on a strip that is not shown says whether it takes it (`Card::welcome`), and so does the
 // view of the pane (`View::welcome`), a row of its own or the whole of it, the row or the pane lit
@@ -200,8 +198,8 @@ void Workspace::take_over(DragOver& what) {
     if (const auto* carried = dynamic_cast<const CardCarried*>(what.carried.get()); pane != nullptr && carried != nullptr) {
         if (const std::shared_ptr<Card> card = carried->card.lock()) {
             aim = pane->aim_at(what.screen, *card);
-            told.taken = aim ? aim->slot || aim->edge : pane_of(*card) != pane;
-            told.where = aim && aim->edge ? words_->to_new_pane(*aim->edge) : words_->to_pane(pane->number());
+            told.taken = aim ? aim->slot.has_value() : pane_of(*card) != pane;
+            told.where = words_->to_pane(pane->number());
         }
     } else if (pane != nullptr && what.carried != nullptr) {
         if (const std::optional<std::size_t> card = hidden_at(*pane, what.screen)) {
@@ -888,8 +886,8 @@ void Workspace::renumber() {
     point_arrows();
 }
 
-// What was dropped on `onto`: a card carried to its strip goes into the gap aimed at; one carried
-// near an edge gets a pane of its own there (`move_beside`); one carried to its view goes to the
+// What was dropped on `onto`: a card carried to its strip goes into the gap aimed at; one carried to
+// its view goes to the
 // end of its cards, unless it is the pane's own. Anything else goes to the card not shown it fell
 // on on the strip when that takes it, else to the view when it takes it still where it was lit: by
 // the row it fell on, or by the whole of it.
@@ -906,8 +904,7 @@ void Workspace::take_drop(Pane& onto, const Dropped& what) {
         if (card == nullptr) return;
 
         if (aim) {
-            if (aim->edge) (void)move_beside(*card, onto, *aim->edge);
-            else if (aim->slot) (void)move(*card, onto, aim->slot);
+            if (aim->slot) (void)move(*card, onto, aim->slot);
         } else if (pane_of(*card) != &onto) {
             (void)move(*card, onto, std::nullopt);
         }

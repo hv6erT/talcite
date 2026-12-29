@@ -204,10 +204,6 @@ public:
 
     [[nodiscard]] virtual std::string to_pane(std::size_t number) const = 0;
 
-    [[nodiscard]] virtual std::string make_pane() const = 0;
-
-    [[nodiscard]] virtual std::string to_new_pane(Side side) const = 0;
-
     [[nodiscard]] virtual std::string to_layouts() const = 0;
 
     [[nodiscard]] virtual std::string to_cell(std::size_t layout, std::size_t cell) const = 0;

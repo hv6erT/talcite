@@ -61,7 +61,6 @@ class Pane : public Node {
 public:
     struct Aim {
         std::optional<std::size_t> slot;
-        std::optional<Side> edge;
 
         friend bool operator==(const Aim&, const Aim&) = default;
     };
@@ -195,8 +194,6 @@ private:
 
     [[nodiscard]] std::optional<Piece> piece_at(Spot screen) const;
 
-    [[nodiscard]] std::optional<Side> edge_at(Spot here, const Card& carried) const;
-
     void dress_mark();
 
     void set_view();
@@ -222,7 +219,6 @@ private:
     Button* opener_ = nullptr;
     std::shared_ptr<Action> open_;
     Mark* mark_ = nullptr;
-    Mark* half_ = nullptr;
     std::size_t number_ = 0;
     std::optional<Target> target_;
     bool receiving_ = false;
