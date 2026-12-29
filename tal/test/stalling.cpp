@@ -1,3 +1,4 @@
+#include <cerrno>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -46,6 +47,8 @@ TRIAL("StallWatch: a loop held past its patience has its stack told, one that an
 
     std::filesystem::remove(file);
 
+    int kept = 0;
+
     {
         tal::Loop loop;
         const tal::StallWatch watch{loop, tal::Path{file.string()}, 300ms};
@@ -54,11 +57,23 @@ TRIAL("StallWatch: a loop held past its patience has its stack told, one that an
 
         OUGHT(!std::filesystem::exists(file));
 
-        loop.post([] { std::this_thread::sleep_for(1500ms); });
+        // Held by computing, not by a call of the system: the error of the last call is still there.
+        loop.post([&kept] {
+            const auto until = std::chrono::steady_clock::now() + 1500ms;
+
+            errno = ERANGE;
+
+            while (std::chrono::steady_clock::now() < until) {
+            }
+
+            kept = errno;
+        });
         (void)loop.turn();
 
         answer(loop, 1200ms);
     }
+
+    SAME(kept, ERANGE);
 
     const std::string told = text_of(file);
 

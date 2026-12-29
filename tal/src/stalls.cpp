@@ -18,6 +18,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #else
+#include <cerrno>
 #include <csignal>
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -150,9 +151,13 @@ std::uint64_t thread_number() { return GetCurrentThreadId(); }
 Stack signalled;
 std::atomic<bool> told{false};
 
-// Catches the stack of the thread the signal came to: `backtrace` only, nothing allocated.
+// Catches the stack of the thread the signal came to: `backtrace` only, nothing allocated. The
+// thread goes on where it stood, so the error of its last call is left as it was.
 void caught(int) {
+    const int error = errno;
+
     signalled.many = static_cast<std::size_t>(::backtrace(reinterpret_cast<void**>(signalled.frames.data()), static_cast<int>(deepest)));
+    errno = error;
     told.store(true);
 }
 
