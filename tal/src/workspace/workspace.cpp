@@ -1026,7 +1026,7 @@ void Workspace::begin_spring(Pane& pane) {
 
     if (in == nullptr) return;
 
-    spring_.emplace();
+    spring_.emplace(Spring{});
     spring_->pane = pane.weak_from_this();
     spring_->timer = in->after(spring_step, [this](Timer& self) { tick(self); });
 }
