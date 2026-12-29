@@ -325,6 +325,13 @@ struct Grave {
     // What holds the program where it stands or to a part of the machine, under the same lock.
     Restraint restraint;
 
+#ifndef _WIN32
+    // What the program has used, under the same lock; the samples are taken one at a time
+    // (`metering`), so that none is counted after a later one. On Windows the job counts it.
+    Meter meter;
+    std::mutex metering;
+#endif
+
 #ifdef _WIN32
     HANDLE process = nullptr;
 
@@ -905,6 +912,24 @@ std::size_t poured(Living& held, const Bytes& what) {
 
 #endif
 
+#ifndef _WIN32
+
+// What a buried program used, with the children it waited for. The memory is that of the largest of
+// them; macOS tells it in bytes, the others in units of 1024.
+[[nodiscard]] Sample used_by(const rusage& used) {
+#ifdef __APPLE__
+    constexpr std::uint64_t unit = 1;
+#else
+    constexpr std::uint64_t unit = 1024;
+#endif
+
+    const auto time = [](const timeval& one) { return std::chrono::seconds{one.tv_sec} + std::chrono::microseconds{one.tv_usec}; };
+
+    return Sample{time(used.ru_utime) + time(used.ru_stime), static_cast<std::uint64_t>(used.ru_maxrss) * unit};
+}
+
+#endif
+
 // Waiting for the end. It occupies its own pool worker for the whole life of the program: the pool
 // grows without limit for blocking work, so this starves nobody, and polling every so often would
 // cost staying awake while idle.
@@ -956,13 +981,14 @@ std::size_t poured(Living& held, const Bytes& what) {
     const std::int64_t which = grave->which;
 
     int told = 0;
+    rusage used{};
 
     for (;;) {
         // A stop is not the end. A program with our terminal stopped by Ctrl+Z (SIGTSTP) would
         // otherwise stand forever: `waitpid` without `WUNTRACED` would not return, the terminal
         // would belong to the stopped group, and twa would wait. We do not do job control, so a
         // stopped program is resumed: Ctrl+Z in a program started from twa does nothing, as in MC.
-        const pid_t done = ::waitpid(static_cast<pid_t>(which), &told, grave->foreground ? WUNTRACED : 0);
+        const pid_t done = ::wait4(static_cast<pid_t>(which), &told, grave->foreground ? WUNTRACED : 0, &used);
 
         if (done > 0 && WIFSTOPPED(told)) {
             (void)::kill(-static_cast<pid_t>(which), SIGCONT);
@@ -991,6 +1017,7 @@ std::size_t poured(Living& held, const Bytes& what) {
         const std::lock_guard<std::mutex> kept{grave->guard};
 
         grave->gone = true;
+        grave->meter.add(used_by(used));
     }
 
     if (WIFEXITED(told)) {
@@ -2378,6 +2405,29 @@ void allow_program(const std::shared_ptr<Grave>& grave, const Allowance& allowan
 #endif
 }
 
+// What the program has used so far, with all it started; once it is buried, what it had used then.
+// The processes are looked through without the lock, which stopping it waits for.
+[[nodiscard]] Consumption consumed_by_program(const std::shared_ptr<Grave>& grave) {
+#ifdef _WIN32
+    return consumed_by(grave->job);
+#else
+    const std::lock_guard<std::mutex> alone{grave->metering};
+
+    {
+        const std::lock_guard<std::mutex> kept{grave->guard};
+
+        if (grave->gone) return grave->meter.whole();
+    }
+
+    const Sample now = sampled(grave->which);
+    const std::lock_guard<std::mutex> kept{grave->guard};
+
+    if (!grave->gone) grave->meter.add(now);
+
+    return grave->meter.whole();
+#endif
+}
+
 // Asks the program to end: SIGTERM to its whole group on POSIX, Ctrl-Break on Windows. A held
 // program goes on after it, since one that stands still hears nothing. Does nothing once the
 // program is buried.
@@ -2562,6 +2612,11 @@ public:
     // Holds it to a part of the machine, with all it started.
     void allow(const Allowance& allowance) override { allow_program(grave_, allowance); }
 
+    // What it has used, with all it started.
+    Task<Consumption> consumed() override {
+        return offloaded([grave = grave_] { return consumed_by_program(grave); });
+    }
+
 private:
     std::shared_ptr<Living> held_;
     std::shared_ptr<Grave> grave_;
@@ -2602,6 +2657,15 @@ public:
 
     // Nor to limit.
     void allow(const Allowance&) override { throw Trouble{::tal::Kind::unsupported, "A program let loose cannot be limited."}; }
+
+    // Nor to follow.
+    Task<Consumption> consumed() override {
+        return []() -> Task<Consumption> {
+            throw Trouble{::tal::Kind::unsupported, "What a program let loose uses is not known."};
+
+            co_return Consumption{};
+        }();
+    }
 
 private:
     std::int64_t which_ = 0;
@@ -2708,6 +2772,15 @@ public:
 
     // Nor to limit.
     void allow(const Allowance&) override { refuse("limited"); }
+
+    // Nor to follow.
+    Task<Consumption> consumed() override {
+        return [](std::string program) -> Task<Consumption> {
+            throw Trouble{::tal::Kind::unsupported, "What a program with the rights of an administrator uses is not known.", std::move(program)};
+
+            co_return Consumption{};
+        }(program_);
+    }
 
 private:
     // Says that the program cannot be `what` by us.

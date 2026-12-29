@@ -89,6 +89,11 @@ struct Hand : tal::Spawned {
     // Nor does letting it go.
     void release() override {}
 
+    // It uses nothing.
+    tal::Task<tal::Consumption> consumed() override {
+        return []() -> tal::Task<tal::Consumption> { co_return tal::Consumption{}; }();
+    }
+
     // Nor what it is allowed.
     void allow(const tal::Allowance&) override {}
 };

@@ -408,6 +408,43 @@ TRIAL("Process: a scripted program sees that it is held, let go, and what it is 
     SAME(told(), std::string{"free 0 0 100 full beside"});
 }
 
+// Asked while it runs and after its end, a scripted program has used what its script says; one with
+// the rights of an administrator is not ours to follow, nor is one let loose.
+TRIAL("Process: a scripted program tells what it has used") {
+    tal::Loop loop;
+    tal::Scripted scripted{loop};
+
+    scripted.add("/opt/using", [](tal::Running& with) -> tal::Task<int> {
+        with.computed = 2s;
+        with.peak = 1024;
+
+        co_await with.output.write(tal::bytes("."));
+
+        (void)co_await with.input.read(1);
+
+        with.computed = 3s;
+
+        co_return 0;
+    });
+
+    const tal::Process child = tal::wait(loop, scripted.start(command("/opt/using")));
+
+    (void)tal::wait(loop, child.output().read(1));
+    OUGHT(tal::wait(loop, child.consumed()) == (tal::Consumption{2s, 1024}));
+
+    child.input().close();
+    (void)tal::wait(loop, child.ended());
+    OUGHT(tal::wait(loop, child.consumed()) == (tal::Consumption{3s, 1024}));
+
+    for (const tal::Mode mode : {tal::Mode::detached, tal::Mode::lifted}) {
+        const tal::Process other = tal::wait(loop, scripted.start(command("/opt/using", {}, mode)));
+
+        OUGHT(refused(loop, other.consumed()) == tal::Kind::unsupported);
+    }
+
+    OUGHT(refused(loop, tal::Process{}.consumed()) == tal::Kind::missing);
+}
+
 TRIAL("Process: a detached program runs on its own and an opened one needs no script; both are lost") {
     tal::Loop loop;
     tal::Scripted scripted{loop};
@@ -1007,6 +1044,68 @@ TRIAL("Restraint: programs that skip each other's processors get others, and alw
     SAME(given(9, 3), (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
     OUGHT(tal::platform::spread_over({}, 2, 1).empty());
 }
+
+// The time of a family falls when a process goes that nobody waited for: what it used stays
+// counted, and what the others use after that is added to it.
+TRIAL("Restraint: what a program used never goes back") {
+    tal::platform::Meter meter;
+    const auto after = [&meter](std::chrono::milliseconds computed, std::uint64_t memory) {
+        meter.add({computed, memory});
+
+        return meter.whole();
+    };
+
+    OUGHT(after(100ms, 50) == (tal::Consumption{100ms, 50}));
+    OUGHT(after(150ms, 90) == (tal::Consumption{150ms, 90}));
+    OUGHT(after(40ms, 20) == (tal::Consumption{150ms, 90}));
+    OUGHT(after(60ms, 20) == (tal::Consumption{170ms, 90}));
+    OUGHT(after(60ms, 95) == (tal::Consumption{170ms, 95}));
+}
+
+#if defined(_WIN32) || defined(__linux__)
+
+// What a program computes is told while it runs, also what a child it waited for computed, and
+// after the end no less.
+TRIAL("System: a program tells what it has used, with its children, while it runs and after its end") {
+    for (const bool by_child : {false, true}) {
+        tal::Loop loop;
+        const tal::Process child = started(loop, by_child ? pretended({"computing", "200", "child"}) : pretended({"computing", "200"}));
+        tal::Consumption last;
+
+        for (int round = 1; round <= 3; ++round) {
+            (void)tal::wait(loop, tal::within(30000ms, child.output().read(1)));
+
+            const tal::Consumption now = tal::wait(loop, child.consumed());
+
+            // The system counts in ticks, a hundredth of a second or more.
+            OUGHT(now.computed >= round * 150ms);
+            OUGHT(now.computed >= last.computed);
+            OUGHT(now.peak >= last.peak);
+            OUGHT(now.peak >= 32U * 1024 * 1024);
+
+            last = now;
+
+            if (round < 3) tal::wait(loop, child.input().write(tal::bytes("\n")));
+        }
+
+        child.input().close();
+        (void)tal::wait(loop, child.ended());
+
+        const tal::Consumption whole = tal::wait(loop, child.consumed());
+
+        OUGHT(whole.computed >= last.computed);
+        OUGHT(whole.computed < 60s);
+        OUGHT(whole.peak >= last.peak);
+        OUGHT(tal::wait(loop, child.consumed()) == whole);
+    }
+
+    tal::Loop loop;
+    const tal::Process loose = started(loop, pretended({"sleeping", "1"}, tal::Mode::detached));
+
+    OUGHT(refused(loop, loose.consumed()) == tal::Kind::unsupported);
+}
+
+#endif
 
 #ifdef _WIN32
 

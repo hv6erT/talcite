@@ -136,6 +136,20 @@ void Process::allow(const Allowance& allowance) const {
     if (held_) held_->allow(allowance);
 }
 
+// What the process has used so far with all it started: the time of processors and the most memory
+// at once. It is told while the process runs and after its end, and never goes back. Windows counts
+// both for the whole family. Linux adds up the family there is and the children waited for: the
+// time of one that left the family and ended between two questions is lost, and the memory is the
+// most seen when asked, after the end at least that of the largest process. Elsewhere it is known
+// after the end alone. A program that is not ours to follow is `Kind::unsupported`.
+Task<Consumption> Process::consumed() const {
+    return [](std::shared_ptr<Spawned> held) -> Task<Consumption> {
+        if (held == nullptr) throw Trouble{Kind::missing, "No process is held."};
+
+        co_return co_await held->consumed();
+    }(held_);
+}
+
 namespace {
 
 // The signals a scripted program is said to end by.
@@ -224,6 +238,15 @@ struct Acting : Spawned {
         running->share = allowance.share;
         running->frugal = allowance.frugal;
         running->priority = allowance.priority;
+    }
+
+    // What the script says the program has used.
+    Task<Consumption> consumed() override {
+        return [](std::shared_ptr<Running> from) -> Task<Consumption> {
+            if (from == nullptr || from->command.mode == Mode::detached || from->command.mode == Mode::lifted) throw Trouble{Kind::unsupported, "What a program that is not ours to follow uses is not known."};
+
+            co_return Consumption{from->computed.load(), from->peak.load()};
+        }(running);
     }
 
     // Refuses what nobody without the rights of an administrator may do to a program with them.

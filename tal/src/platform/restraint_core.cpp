@@ -1,6 +1,7 @@
 #include "restraint.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -63,6 +64,17 @@ std::vector<int> spread_over(const std::vector<std::vector<int>>& cores, unsigne
     made.resize(many);
 
     return made;
+}
+
+// Counts a sample of a family of processes. Its time adds up those alive and what their children
+// waited for used, so it falls when a process goes that nobody of the family waited for; what is
+// missing then was used all the same and is kept.
+void Meter::add(const Sample& sample) {
+    if (sample.computed < last_) lost_ += last_ - sample.computed;
+
+    last_ = sample.computed;
+    whole_.computed = std::max(whole_.computed, last_ + lost_);
+    whole_.peak = std::max(whole_.peak, sample.memory);
 }
 
 namespace {
@@ -264,6 +276,21 @@ void Restraint::release() {
     held_ = false;
 }
 
+// What the processes of the job have used, also those that ended.
+Consumption consumed_by(void* job) {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION told{};
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+
+    if (job == nullptr) throw Trouble{::tal::Kind::unsupported, "The program is in no job of ours, so what it uses is not known."};
+
+    if (QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &told, sizeof told, nullptr) == 0 ||
+        QueryInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits, nullptr) == 0)
+        throw Trouble{std::error_code{static_cast<int>(GetLastError()), std::system_category()}, "The system does not tell what the program uses."};
+
+    // The times are in units of 100 ns.
+    return Consumption{std::chrono::nanoseconds{(told.TotalUserTime.QuadPart + told.TotalKernelTime.QuadPart) * 100}, static_cast<std::uint64_t>(limits.PeakJobMemoryUsed)};
+}
+
 // Holds the job to the allowance. What it once limited stays limited, to everything when the
 // allowance says so: a limit taken off the job would leave its processes as they were.
 void Restraint::allow(void* process, void* job, const Allowance& allowance) {
@@ -375,6 +402,8 @@ struct Known {
     std::int64_t group = 0;
     std::int64_t session = 0;
     std::uint64_t since = 0;
+    std::uint64_t ticks = 0;
+    std::uint64_t pages = 0;
 };
 
 // The numbers a folder of /proc lists: the processes, or the threads of one.
@@ -402,8 +431,9 @@ struct Known {
 
 // The process as /proc/<which>/stat tells it, or nothing when it is gone. The name stands in
 // brackets and may hold anything, brackets and spaces too, so the fields are read after the last
-// closing one: the state, the parent, the group, the session, and the time of its start as the
-// twentieth.
+// closing one: the state, the parent, the group, the session, from the twelfth four times in ticks
+// (its own and those of the children it waited for, in the program and in the system), the time of
+// its start as the twentieth and the pages it holds in memory as the twenty-second.
 [[nodiscard]] std::optional<Known> known(std::int64_t which) {
     const int held = ::open(("/proc/" + std::to_string(which) + "/stat").c_str(), O_RDONLY | O_CLOEXEC);
 
@@ -439,8 +469,15 @@ struct Known {
         if (field == 1) read(made.parent);
         else if (field == 2) read(made.group);
         else if (field == 3) read(made.session);
-        else if (field == 19) {
+        else if (field >= 11 && field <= 14) {
+            std::uint64_t more = 0;
+
+            read(more);
+            made.ticks += more;
+        } else if (field == 19) {
             read(made.since);
+        } else if (field == 21) {
+            read(made.pages);
 
             return made;
         }
@@ -541,6 +578,27 @@ constexpr int last_nice = 19;
 
 #endif
 
+}
+
+// What the family of the program `leader` has used, as /proc tells it now.
+Sample sampled(std::int64_t leader) {
+#ifdef __linux__
+    static const long ticking = ::sysconf(_SC_CLK_TCK);
+    static const long paged = ::sysconf(_SC_PAGESIZE);
+
+    Sample made;
+
+    for (const Known& one : family_of(leader)) {
+        made.computed += std::chrono::nanoseconds{static_cast<std::int64_t>(one.ticks) * (1'000'000'000 / std::max(ticking, 1L))};
+        made.memory += one.pages * static_cast<std::uint64_t>(std::max(paged, 0L));
+    }
+
+    return made;
+#else
+    (void)leader;
+
+    throw Trouble{::tal::Kind::unsupported, "This system tells what a program used only after its end."};
+#endif
 }
 
 // Stops the program's group at once, and on Linux then the rest of its family, looking again until

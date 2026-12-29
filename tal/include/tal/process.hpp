@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -63,6 +64,13 @@ struct Allowance {
     friend bool operator==(const Allowance&, const Allowance&) = default;
 };
 
+struct Consumption {
+    std::chrono::nanoseconds computed{0};
+    std::uint64_t peak = 0;
+
+    friend bool operator==(const Consumption&, const Consumption&) = default;
+};
+
 struct Output {
     Exit exit;
     Bytes output;
@@ -94,6 +102,8 @@ public:
     virtual void release() = 0;
 
     virtual void allow(const Allowance& allowance) = 0;
+
+    [[nodiscard]] virtual Task<Consumption> consumed() = 0;
 };
 
 class Process {
@@ -132,6 +142,8 @@ public:
 
     void allow(const Allowance& allowance) const;
 
+    [[nodiscard]] Task<Consumption> consumed() const;
+
 private:
     std::shared_ptr<Spawned> held_;
     Stream input_;
@@ -161,6 +173,8 @@ struct Running {
     std::atomic<double> share{1.0};
     std::atomic<bool> frugal{false};
     std::atomic<Priority> priority{Priority::normal};
+    std::atomic<std::chrono::nanoseconds> computed{std::chrono::nanoseconds{0}};
+    std::atomic<std::uint64_t> peak{0};
 };
 
 class Scripted : public Processes {

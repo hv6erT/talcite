@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -12,6 +13,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 #include "tal/app.hpp"
 #include "tal/controls.hpp"
@@ -576,6 +578,54 @@ bool typed_line(std::string& line) {
     }
 }
 
+// The time of processors this process has used itself.
+[[nodiscard]] std::chrono::milliseconds computed() {
+#ifdef _WIN32
+    FILETIME made{};
+    FILETIME ended{};
+    FILETIME kernel{};
+    FILETIME user{};
+
+    (void)GetProcessTimes(GetCurrentProcess(), &made, &ended, &kernel, &user);
+
+    const auto ticks = [](const FILETIME& one) { return (static_cast<std::uint64_t>(one.dwHighDateTime) << 32) | one.dwLowDateTime; };
+
+    return std::chrono::milliseconds{(ticks(kernel) + ticks(user)) / 10000};
+#else
+    rusage used{};
+
+    (void)::getrusage(RUSAGE_SELF, &used);
+
+    return std::chrono::milliseconds{(used.ru_utime.tv_sec + used.ru_stime.tv_sec) * 1000 + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1000};
+#endif
+}
+
+// Computes until it has used `given[0]` milliseconds of processors, itself or, told "child", by a
+// program it starts and waits for; then writes "." and goes on with every line it reads, until its
+// input ends. It holds 32 MB meanwhile.
+[[nodiscard]] int computing(Given given) {
+    const std::chrono::milliseconds much{std::atoi(first(given).c_str())};
+    std::vector<char> held(32 * 1024 * 1024, 'x');
+    std::string line;
+
+    for (int round = 1;; ++round) {
+        if (given.size() > 1 && given[1] == "child") {
+            tal::Loop loop;
+            tal::Command what;
+
+            what.program = tal::testing::mine();
+            what.arguments = {"--pretending", "computing", first(given)};
+            (void)tal::wait(loop, tal::Process::run(what));
+        } else {
+            while (computed() < much * round) held[static_cast<std::size_t>(round) % held.size()] ^= 1;
+        }
+
+        say(stdout, ".");
+
+        if (!typed_line(line)) return 0;
+    }
+}
+
 #ifdef _WIN32
 
 // Writes into the file `given[0]` whether it has a console and whether that one has a window to
@@ -654,6 +704,7 @@ const tal::testing::Pretending pretended[] = {
     {"farewell", &farewell}, {"forsaking", &forsaking}, {"where", &where},     {"around", &surrounded},
     {"args", &args},         {"ending", &ending},     {"ticking", &ticking},   {"ticking-both", &ticking_both},
     {"allowed", &allowed},   {"tying", &tying},       {"ticking-into", &ticking_into},
+    {"computing", &computing},
 #ifdef _WIN32
     {"consoled", &consoled},
 #endif
