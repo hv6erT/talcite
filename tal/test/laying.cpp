@@ -474,6 +474,42 @@ TRIAL("Clip: a child shows only inside its parent's border") {
 
 #ifndef NDEBUG
 
+// A node that puts its child first in one place and then, once `twice`, in another.
+class Restless : public Node {
+public:
+    bool twice = false;
+
+    // The layout waits for the node.
+    void lay_out_again() { relayout(); }
+
+protected:
+    // The child in the first row, and in the second one once `twice`.
+    void arrange(Area inside) override {
+        for (Node& one : children()) {
+            one.place(Area{inside.at, {1, 1}});
+
+            if (twice) one.place(Area{{inside.at.x, inside.at.y + 1}, {1, 1}});
+        }
+    }
+};
+
+TRIAL("Debug: a node arranged twice in one pass is refused, one moved between the passes is not") {
+    auto top = documented(10, 2);
+    Restless& around = top->children().add<Restless>();
+    Label& inside = around.children().add<Label>("x");
+
+    (void)top->make_frame();
+
+    for (const int column : {1, 2, 3}) inside.place(Area{{column, 0}, {1, 1}});
+
+    SAME(inside.area().at.x, 3);
+
+    around.twice = true;
+    around.lay_out_again();
+
+    THREW((void)top->make_frame());
+}
+
 TRIAL("Debug: changing the tree while it is laid out is refused, and the next frame works") {
     for (int how = 0; how < 3; ++how) {
         auto top = documented(10, 2);

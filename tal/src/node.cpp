@@ -185,14 +185,15 @@ Size Node::measured(Limits room) {
 // Places the node in `outer` (with its margin, in the parent's coordinates) and arranges what is
 // inside, unless it stands where it stood and nothing under it waits. A node that moves or changes
 // size is repainted where it was and where it is. In a debug build a node arranged twice in one
-// pass of the layout throws std::logic_error.
+// pass of the layout throws std::logic_error; between the passes a node may be moved any number of
+// times, as the field over a cell of a list is when rows come and go above it.
 void Node::place(Area outer) {
     const Area border = outer.inner(style_.margin);
 
     if (placed_ && border == area_ && !arranging_) return;
 
 #ifndef NDEBUG
-    if (document_ != nullptr && document_->passes_ != 0 && arranged_in_ == document_->passes_)
+    if (document_ != nullptr && document_->stage_ == Document::Stage::laying && arranged_in_ == document_->passes_)
         throw std::logic_error{"tal::Node: arranged twice in one pass of the layout"};
 #endif
 
