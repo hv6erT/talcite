@@ -51,9 +51,21 @@ void Chain::tell_returned(Loop& home) { home.note_chain_returned(); }
 void Chain::start() { resume(root_); }
 
 // Cancels the chain: a waiting one is doomed at once, a running one at its next suspension, and
-// one that blocks in a call of the system is woken out of it (`heed`).
+// one that blocks in a call of the system is woken out of it (`heed`). What depends on the chain is
+// cancelled with it, before its frames are destroyed on its executor: a branch whose wake is queued
+// already would otherwise run before them, in the place of an owner that is gone.
 void Chain::cancel() {
     cancelled_.store(true);
+
+    std::vector<std::shared_ptr<Dependant>> with;
+
+    {
+        const std::lock_guard<std::mutex> kept{adopting_};
+
+        with.swap(dependants_);
+    }
+
+    for (const std::shared_ptr<Dependant>& one : with) one->cancel();
 
     {
         const std::lock_guard<std::mutex> kept{heeding_};
@@ -64,6 +76,28 @@ void Chain::cancel() {
     int was = waiting;
 
     if (state_.compare_exchange_strong(was, doomed)) doom();
+}
+
+// From now on `one` is cancelled with the chain; at once when the chain is cancelled already.
+void Chain::adopt(const std::shared_ptr<Dependant>& one) {
+    {
+        const std::lock_guard<std::mutex> kept{adopting_};
+
+        if (!cancelled_.load()) {
+            dependants_.push_back(one);
+
+            return;
+        }
+    }
+
+    one->cancel();
+}
+
+// The chain no longer cancels `one`.
+void Chain::disown(const std::shared_ptr<Dependant>& one) {
+    const std::lock_guard<std::mutex> kept{adopting_};
+
+    std::erase(dependants_, one);
 }
 
 // The chain has suspended at a leaf. Called with the leaf's lock held, before anyone can wake it.
@@ -156,6 +190,32 @@ void Chain::heed(Waking* one) {
     if (heeded_ != nullptr && cancelled_.load()) heeded_->wake();
 }
 
+// Cancels the branches of a task (`all`, `first`, `within`) that goes: those still working are not
+// needed. A task cancelled while it waits for them has cancelled them already (`Chain::cancel`).
+Branches::~Branches() {
+    for (const std::shared_ptr<Dependant>& one : held_) {
+        one->cancel();
+        of_->disown(one);
+    }
+}
+
+// One more branch, cancelled with the task or when the task goes, whichever comes first.
+void Branches::add(std::shared_ptr<Dependant> one) {
+    of_->adopt(one);
+    held_.push_back(std::move(one));
+}
+
+// Nobody waits for the work of a `Shared` anymore nor holds it: it is cancelled.
+Claim::~Claim() { work_->cancel(); }
+
+// The task that waited is cancelled: its claim to the work goes now, not with its frame.
+void Waiter::cancel() {
+    std::shared_ptr<Claim> released;
+    const std::lock_guard<std::mutex> kept{guard_};
+
+    released.swap(claim_);
+}
+
 // Wakes the chain waiting here, once: a leaf whose awaiter is gone, or that already fired, does
 // nothing.
 void Leaf::fire() {
@@ -180,9 +240,11 @@ void Leaf::bury() {
 // A scope whose work starts on `where`, the program's loop unless given.
 Scope::Scope(Executor& where) : state_(std::make_shared<State>()), where_(&where) {}
 
-// Cancels all the work of the scope. It does not wait: each piece is destroyed on its own executor
-// at its next suspension, so the owner may go at once. A task must not destroy the scope that runs
-// it while it runs, since it would go on running in its destroyed owner until it suspends.
+// Cancels all the work of the scope, with the branches of each piece and what it waits for in a
+// `Shared`. It does not wait: each piece is destroyed on its own executor at its next suspension,
+// so the owner may go at once. A task must not destroy the scope that runs it while it runs, since
+// it would go on running in its destroyed owner until it suspends. A scope that lives in the frame
+// of a task goes only with that frame, later than the owner: its work must not reach for the owner.
 Scope::~Scope() { cancel(); }
 
 // Cancels all the work of the scope; the scope can take new work afterwards.

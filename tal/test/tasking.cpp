@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -538,6 +539,204 @@ TRIAL("within(): a task that does not finish in time gives Overdue, one that doe
     UNTIL(loop, overdue.load());
 
     OUGHT(!scope.busy());
+}
+
+namespace {
+
+// The ways a task waits for another through a chain of its own.
+enum class Through { within, all, first, shared, nested };
+
+// Waits for `work` in the way `how`, a shared one held by `shared`.
+[[nodiscard]] tal::Task<void> through(Through how, tal::Task<int> work, std::optional<tal::Shared<int>>& shared, tal::Loop& loop) {
+    if (how == Through::within) {
+        (void)co_await tal::within(1h, std::move(work));
+    } else if (how == Through::all) {
+        (void)co_await tal::all(std::move(work));
+    } else if (how == Through::first) {
+        std::vector<tal::Task<int>> only;
+
+        only.push_back(std::move(work));
+
+        (void)co_await tal::first(std::move(only));
+    } else if (how == Through::shared) {
+        shared.emplace(std::move(work), loop);
+
+        (void)co_await shared->get();
+    } else {
+        std::vector<tal::Task<int>> inner;
+
+        inner.push_back(tal::within(1h, std::move(work)));
+
+        (void)co_await tal::all(tal::first(std::move(inner)));
+    }
+}
+
+// Adds a branch to its own task after that task was cancelled while it ran, and counts what the
+// branch did in `went_on`.
+[[nodiscard]] tal::Task<void> branch_late(tal::Scope& scope, tal::Pending<int> settled, std::atomic<int>& alive, std::atomic<bool>& went_on) {
+    scope.cancel();
+
+    (void)co_await tal::within(1h, waiting(settled, alive, went_on));
+
+    went_on = true;
+}
+
+}
+
+// The result has come and the wake of the branch is queued when the owner goes: the branch belongs
+// to the task of the owner, so it must not run anymore, however the task waits for it.
+TRIAL("Scope: a branch woken before its owner went does not run after it") {
+    for (const Through how : {Through::within, Through::all, Through::first, Through::shared, Through::nested}) {
+        tal::Loop loop;
+        tal::Pending<int> pending;
+        std::atomic<int> alive{0};
+        std::atomic<bool> went_on{false};
+        std::optional<tal::Shared<int>> shared;
+        std::optional<tal::Scope> scope;
+
+        scope.emplace(loop);
+        scope->run(through(how, waiting(pending, alive, went_on), shared, loop));
+
+        UNTIL(loop, alive.load() == 1);
+        QUIETED(loop);
+
+        pending.settle(1);
+        scope.reset();
+        shared.reset();
+
+        UNTIL(loop, alive.load() == 0);
+        QUIETED(loop);
+
+        OUGHT(!went_on);
+    }
+}
+
+TRIAL("Scope: a branch added by a task cancelled already never starts") {
+    tal::Loop loop;
+    tal::Scope scope{loop};
+    tal::Pending<int> settled;
+    std::atomic<int> alive{0};
+    std::atomic<bool> went_on{false};
+
+    settled.settle(1);
+    scope.run(branch_late(scope, settled, alive, went_on));
+
+    UNTIL(loop, !scope.busy());
+    QUIETED(loop);
+
+    OUGHT(!went_on);
+    SAME(alive.load(), 0);
+}
+
+TRIAL("Scope: owners of branches that go while the results arrive from other threads leave no frame alive") {
+    tal::Loop loop;
+    std::atomic<int> alive{0};
+    std::atomic<bool> went_on{false};
+
+    for (int round = 0; round < 200; ++round) {
+        std::vector<tal::Pending<int>> pendings(5);
+        std::vector<std::optional<tal::Shared<int>>> shared(5);
+        std::thread settling;
+
+        {
+            tal::Scope scope{loop};
+
+            for (std::size_t at = 0; at < pendings.size(); ++at)
+                scope.run(through(static_cast<Through>(at), waiting(pendings[at], alive, went_on), shared[at], loop));
+
+            QUIETED(loop);
+
+            settling = std::thread{[&pendings] {
+                for (tal::Pending<int>& one : pendings) one.settle(1);
+            }};
+        }
+
+        for (std::optional<tal::Shared<int>>& one : shared) one.reset();
+
+        went_on = false;
+
+        QUIETED(loop);
+        settling.join();
+        QUIETED(loop);
+
+        OUGHT(!went_on);
+    }
+
+    UNTIL(loop, alive.load() == 0);
+}
+
+TRIAL("Shared: a waiter cancelled leaves the work to the others, and the last one takes it along") {
+    tal::Loop loop;
+    tal::Pending<int> pending;
+    std::atomic<int> alive{0};
+    std::atomic<bool> went_on{false};
+    std::optional<tal::Shared<int>> shared;
+    std::optional<tal::Scope> one;
+    std::optional<tal::Scope> two;
+    int got = 0;
+
+    const auto take = [](tal::Task<int> from, int& into) -> tal::Task<void> { into = co_await std::move(from); };
+
+    shared.emplace(waiting(pending, alive, went_on), loop);
+    one.emplace(loop);
+    two.emplace(loop);
+    one->run(take(shared->get(), got));
+    two->run(take(shared->get(), got));
+    shared.reset();
+
+    UNTIL(loop, alive.load() == 1);
+    QUIETED(loop);
+
+    one.reset();
+
+    QUIETED(loop);
+    SAME(alive.load(), 1);
+
+    pending.settle(7);
+
+    UNTIL(loop, got == 7);
+    UNTIL(loop, alive.load() == 0);
+
+    tal::Pending<int> never;
+
+    shared.emplace(waiting(never, alive, went_on), loop);
+    one.emplace(loop);
+    one->run(take(shared->get(), got));
+    shared.reset();
+
+    UNTIL(loop, alive.load() == 1);
+
+    one.reset();
+
+    UNTIL(loop, alive.load() == 0);
+}
+
+TRIAL("within(): a hundred thousand waits in one task, one after another, let their branches go") {
+    tal::Loop loop;
+    std::atomic<int> alive{0};
+
+    const auto work = [](std::atomic<int>& living) -> tal::Task<int> {
+        const Sentinel kept{living};
+
+        co_await tal::to(tal::loop());
+
+        co_return 1;
+    };
+
+    const auto many = [&work](std::atomic<int>& living) -> tal::Task<int> {
+        int made = 0;
+        int most = 0;
+
+        for (int at = 0; at < 100000; ++at) {
+            made += co_await tal::within(1h, work(living));
+            most = std::max(most, living.load());
+        }
+
+        co_return most <= 1 ? made : -most;
+    };
+
+    SAME(tal::wait(loop, many(alive)), 100000);
+    SAME(alive.load(), 0);
 }
 
 TRIAL("Shared: two waiters get the same result of one run") {

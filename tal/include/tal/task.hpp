@@ -37,12 +37,20 @@ public:
     virtual void wake() = 0;
 };
 
-class Chain : public std::enable_shared_from_this<Chain> {
+class Dependant {
+public:
+    Dependant() = default;
+    virtual ~Dependant() = default;
+
+    Dependant(const Dependant&) = delete;
+    Dependant& operator=(const Dependant&) = delete;
+
+    virtual void cancel() = 0;
+};
+
+class Chain final : public Dependant, public std::enable_shared_from_this<Chain> {
 public:
     explicit Chain(Executor& where) : where_(&where) {}
-
-    Chain(const Chain&) = delete;
-    Chain& operator=(const Chain&) = delete;
 
     [[nodiscard]] Executor& where() const { return *where_.load(); }
 
@@ -58,7 +66,11 @@ public:
 
     void start();
 
-    void cancel();
+    void cancel() override;
+
+    void adopt(const std::shared_ptr<Dependant>& one);
+
+    void disown(const std::shared_ptr<Dependant>& one);
 
     void note_suspended();
 
@@ -79,6 +91,8 @@ private:
 
     std::mutex heeding_;
     Waking* heeded_ = nullptr;
+    std::mutex adopting_;
+    std::vector<std::shared_ptr<Dependant>> dependants_;
     std::atomic<Executor*> where_;
     Loop* home_ = nullptr;
     std::atomic<bool> cancelled_{false};
@@ -256,34 +270,44 @@ template <typename T, typename Done>
 
 class Branches {
 public:
-    Branches() = default;
+    explicit Branches(std::shared_ptr<Chain> of) : of_(std::move(of)) {}
 
     Branches(const Branches&) = delete;
     Branches& operator=(const Branches&) = delete;
 
-    ~Branches() { cancel(); }
+    ~Branches();
 
-    void add(std::shared_ptr<Chain> one) {
-        const std::lock_guard<std::mutex> kept{guard_};
+    void add(std::shared_ptr<Dependant> one);
 
-        held_.push_back(std::move(one));
-    }
+private:
+    std::shared_ptr<Chain> of_;
+    std::vector<std::shared_ptr<Dependant>> held_;
+};
 
-    void cancel() {
-        std::vector<std::shared_ptr<Chain>> all;
+class Claim {
+public:
+    explicit Claim(std::shared_ptr<Chain> work) : work_(std::move(work)) {}
 
-        {
-            const std::lock_guard<std::mutex> kept{guard_};
+    Claim(const Claim&) = delete;
+    Claim& operator=(const Claim&) = delete;
 
-            all.swap(held_);
-        }
+    ~Claim();
 
-        for (const auto& one : all) one->cancel();
-    }
+    void start() const { work_->start(); }
+
+private:
+    std::shared_ptr<Chain> work_;
+};
+
+class Waiter final : public Dependant {
+public:
+    explicit Waiter(std::shared_ptr<Claim> claim) : claim_(std::move(claim)) {}
+
+    void cancel() override;
 
 private:
     std::mutex guard_;
-    std::vector<std::shared_ptr<Chain>> held_;
+    std::shared_ptr<Claim> claim_;
 };
 
 struct Here {
@@ -615,11 +639,11 @@ public:
     explicit Shared(Task<T> work, Executor& where = loop()) : state_(std::make_shared<State>()) {
         const std::weak_ptr<State> weak = state_;
 
-        state_->chain = detail::launched(where, std::move(work), [weak](detail::Outcome<T>&& outcome) {
+        claim_ = std::make_shared<detail::Claim>(detail::launched(where, std::move(work), [weak](detail::Outcome<T>&& outcome) {
             const std::shared_ptr<State> state = weak.lock();
 
             if (state) state->ended(std::move(outcome));
-        });
+        }));
     }
 
     Shared(Shared&&) noexcept = default;
@@ -627,19 +651,14 @@ public:
     Shared(const Shared&) = delete;
     Shared& operator=(const Shared&) = delete;
 
-    Task<T> get() const { return got(state_); }
+    Task<T> get() const { return got(state_, claim_); }
 
 private:
     struct State {
         std::mutex guard;
-        std::shared_ptr<detail::Chain> chain;
         bool started = false;
         detail::Outcome<T> outcome;
         std::vector<Pending<T>> waiting;
-
-        ~State() {
-            if (chain) chain->cancel();
-        }
 
         void ended(detail::Outcome<T>&& given) {
             std::vector<Pending<T>> woken;
@@ -663,7 +682,9 @@ private:
         }
     };
 
-    [[nodiscard]] static Task<T> got(std::shared_ptr<State> state) {
+    [[nodiscard]] static Task<T> got(std::shared_ptr<State> state, std::shared_ptr<detail::Claim> claim) {
+        const std::shared_ptr<detail::Chain> chain = co_await detail::Current{};
+        detail::Branches branches{chain};
         Pending<T> pending;
         bool start = false;
 
@@ -684,12 +705,15 @@ private:
             start = !std::exchange(state->started, true);
         }
 
-        if (start) state->chain->start();
+        if (start) claim->start();
+
+        branches.add(std::make_shared<detail::Waiter>(std::move(claim)));
 
         co_return co_await pending.task();
     }
 
     std::shared_ptr<State> state_;
+    std::shared_ptr<detail::Claim> claim_;
 };
 
 [[nodiscard]] inline detail::Moving to(Executor& where) { return detail::Moving{&where}; }
@@ -710,8 +734,9 @@ template <typename... T>
     };
 
     const auto gathered = std::make_shared<Gathered>();
-    detail::Branches branches;
-    Executor& here = co_await detail::Here{};
+    const std::shared_ptr<detail::Chain> chain = co_await detail::Current{};
+    Executor& here = chain->where();
+    detail::Branches branches{chain};
     std::tuple<Task<T>...> tasks{std::move(work)...};
     std::vector<std::shared_ptr<detail::Chain>> chains;
 
@@ -761,8 +786,9 @@ template <typename T>
 
     racing->left = work.size();
 
-    detail::Branches branches;
-    Executor& here = co_await detail::Here{};
+    const std::shared_ptr<detail::Chain> chain = co_await detail::Current{};
+    Executor& here = chain->where();
+    detail::Branches branches{chain};
     std::vector<std::shared_ptr<detail::Chain>> chains;
 
     for (Task<T>& one : work)
@@ -798,10 +824,11 @@ template <typename T>
 [[nodiscard]] Task<T> within(std::chrono::milliseconds most, Task<T> work) {
     const auto done = std::make_shared<Pending<T>>();
 
-    detail::Branches branches;
-    Executor& here = co_await detail::Here{};
+    const std::shared_ptr<detail::Chain> chain = co_await detail::Current{};
+    Executor& here = chain->where();
+    detail::Branches branches{chain};
 
-    auto chain = detail::launched(here, std::move(work), [done](detail::Outcome<T>&& outcome) {
+    auto working = detail::launched(here, std::move(work), [done](detail::Outcome<T>&& outcome) {
         if (outcome.failed) {
             done->fail(outcome.failed);
         } else if constexpr (std::is_void_v<T>) {
@@ -814,9 +841,9 @@ template <typename T>
     auto timer = detail::launched(here, [](std::chrono::milliseconds wait) -> Task<void> { co_await after(wait); }(most),
                                   [done](detail::Outcome<void>&&) { done->fail(Overdue{}); });
 
-    branches.add(chain);
+    branches.add(working);
     branches.add(timer);
-    chain->start();
+    working->start();
     timer->start();
 
     co_return co_await done->task();
