@@ -328,6 +328,39 @@ TRIAL("Drawing: a new size shows its mosaic at once, the pictures after it; band
     }
 }
 
+// The painter finds the cell it draws for: the terminal's pixels, or the grain of characters; when
+// the terminal's font changes, it is called again by itself, the new cell told.
+TRIAL("Drawing: the cell in the drawing's pixels, told anew to the painter when the terminal's font changes") {
+    const Drawing* self = nullptr;
+    std::vector<Size> cells;
+    Sketched sketched{[&self, &cells](Pen&, tal::media::Size, std::chrono::nanoseconds) {
+                          if (self != nullptr) cells.push_back(self->cell());
+                      },
+                      shown(Graphics::kitty)};
+
+    self = &sketched.drawing;
+    SAME(sketched.drawing.cell(), (Size{10, 20}));
+
+    Display larger = shown(Graphics::kitty);
+
+    larger.cell = {18, 36};
+    sketched.document.set_display(larger);
+    sketched.settle();
+    OUGHT(!cells.empty() && cells.back() == (Size{18, 36}));
+    SAME(sketched.drawing.pixels(), (tal::media::Size{20 * 18, 6 * 36}));
+
+    larger.graphics = Graphics::none;
+    sketched.document.set_display(larger);
+    sketched.settle();
+    OUGHT(cells.back() == sketched.drawing.cell());
+    SAME(static_cast<int>(sketched.drawing.pixels().width), 20 * sketched.drawing.cell().wide);
+    SAME(static_cast<int>(sketched.drawing.pixels().height), 6 * sketched.drawing.cell().high);
+
+    const Drawing apart{filling(Color{})};
+
+    SAME(apart.cell(), Size{});
+}
+
 TRIAL("Drawing: the point under the mouse, in the middle of its cell or at the pixel the terminal tells; a new size draws anew") {
     Sketched sketched{filling(Color{1, 1, 1, 1}), shown(Graphics::kitty)};
 

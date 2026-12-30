@@ -34,6 +34,8 @@ public:
 
     [[nodiscard]] media::Size pixels() const { return size_; }
 
+    [[nodiscard]] Size cell() const;
+
     [[nodiscard]] drawing::Recording recorded(std::optional<media::Size> size = std::nullopt) const;
 
     [[nodiscard]] Graphics graphics() const { return fine_; }

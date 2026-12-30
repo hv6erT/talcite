@@ -179,6 +179,17 @@ void Drawing::force(std::optional<Graphics> graphics) {
     relayout();
 }
 
+// How many of the drawing's pixels a cell of the terminal takes: the cell's own pixels where the
+// terminal shows them, the grain of the characters otherwise; none before the drawing has a size.
+// A painter sizes its letters by it, so that they stand with the terminal's: a change of the
+// terminal's font draws the drawing anew, with the new cell already told. A drawing recorded at
+// another size (`recorded`) wants it in the proportion of that size to `pixels`.
+Size Drawing::cell() const {
+    if (size_.width == 0 || size_.height == 0) return Size{};
+
+    return fine_ != Graphics::none ? cell_ : mosaicking::grain(blocks_, unicode_);
+}
+
 // The point of the drawing (in its pixels) under `event`: the very pixel where the terminal tells
 // pixels and the drawing shows them, the middle of the cell otherwise; none before the drawing has
 // a size. The point may lie outside the drawing, as a drag goes on beyond it.
