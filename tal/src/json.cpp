@@ -22,6 +22,10 @@
 // are in all, how many digits a number has), so that neither the stack nor the memory grows with
 // the attacker's wish; repeated names are found by sorting, which no choice of names slows down, as
 // it could a hash. A refusal says where and why, never what stood there.
+//
+// A number read keeps the text it was written in, so that a text read and written back has its
+// numbers as the person put them: 0.10 stays 0.10, and one with more digits than a double or 64
+// bits hold loses none.
 namespace tal::json {
 
 namespace {
@@ -132,12 +136,8 @@ void append_value(std::string& into, const Value& one, std::optional<int> indent
     switch (one.kind()) {
         case Kind::null: into += "null"; return;
         case Kind::boolean: into += one.boolean() ? "true" : "false"; return;
-        case Kind::integer: into += std::to_string(one.integer()); return;
-        case Kind::number:
-            if (!std::isfinite(one.number())) throw std::invalid_argument{"tal::json::written: a number is not finite"};
-
-            into += spelled(one.number());
-            return;
+        case Kind::integer:
+        case Kind::number: into += one.lexeme(); return;
         case Kind::string: append_quoted(into, one.string()); return;
         case Kind::array:
             into += '[';
@@ -423,7 +423,7 @@ private:
     // A number as JSON writes it: an optional minus, no leading zeros, an optional fraction and
     // exponent, at most the limit of digits in all. A number that reads whole as 64 bits, without
     // fraction or exponent, is held exactly; any other is the nearest double, and one beyond the
-    // doubles is refused.
+    // doubles is refused. Its text is kept with it.
     [[nodiscard]] Value number() {
         Value made = here();
         const std::size_t from = at_;
@@ -470,7 +470,7 @@ private:
         const auto [end, trouble] = std::from_chars(spelled.data(), spelled.data() + spelled.size(), exact);
 
         if (trouble == std::errc{} && end == spelled.data() + spelled.size()) {
-            made.held_ = exact;
+            made.held_ = Value::Integer{exact, std::string{spelled}};
 
             return made;
         }
@@ -479,7 +479,7 @@ private:
 
         if (!std::isfinite(near)) throw Trouble{::tal::Kind::malformed, placed_said(static_cast<std::size_t>(made.line_), static_cast<std::size_t>(made.column_), "the number is out of range")};
 
-        made.held_ = near;
+        made.held_ = Value::Number{near, std::string{spelled}};
 
         return made;
     }
@@ -586,18 +586,37 @@ bool Value::boolean() const {
 
 // The value of an integer; another kind throws std::logic_error.
 std::int64_t Value::integer() const {
-    if (const std::int64_t* one = std::get_if<std::int64_t>(&held_)) return *one;
+    if (const Integer* one = std::get_if<Integer>(&held_)) return one->value;
 
     throw std::logic_error{"tal::json::Value: not an integer"};
 }
 
 // The value of a number, an integer too; another kind throws std::logic_error.
 double Value::number() const {
-    if (const double* one = std::get_if<double>(&held_)) return *one;
+    if (const Number* one = std::get_if<Number>(&held_)) return one->value;
 
-    if (const std::int64_t* one = std::get_if<std::int64_t>(&held_)) return static_cast<double>(*one);
+    if (const Integer* one = std::get_if<Integer>(&held_)) return static_cast<double>(one->value);
 
     throw std::logic_error{"tal::json::Value: not a number"};
+}
+
+// The text of a number, an integer too, as `written` puts it: of one read, as it stood in the text
+// (so `parsed` makes a number out of a text that is to be kept); of one made by the program, the
+// shortest that reads back the same. Two numbers are equal by their values, however they are
+// spelled. A number that is not finite throws std::invalid_argument, another kind
+// std::logic_error.
+std::string Value::lexeme() const {
+    if (const Integer* one = std::get_if<Integer>(&held_)) return one->lexeme.empty() ? std::to_string(one->value) : one->lexeme;
+
+    const Number* one = std::get_if<Number>(&held_);
+
+    if (one == nullptr) throw std::logic_error{"tal::json::Value: not a number"};
+
+    if (!one->lexeme.empty()) return one->lexeme;
+
+    if (!std::isfinite(one->value)) throw std::invalid_argument{"tal::json: a number is not finite"};
+
+    return spelled(one->value);
 }
 
 // The text of a string; another kind throws std::logic_error.

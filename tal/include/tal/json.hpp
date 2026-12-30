@@ -27,9 +27,9 @@ public:
 
     template <std::integral T>
         requires(!std::same_as<T, bool> && !std::same_as<T, char>)
-    Value(T one) : held_(static_cast<std::int64_t>(one)) {}
+    Value(T one) : held_(Integer{static_cast<std::int64_t>(one), {}}) {}
 
-    Value(double one) : held_(one) {}
+    Value(double one) : held_(Number{one, {}}) {}
 
     Value(std::string one) : held_(std::move(one)) {}
 
@@ -48,6 +48,8 @@ public:
     [[nodiscard]] std::int64_t integer() const;
 
     [[nodiscard]] double number() const;
+
+    [[nodiscard]] std::string lexeme() const;
 
     [[nodiscard]] const std::string& string() const;
 
@@ -72,6 +74,20 @@ public:
 private:
     friend class Reader;
 
+    struct Integer {
+        std::int64_t value = 0;
+        std::string lexeme;
+
+        friend bool operator==(const Integer& one, const Integer& two) { return one.value == two.value; }
+    };
+
+    struct Number {
+        double value = 0;
+        std::string lexeme;
+
+        friend bool operator==(const Number& one, const Number& two) { return one.value == two.value; }
+    };
+
     struct Array {
         std::vector<Value> items;
 
@@ -85,7 +101,7 @@ private:
         friend bool operator==(const Object&, const Object&) = default;
     };
 
-    std::variant<std::monostate, bool, std::int64_t, double, std::string, Array, Object> held_;
+    std::variant<std::monostate, bool, Integer, Number, std::string, Array, Object> held_;
     int line_ = 0;
     int column_ = 0;
 };

@@ -123,13 +123,13 @@ TRIAL("JSON: what the grammar accepts") {
         {"{}", "{}"},
         {"[\"\"]", "[\"\"]"},
         {"{\"\":0}", "{\"\":0}"},
-        {"[-0]", "[0]"},
+        {"[-0]", "[-0]"},
         {"[0]", "[0]"},
-        {"[0e+1]", "[0.0]"},
-        {"[1E22]", "[1e+22]"},
-        {"[1.5e-3]", "[0.0015]"},
-        {"[-1.25E+2]", "[-125.0]"},
-        {"[123.456e78]", "[1.23456e+80]"},
+        {"[0e+1]", "[0e+1]"},
+        {"[1E22]", "[1E22]"},
+        {"[1.5e-3]", "[1.5e-3]"},
+        {"[-1.25E+2]", "[-1.25E+2]"},
+        {"[123.456e78]", "[123.456e78]"},
         {"[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"]", "[\"\\\"\\\\/\\b\\f\\n\\r\\t\"]"},
         {"[\"\\u0060\\u012a\\u12AB\"]", "[\"`\xc4\xaa\xe1\x8a\xab\"]"},
         {"[\"\\ud83d\\ude00\"]", "[\"\xf0\x9f\x98\x80\"]"},
@@ -296,6 +296,34 @@ TRIAL("JSON: numbers") {
     SAME(written(Value{std::uint8_t{200}}), std::string{"200"});
     OUGHT(throws<std::invalid_argument>([] { (void)written(Value{std::numeric_limits<double>::infinity()}); }));
     OUGHT(throws<std::invalid_argument>([] { (void)written(Value{std::numeric_limits<double>::quiet_NaN()}); }));
+}
+
+// A number read is written as it stood in the text, whatever its digits, and tells that text; one
+// made by the program is told as it is written. Numbers of one value are equal however spelled, and
+// a member put anew has the new number's text.
+TRIAL("JSON: numbers keep the text they were read from") {
+    for (const char* one : {"0.1", "0.10", "1e3", "1E+3", "1.50e-07", "-0", "-0.0", "0", "7", "100000000000000000000", "18446744073709551615", "3.14159265358979323846264338327950288"}) {
+        SAME(parsed(one).lexeme(), std::string{one});
+        SAME(again(one), std::string{one});
+    }
+
+    const std::string text = "{\"energy\":0.10,\"seed\":18446744073709551615,\"steps\":[1e3,2]}";
+    Value read = parsed(text);
+
+    SAME(written(read), text);
+    SAME(read.find("energy")->number(), 0.1);
+    OUGHT(read.find("steps")->at(0) == Value{1000.0});
+    OUGHT(parsed("0.10") == parsed("0.1") && parsed("-0") == Value{0});
+    OUGHT(!(parsed("0.1") == parsed("0.2")));
+
+    read.put("energy", Value{0.25});
+    read.put("seed", parsed("2.50"));
+    SAME(written(read), std::string{"{\"energy\":0.25,\"seed\":2.50,\"steps\":[1e3,2]}"});
+
+    SAME(Value{7}.lexeme(), std::string{"7"});
+    SAME(Value{3.0}.lexeme(), std::string{"3.0"});
+    OUGHT(throws<std::logic_error>([] { (void)Value{"0.1"}.lexeme(); }));
+    OUGHT(throws<std::invalid_argument>([] { (void)Value{std::numeric_limits<double>::infinity()}.lexeme(); }));
 }
 
 // Strings come back with their escapes undone and go out with the quote, the backslash and the
