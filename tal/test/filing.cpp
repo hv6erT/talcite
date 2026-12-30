@@ -242,6 +242,18 @@ FILES_TRIAL("look() and read() say none of what is not there; a folder is no fil
     OUGHT(desk.refused(desk.files.read(desk.at("/films"))) == tal::Kind::other);
 }
 
+// A name with the signs of a pattern in it is a name: Windows would tell of the first file that
+// fits.
+FILES_TRIAL("look() takes no name for a pattern", files_trial_pattern) {
+    Desk desk;
+
+    desk.put("/a.mkv", "Poirot");
+
+    for (const std::string_view asked : {"/*.mkv", "/?.mkv", "/<.mkv", "/*"}) OUGHT(!desk.run(desk.files.look(desk.at(asked))).has_value());
+
+    OUGHT(desk.run(desk.files.look(desk.at("/a.mkv"))).has_value());
+}
+
 // The time of birth: the memory gives it always, a disk where its system keeps it. Writing over an
 // entry in place keeps it (the memory; a disk writes a new file beside and renames it over); a copy
 // is born anew.

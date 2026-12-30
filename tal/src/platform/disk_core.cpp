@@ -1241,9 +1241,19 @@ std::vector<Entry> found_in(const path& where, bool quiet) {
 // handle. A listing does not have it, because it would cost opening every file; for one entry it is
 // one open, and without it a "write beside and rename" does not know it would break a hard link. A
 // root has no entry of its own to find (`rooted`). An entry that does not exist does not exist here
-// either: it comes back with `Kind::none`.
+// either: it comes back with `Kind::none`. So does one asked for by a name with the signs of a
+// pattern in it: no file of Windows has them in its name, and the system would tell of the first
+// file that fits them.
 Entry entry_at(const path& where) {
     TAL_OFF_LOOP("entry_at");
+
+    if (where.filename().native().find_first_of(L"*?<>\"") != std::wstring::npos) {
+        Entry none;
+
+        none.where = where;
+
+        return none;
+    }
 
     WIN32_FIND_DATAW told{};
 
