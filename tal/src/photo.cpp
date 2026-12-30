@@ -25,8 +25,8 @@
 // resources written in hexadecimal), compressed ones inflated within the budget of the file. WebP:
 // the canvas of VP8X, or the frame of VP8 or VP8L, the EXIF and XMP chunks. TIFF and the raw files
 // built on it: the structure is the file. HEIF and AVIF: the items of the meta box: the primary
-// item's dimensions (ispe), the Exif item and the XMP item (mime, application/rdf+xml), read
-// from where iloc places them, in the file or in idat.
+// item's dimensions (ispe) and how it is turned to be shown (irot, imir), the Exif item and the XMP
+// item (mime, application/rdf+xml), read from where iloc places them, in the file or in idat.
 //
 // Each container makes the photo of its file from what EXIF, XMP and IPTC said, in that order of
 // trust (`photo_of`).
@@ -195,13 +195,23 @@ struct Item {
     std::string content;
 };
 
+// A turn a property of HEIF asks for: a mirroring (imir), of the left and the right side with
+// `value` 1, of the top and the bottom with 0, or a rotation (irot) of `value` quarters to the
+// left.
+struct Turn {
+    bool mirrors = false;
+    std::uint8_t value = 0;
+};
+
 // The meta box of HEIF, read: the primary item, the items, where they lie, the properties that
-// are dimensions (by their number in ipco, from 1), the properties of each item, where idat lies.
+// are dimensions or turns (by their number in ipco, from 1), the properties of each item in their
+// order, where idat lies.
 struct Meta {
     std::uint32_t primary = 0;
     std::map<std::uint32_t, Item> items;
     std::map<std::uint32_t, Located> places;
     std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> extents;
+    std::map<std::uint32_t, Turn> turns;
     std::map<std::uint32_t, std::vector<std::uint32_t>> properties;
     std::optional<std::pair<std::uint64_t, std::uint64_t>> idat;
 };
@@ -329,6 +339,17 @@ struct Meta {
 
                 ++number;
 
+                if (property->type == "irot" || property->type == "imir") {
+                    co_await property->body.load(1);
+
+                    const bool mirrors = property->type == "imir";
+                    const auto value = static_cast<std::uint8_t>(property->body.u8() & (mirrors ? 1 : 3));
+
+                    if (!property->body.spoiled()) meta.turns[number] = {mirrors, value};
+
+                    continue;
+                }
+
                 if (property->type != "ispe") continue;
 
                 co_await property->body.load(4 + 8);
@@ -359,6 +380,39 @@ struct Meta {
             }
         }
     }
+}
+
+// The orientation (1 to 8, as EXIF counts them) the turns among `properties` of an item add up to,
+// applied one after another as the standard says; none when there is no turn among them. Every
+// orientation is a mirroring of the left and the right side, or none, and then quarters to the
+// right.
+[[nodiscard]] std::optional<std::uint8_t> orientation_of(const std::vector<std::uint32_t>& properties, const std::map<std::uint32_t, Turn>& turns) {
+    constexpr std::uint8_t plain[4] = {1, 6, 3, 8};
+    constexpr std::uint8_t mirrored[4] = {2, 7, 4, 5};
+    bool turned = false;
+    bool mirror = false;
+    unsigned quarters = 0;
+
+    for (const std::uint32_t property : properties) {
+        const auto found = turns.find(property);
+
+        if (found == turns.end()) continue;
+
+        const Turn& one = found->second;
+
+        turned = true;
+
+        if (one.mirrors) {
+            mirror = !mirror;
+            quarters = ((one.value == 0 ? 6u : 4u) - quarters) % 4;
+        } else {
+            quarters = (quarters + 4u - one.value) % 4;
+        }
+    }
+
+    if (!turned) return std::nullopt;
+
+    return mirror ? mirrored[quarters] : plain[quarters];
 }
 
 // The bytes of an item, at most `most_block`; none when it lies nowhere we read, outside the file
@@ -407,9 +461,9 @@ struct Meta {
 
 }
 
-// The photo from what EXIF, XMP and IPTC said, each trusted before the next: the orientation (1
-// when none says), the camera without the spaces that pad it, the time, the place; the dimensions
-// are the container's.
+// The photo from what EXIF, XMP and IPTC said, each trusted before the next: the orientation (the
+// container's before theirs, 1 when none says), the camera without the spaces that pad it, the
+// time, the place; the dimensions are the container's.
 Photo photo_of(const Shot& shot) {
     const auto trimmed = [](std::string text) {
         while (!text.empty() && (text.back() == ' ' || text.back() == '\0')) text.pop_back();
@@ -421,7 +475,7 @@ Photo photo_of(const Shot& shot) {
 
     made.width = shot.width;
     made.height = shot.height;
-    made.orientation = shot.exif.orientation.value_or(shot.xmp.orientation.value_or(1));
+    made.orientation = shot.turned.value_or(shot.exif.orientation.value_or(shot.xmp.orientation.value_or(1)));
     made.make = trimmed(!shot.exif.make.empty() ? shot.exif.make : shot.xmp.make);
     made.model = trimmed(!shot.exif.model.empty() ? shot.exif.model : shot.xmp.model);
     made.taken = !shot.exif.taken.empty() ? shot.exif.taken : !shot.xmp.taken.empty() ? shot.xmp.taken : shot.iptc.taken;
@@ -830,6 +884,8 @@ Task<void> read_heif(Reader& from, std::uint64_t size, bool avif, Gathered& out)
             break;
         }
     }
+
+    shot.turned = orientation_of(meta.properties[meta.primary], meta.turns);
 
     std::uint64_t budget = size;
 

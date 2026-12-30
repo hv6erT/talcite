@@ -1499,7 +1499,8 @@ TRIAL("Photo: PNG — raw profiles of ImageMagick, compressed XMP") {
 
 // HEIF assembled as encoders write it: the primary item (an HEVC image) with its size in ispe,
 // the Exif item in the file (after four bytes that say where the TIFF header starts) and the XMP
-// item in idat. An item whose place is outside the file is damage.
+// item in idat. An item whose place is outside the file is damage. The turns the container asks for
+// (irot, imir), in their order, are the orientation, whatever EXIF says; without them EXIF's is.
 TRIAL("Photo: HEIF — the primary item's size, Exif in the file, XMP in idat") {
     const Bytes tiff = tiffed({{{ascii(0x010f, "Samsung"), short_of(0x0112, 6)}, std::nullopt}});
     Bytes exif = big(6, 4);
@@ -1508,7 +1509,7 @@ TRIAL("Photo: HEIF — the primary item's size, Exif in the file, XMP in idat") 
 
     const Bytes xmp = bytes_of(packet("xmlns:dc=\"http://purl.org/dc/elements/1.1/\"", "<dc:format>image/heic</dc:format>"));
 
-    const auto assembled = [&exif, &xmp](std::uint32_t shift) {
+    const auto assembled = [&exif, &xmp](std::uint32_t shift, const std::vector<std::pair<std::string_view, std::uint64_t>>& turns = {}) {
         Bytes kinds = big(3, 2);
 
         for (const auto& [number, type] : std::vector<std::pair<int, std::string_view>>{{1, "Exif"}, {2, "mime"}, {3, "hvc1"}}) {
@@ -1548,9 +1549,17 @@ TRIAL("Photo: HEIF — the primary item's size, Exif in the file, XMP in idat") 
         Bytes associations = big(1, 4);
 
         append(associations, big(3, 2));
-        append(associations, lump("0181"));
+        append(associations, big(1 + turns.size(), 1));
+        append(associations, lump("81"));
 
-        Bytes properties = box("ipco", full("ispe", 0, 0, extent));
+        Bytes listed = full("ispe", 0, 0, extent);
+
+        for (std::size_t at = 0; at < turns.size(); ++at) {
+            append(associations, big(0x82 + at, 1));
+            append(listed, box(turns[at].first, big(turns[at].second, 1)));
+        }
+
+        Bytes properties = box("ipco", listed);
 
         append(properties, full("ipma", 0, 0, associations));
 
@@ -1593,6 +1602,21 @@ TRIAL("Photo: HEIF — the primary item's size, Exif in the file, XMP in idat") 
 
     OUGHT(outside.damaged);
     SAME(outside.fields, (std::vector<meta::Field>{text(Scheme::xmp, "Xmp.dc.format", "image/heic")}));
+
+    const auto turned = [&assembled](const std::vector<std::pair<std::string_view, std::uint64_t>>& turns) { return int{photo_of(assembled(0, turns)).orientation}; };
+
+    SAME(turned({{"irot", 0}}), 1);
+    SAME(turned({{"irot", 1}}), 8);
+    SAME(turned({{"irot", 2}}), 3);
+    SAME(turned({{"irot", 3}}), 6);
+    SAME(turned({{"imir", 1}}), 2);
+    SAME(turned({{"imir", 0}}), 4);
+    SAME(turned({{"irot", 3}, {"imir", 1}}), 5);
+    SAME(turned({{"irot", 1}, {"imir", 1}}), 7);
+    SAME(turned({{"imir", 1}, {"irot", 3}}), 7);
+    SAME(turned({{"imir", 0}, {"irot", 1}}), 7);
+    SAME(turned({{"irot", 1}, {"irot", 3}}), 1);
+    SAME(turned({{"imir", 0}, {"imir", 1}}), 3);
 }
 
 // Every truncation and every flipped byte of the samples: the readers give a description, never

@@ -105,6 +105,7 @@ struct Shot {
     Said iptc;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::optional<std::uint8_t> turned;
     std::string extended;
 };
 
