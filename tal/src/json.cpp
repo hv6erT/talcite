@@ -25,7 +25,8 @@
 //
 // A number read keeps the text it was written in, so that a text read and written back has its
 // numbers as the person put them: 0.10 stays 0.10, and one with more digits than a double or 64
-// bits hold loses none.
+// bits hold loses none. A whole number made by the program that is over the signed 64 bits is held
+// as one read would be: the nearest double, with its text.
 namespace tal::json {
 
 namespace {

@@ -3,6 +3,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -27,7 +28,12 @@ public:
 
     template <std::integral T>
         requires(!std::same_as<T, bool> && !std::same_as<T, char>)
-    Value(T one) : held_(Integer{static_cast<std::int64_t>(one), {}}) {}
+    Value(T one) {
+        if (std::unsigned_integral<T> && static_cast<std::uint64_t>(one) > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+            held_ = Number{static_cast<double>(one), std::to_string(static_cast<std::uint64_t>(one))};
+        else
+            held_ = Integer{static_cast<std::int64_t>(one), {}};
+    }
 
     Value(double one) : held_(Number{one, {}}) {}
 

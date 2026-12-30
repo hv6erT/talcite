@@ -326,6 +326,24 @@ TRIAL("JSON: numbers keep the text they were read from") {
     OUGHT(throws<std::invalid_argument>([] { (void)Value{std::numeric_limits<double>::infinity()}.lexeme(); }));
 }
 
+// A whole number of the program that is over the signed 64 bits is the value reading its digits
+// gives, not a negative one.
+TRIAL("JSON: unsigned numbers over the signed ones") {
+    constexpr std::uint64_t most = std::numeric_limits<std::uint64_t>::max();
+    constexpr std::uint64_t signed_most = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+
+    for (const std::uint64_t one : {std::uint64_t{0}, std::uint64_t{7}, signed_most, signed_most + 1, most - 1, most}) {
+        SAME(written(Value{one}), std::to_string(one));
+        SAME(Value{one}.lexeme(), std::to_string(one));
+        OUGHT(Value{one} == parsed(std::to_string(one)));
+        SAME(Value{one}.kind() == Kind::integer, one <= signed_most);
+    }
+
+    SAME(written(Value{std::numeric_limits<std::int64_t>::min()}), std::string{"-9223372036854775808"});
+    SAME(written(Value{std::int8_t{-1}}), std::string{"-1"});
+    SAME(written(Value{std::uint32_t{4294967295u}}), std::string{"4294967295"});
+}
+
 // Strings come back with their escapes undone and go out with the quote, the backslash and the
 // control characters escaped, the rest as it is; a string that is not UTF-8 is not written.
 TRIAL("JSON: strings") {
